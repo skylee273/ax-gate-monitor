@@ -162,6 +162,12 @@ button { font-family: var(--sans); }
 .field input:focus { outline: 2px solid var(--info); outline-offset: -1px; }
 .field .unit { position: relative; }
 .field .unit::after { content: attr(data-unit); position: absolute; right: -2px; top: 50%; transform: translate(100%, -50%); font-size: 10.5px; color: var(--muted); }
+.field input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
+.field input[type='number']::-webkit-inner-spin-button, .field input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.set-note { font-size: 10.5px; color: var(--text2); margin-bottom: 4px; }
+.gate-row { display: grid; grid-template-columns: minmax(0, 1fr) 56px 116px; column-gap: 24px; padding-right: 12px; align-items: center; }
+.gate-head { font-size: 10.5px; color: var(--text2); padding: 4px 12px 5px 0; border-bottom: 1px solid var(--line); }
+.gate-head > span:not(:first-child) { display: flex; justify-content: flex-end; white-space: nowrap; }
 .err { color: var(--jam-t); font-size: 11.5px; }
 
 /* ───── 반응형 ───── */

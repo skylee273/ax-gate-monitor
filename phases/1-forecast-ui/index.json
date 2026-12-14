@@ -12,7 +12,9 @@
     {
       "step": 1,
       "name": "forecast-settings-ui",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/web/src/components/SettingsDrawer.tsx에 예측 설정 입력 추가 + 테스트 SettingsDrawer.test.ts(19건): '인도장 창구' 묶음(안내 '창구 수와 처리 건수는 현장 확인 전 임시값입니다', GATES 4곳 × 창구 수 · 창구당 시간당 처리 건수, 고객 대기시간 목표(분))과 '선행시간 기본값' 묶음(중앙값 · 퍼짐)을 기존 묶음 아래에 붙임. 결정: Form에 gates · targetWaitMin · leadMedianMin · leadSpreadMin(문자열) 추가, toForm · fromForm을 export(fromForm(form, base)는 Settings 또는 오류 문구 string), 범위는 RANGE 상수(counters 정수 1~50, perCounterPerHour 1~300, targetWaitMin 1~120, medianMin 10~600, spreadMin 1~300 — 서버 SettingsSchema와 같음)로 input type=number의 min · max와 저장 전 검사에 함께 씀, 서버 거절은 기존 '저장 실패: …' 표시 그대로; '기본값으로'는 toForm(DEFAULT_SETTINGS)라 예측 항목도 기본값으로 돌아감; 스타일은 styles.css에 .set-note · .gate-row · .gate-head 추가(기존 `.note`는 다른 용도라 쓰지 않음). 기존 항목(SLA 등)의 화면 검사 범위가 서버와 다른 것은 범위 밖이라 그대로 둠.",
+      "completed_at": "2026-12-15T00:42:56+0900"
     },
     {
       "step": 2,
