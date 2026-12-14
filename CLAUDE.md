@@ -15,6 +15,8 @@
 - CRITICAL: Gateway에서 받은 원본 컬럼명(`BILL_NO`, `CHG_HIST_TM` 등)은 바꾸지 않는다. 받지 못한 테이블을 가정한 스키마에는 `⚠ 가정 스키마` 주석을 남기고 `docs/api/gateway-spec.md`에 적는다.
 - CRITICAL: 추정값은 화면과 API에서 추정임을 드러낸다 (신뢰도, 범위, "추정" 표기). 실제 값처럼 보이게 하지 않는다.
 - CRITICAL: VOC 본문 등 개인정보가 섞일 수 있는 텍스트는 가리기(`apps/server/src/mask.ts`)를 거치지 않고 외부 API로 보내지 않는다. 로그에도 원문을 남기지 않는다.
+- CRITICAL: 에이전트 파이프라인의 순서 · 병렬 · 접근 규칙은 `agents/pipeline.json`과 `agents/README.md`가 기준이다. 에이전트가 허용되지 않은 자료를 읽게 만들지 않는다 (VOC 분류는 정체 판정 · 예측을, 원인 분석은 VOC 본문 전체를, 문구 검증은 추론 과정을 보지 않는다).
+- 에이전트 기능 중 정답이 정해진 것(파일 나누기, 형식 검사, 수치 대조, 발행, 실행 시점 판단)은 `scripts/agents/`의 Python 스크립트(표준 라이브러리만), 판단이 필요한 것은 `.claude/skills/`의 skill로 만든다.
 - 시각은 내부에서 epoch ms, 표시와 DB 형식 변환은 `packages/shared/src/time.ts`(KST)만 사용한다.
 - 운영 기준값(SLA, 창구 수, 목표 대기시간 등)은 코드에 박지 않고 `Settings`에 둔다.
 - 새 외부 의존성은 추가하지 않는다. 꼭 필요하면 `docs/ADR.md`에 결정을 먼저 적는다.
@@ -30,6 +32,7 @@ npm run typecheck   # 전 워크스페이스 타입 검사
 npm run test        # Vitest
 npm run build       # 웹 프로덕션 빌드
 python3 -m pytest scripts/test_execute.py   # 하네스 실행기 테스트
+python3 -m pytest scripts/agents -q          # 에이전트 스크립트 테스트
 
 ## 하네스
 - 작업 단위는 `phases/{phase}/step{N}.md`, 현황은 `phases/index.json`. 작성 규칙은 `/harness` 명령(`.claude/commands/harness.md`).

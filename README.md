@@ -75,6 +75,7 @@ python3 scripts/execute.py 0-forecast-engine
 | `0-forecast-engine` | 9 | 운항 정보 API, 시뮬레이터 수령 행동, 예측 설정, 도착 · 수령 · 대기열 · 다음 날 예측, 스냅샷 연결, 정확도 검증 |
 | `1-forecast-ui` | 6 | 화면 전환 틀, 설정 입력, 인도장 예측 화면, 근거 표시, 다음 날 계획, 도면 예고 |
 | `2-reliability` | 8 | 이력 저장, 정확도 기록, 개인정보 가리기, 수집 이상 표시, 설정 보호, 일일 요약, 배포 묶음 |
+| `3-agent-pipeline` | 13 | 운영 분석 에이전트 6개: 파이프라인 정의 검사, 자료 나누기, 작업 폴더 격리, skill 4개, 수치 대조, 실행기, 실행 시점 ([agents/README.md](agents/README.md)) |
 
 실행기는 `feat-{phase}` 브랜치를 만들어 커밋하고, Claude Code CLI를 권한 확인 없이(`--dangerously-skip-permissions`) 실행합니다. 전체 방향은 [docs/plan.md](docs/plan.md).
 

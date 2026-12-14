@@ -1,0 +1,12 @@
+[
+  { "id": "shop", "name": "T1 면세매장", "stage": "주문" },
+  { "id": "shopwh", "name": "T1 점창고·점보세", "stage": "창고작업" },
+  { "id": "tcenter", "name": "통합물류센터", "stage": "창고작업" },
+  { "id": "s2g", "name": "점→인도장", "stage": "보세운송신고" },
+  { "id": "t2g1", "name": "통물→T1", "stage": "보세운송신고" },
+  { "id": "t2g2", "name": "통물→T2", "stage": "보세운송신고" },
+  { "id": "gT1E", "name": "T1 인도장 동", "stage": "인도장 대기" },
+  { "id": "gT1W", "name": "T1 인도장 서", "stage": "인도장 대기" },
+  { "id": "gCon", "name": "탑승동 인도장", "stage": "인도장 대기" },
+  { "id": "gT2", "name": "T2 인도장", "stage": "인도장 대기" }
+]

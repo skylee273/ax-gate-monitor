@@ -11,6 +11,10 @@
     {
       "dir": "2-reliability",
       "status": "pending"
+    },
+    {
+      "dir": "3-agent-pipeline",
+      "status": "pending"
     }
   ]
 }

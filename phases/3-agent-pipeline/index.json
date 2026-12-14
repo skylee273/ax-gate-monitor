@@ -1,0 +1,71 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "3-agent-pipeline",
+  "steps": [
+    {
+      "step": 0,
+      "name": "pipeline-contract",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "agent-feed-api",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "export-inputs",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "workdir-isolation",
+      "status": "pending"
+    },
+    {
+      "step": 4,
+      "name": "voc-classify-skill",
+      "status": "pending"
+    },
+    {
+      "step": 5,
+      "name": "root-cause-skill",
+      "status": "pending"
+    },
+    {
+      "step": 6,
+      "name": "verify-numbers",
+      "status": "pending"
+    },
+    {
+      "step": 7,
+      "name": "claim-verify-skill",
+      "status": "pending"
+    },
+    {
+      "step": 8,
+      "name": "report-write-skill",
+      "status": "pending"
+    },
+    {
+      "step": 9,
+      "name": "agent-result-api",
+      "status": "pending"
+    },
+    {
+      "step": 10,
+      "name": "orchestrator",
+      "status": "pending"
+    },
+    {
+      "step": 11,
+      "name": "trigger",
+      "status": "pending"
+    },
+    {
+      "step": 12,
+      "name": "live-smoke",
+      "status": "pending"
+    }
+  ]
+}

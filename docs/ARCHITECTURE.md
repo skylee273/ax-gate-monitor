@@ -22,8 +22,16 @@ apps/web/src/             # 대시보드
 ├── views/                #   관제 외 화면 (인도장 예측, 다음 날 계획, 일일 요약)
 ├── theme.ts styles.css   #   디자인 토큰, 스타일
 └── dev/fixture.ts        #   서버 없이 보는 데모 데이터
+agents/                   # 운영 분석 에이전트 파이프라인 정의
+├── pipeline.json         #   순서 · 병렬 · 입출력 (기준 문서)
+├── README.md             #   흐름, 누가 무엇을 보는가
+├── shared/               #   모든 에이전트가 읽는 자료 (용어, 구간)
+└── 0N-*/GUIDE.md         #   에이전트별 지침서
+.claude/skills/           # 판단이 필요한 에이전트 기능 (voc-classify, root-cause, claim-verify, report-write)
 phases/                   # 하네스 작업 단위
 scripts/                  # 하네스 실행기, 검증 스크립트
+└── agents/               #   정답이 정해진 에이전트 기능과 실행기 (Python 표준 라이브러리)
+runs/                     # 에이전트 실행 폴더 (커밋하지 않음)
 docs/                     # 기획 · 규칙 · API 규격
 ```
 
@@ -52,3 +60,13 @@ Gateway(실제 or Mock) ──60초 증분──▶ engine.poll ──▶ BillSt
 ## 상태 관리
 - 서버: 메모리(BillStore, 최근 26시간) + 파일(설정, 이력). 재시작하면 Gateway에서 당일분을 다시 받는다.
 - 웹: 서버 스냅샷은 `useSnapshot` 하나로 구독. 화면 상태(선택 구간, 열린 화면)는 `useState`와 URL 해시.
+
+## 에이전트 파이프라인
+```
+① 수집·정제 ─▶ ② 정체 판정 ─┬─▶ ③ 예측 ──────┬─▶ ⑤ 원인 분석 ─▶ ⑥ 검증·보고 ─▶ 서버(POST /api/agents/result) ─▶ 화면
+                            └─▶ ④ VOC 분류 ──┘
+```
+- ①②③은 계산이 정해진 단계다. 계산은 분석 서버가 하고, Python 스크립트는 `GET /api/agents/feed` 결과를 에이전트별 파일로 나눈다.
+- ④⑤와 ⑥의 문구 검증 · 보고 문장은 판단이 필요해 Claude 에이전트가 skill로 실행한다. ⑥의 수치 대조와 발행은 스크립트다.
+- 각 에이전트는 자기 작업 폴더(`runs/{run-id}/{에이전트}/in`)에 복사된 파일만 본다. 접근 규칙은 `agents/README.md`와 `pipeline.json`의 `reads`.
+- 30분마다, 그리고 구간 등급이 바뀌거나 VOC가 급증하면 바로 한 바퀴 돈다.
