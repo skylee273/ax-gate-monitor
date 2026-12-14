@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDbTime, type B00101HRow, type FlightRow, type GateCode, type SaleBillHeader } from '@ax/shared';
+import { DEFAULT_SETTINGS, formatDbTime, type B00101HRow, type FlightRow, type GateCode, type SaleBillHeader } from '@ax/shared';
 import { BillStore } from '../store.js';
 import { buildLeadModel, forecastPickups, type LeadModel } from './pickup.js';
 
@@ -20,6 +20,8 @@ interface BillOpts {
   dep?: number | null;
   /** 판매 시각. 기본은 5시간 전 */
   saleAt?: number;
+  /** 물건이 인도장에 도착(02/31)한 시각 */
+  arrivedAt?: number;
   /** 인도(04/41) 시각 */
   deliveredAt?: number;
   /** 미인도(05/31) 시각 */
@@ -38,6 +40,7 @@ function addBill(store: BillStore, billNo: string, o: BillOpts = {}) {
     DEST_NM: null, DLV_GATE_CD: o.gate === undefined ? 'T1E' : o.gate, BRDG_GATE_NO: null,
   };
   store.applyHeader(h);
+  if (o.arrivedAt !== undefined) store.apply(row(billNo, o.arrivedAt, '02', '31'));
   if (o.deliveredAt !== undefined) store.apply(row(billNo, o.deliveredAt, '04', '41'));
   if (o.undeliveredAt !== undefined) store.apply(row(billNo, o.undeliveredAt, '05', '31'));
   if (o.canceledAt !== undefined) store.apply(row(billNo, o.canceledAt, '08', '11'));
@@ -188,6 +191,51 @@ describe('forecastPickups', () => {
     expect(f.drivers.T2).toEqual([]);
   });
 
+  describe('물건이 와 있는데 인도되지 않은 빌 (창구 설정을 준 경우)', () => {
+    // 기본 설정: 창구당 시간당 40건 → 한 건 1.5분, 판정 기준 = 2 × 1.5 = 3분
+    const WITH_GATES = { ...OPTS, gates: DEFAULT_SETTINGS.gates };
+    // 출발 60분 뒤. 선행시간 30분대 절반 → 30분 뒤(구간 1), 90분대 절반 → 30분 전(이미 지남)
+    const HALF = leadOf({ 30: 0.5, 90: 0.5 });
+
+    it('물건이 도착한 지 3분 넘게 지났으면 고객이 아직 안 온 것 → 지난 몫을 버리고 남은 몫을 1로 맞춘다', () => {
+      const s = new BillStore();
+      addBill(s, 'B0', { dep: NOW + 60 * MIN, arrivedAt: NOW - 20 * MIN });
+      const f = forecastPickups(s, [], HALF, NOW, WITH_GATES);
+      expect(f.buckets.T1E).toEqual([0, 1, 0, 0, 0, 0]);
+      expect(f.backlog.T1E).toBe(0);
+      expect(f.drivers.T1E).toEqual([{ flightNo: 'KE001', depTime: NOW + 60 * MIN, delayed: false, count: 1 }]);
+    });
+
+    it('물건이 아직 안 왔거나 방금(3분 이내) 왔으면 지난 몫은 backlog (고객이 와서 기다리는 중일 수 있다)', () => {
+      const s = new BillStore();
+      addBill(s, 'NOGOODS', { dep: NOW + 60 * MIN });
+      addBill(s, 'JUST', { dep: NOW + 60 * MIN, arrivedAt: NOW - 3 * MIN });
+      const f = forecastPickups(s, [], HALF, NOW, WITH_GATES);
+      expect(f.buckets.T1E).toEqual([0, 1, 0, 0, 0, 0]);
+      expect(f.backlog.T1E).toBe(1);
+    });
+
+    it('올 수 있는 시각이 모두 지났는데 물건이 그대로면 세지 않는다 (미방문 가능성)', () => {
+      const s = new BillStore();
+      addBill(s, 'B0', { dep: NOW + 60 * MIN, arrivedAt: NOW - 20 * MIN });
+      const f = forecastPickups(s, [], leadOf({ 90: 1 }), NOW, WITH_GATES);
+      expect(f.buckets.T1E).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(f.backlog.T1E).toBe(0);
+      expect(f.drivers.T1E).toEqual([]);
+    });
+
+    it('기준 시각 뒤의 도착은 보지 않고, 창구 설정을 주지 않으면 예전처럼 지난 몫을 backlog에 넣는다', () => {
+      const s = new BillStore();
+      addBill(s, 'LATER', { dep: NOW + 60 * MIN, arrivedAt: NOW + 5 * MIN });
+      expect(forecastPickups(s, [], HALF, NOW, WITH_GATES).backlog.T1E).toBe(0.5);
+      const t = new BillStore();
+      addBill(t, 'B0', { dep: NOW + 60 * MIN, arrivedAt: NOW - 20 * MIN });
+      const f = forecastPickups(t, [], HALF, NOW, OPTS);
+      expect(f.buckets.T1E).toEqual([0, 0.5, 0, 0, 0, 0]);
+      expect(f.backlog.T1E).toBe(0.5);
+    });
+  });
+
   it('구간 수는 ceil(horizonMin / bucketMin)', () => {
     const f = forecastPickups(new BillStore(), [], ALL_60, NOW, { horizonMin: 100, bucketMin: 30 });
     expect(f.buckets.T1W).toEqual([0, 0, 0, 0]);
@@ -234,6 +282,61 @@ describe('buildLeadModel', () => {
     expect(m.bins[15]).toBeCloseTo(100 / 7200, 10); // [150, 160)
     expect(m.bins[16] ?? 0).toBe(0);
     expect(m.bins.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+  });
+
+  describe('창구 설정을 준 경우: 물건을 기다린 고객은 "적어도 이만큼 일찍 왔다"로만 센다', () => {
+    /*
+     * 손계산 (Kaplan–Meier). 창구당 시간당 40건 → 한 건 1.5분, 판정 기준 3분.
+     *  - 50 · 90 · 110분 전에 온 고객 각 10건: 물건은 미리 와 있었고 인도 시각 = 온 시각 + 1.5분 (출국 48.5 · 88.5 · 108.5분 전)
+     *  - 10건: 물건이 출국 70분 전에 도착하고 2분 뒤 인도 → 고객이 먼저 와 있었다. 선행시간 ≥ 70분이라는 것만 안다
+     * 작은 값부터: 50분(관측 10/40) → 남은 비율 3/4, 몫 1/4
+     *              70분(절단 10) → 남은 표본 20
+     *              90분(관측 10/20) → 남은 비율 3/8, 몫 3/8
+     *              110분(관측 10/10) → 몫 3/8
+     */
+    const dep = NOW + 300 * MIN;
+    const s = new BillStore();
+    let n = 0;
+    for (const lead of [50, 90, 110]) {
+      for (let i = 0; i < 10; i++) addBill(s, `E${n++}`, { dep, arrivedAt: dep - 250 * MIN, deliveredAt: dep - (lead - 1.5) * MIN });
+    }
+    for (let i = 0; i < 10; i++) addBill(s, `C${i}`, { dep, arrivedAt: dep - 70 * MIN, deliveredAt: dep - 68 * MIN });
+
+    it('절단된 표본의 몫은 그보다 큰 선행시간에 나누어진다', () => {
+      const m = buildLeadModel(s, FALLBACK, DEFAULT_SETTINGS.gates);
+      expect(m.source).toBe('history');
+      expect(m.bins[5]).toBeCloseTo(1 / 4, 10);
+      expect(m.bins[7] ?? 0).toBe(0);
+      expect(m.bins[9]).toBeCloseTo(3 / 8, 10);
+      expect(m.bins[11]).toBeCloseTo(3 / 8, 10);
+      expect(m.bins.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+      expect(m.medianMin).toBeCloseTo(90, 10); // 누적 1/4 → 5/8
+    });
+
+    it('창구 설정을 주지 않으면 예전처럼 출국 − 인도 시각을 그대로 센다 (물건 대기가 섞여 짧게 나온다)', () => {
+      const m = buildLeadModel(s, FALLBACK);
+      expect(m.bins[4]).toBeCloseTo(1 / 4, 10); // 48.5분
+      expect(m.bins[6]).toBeCloseTo(1 / 4, 10); // 68분
+      expect(m.bins[8]).toBeCloseTo(1 / 4, 10); // 88.5분
+      expect(m.bins[10]).toBeCloseTo(1 / 4, 10); // 108.5분
+    });
+
+    it('관측(절단이 아닌) 표본이 30건 미만이면 기본값', () => {
+      const few = new BillStore();
+      for (let i = 0; i < 29; i++) addBill(few, `E${i}`, { dep, arrivedAt: dep - 250 * MIN, deliveredAt: dep - 60 * MIN });
+      for (let i = 0; i < 20; i++) addBill(few, `C${i}`, { dep, arrivedAt: dep - 70 * MIN, deliveredAt: dep - 68 * MIN });
+      expect(buildLeadModel(few, FALLBACK, DEFAULT_SETTINGS.gates).source).toBe('default');
+    });
+
+    it('가장 큰 값이 절단 표본이면 남은 몫은 그 값(적어도 그만큼 일찍 왔다)에 둔다', () => {
+      const t = new BillStore();
+      for (let i = 0; i < 30; i++) addBill(t, `E${i}`, { dep, arrivedAt: dep - 250 * MIN, deliveredAt: dep - 58.5 * MIN }); // 60분
+      for (let i = 0; i < 10; i++) addBill(t, `C${i}`, { dep, arrivedAt: dep - 120 * MIN, deliveredAt: dep - 119 * MIN }); // ≥ 120분
+      const m = buildLeadModel(t, FALLBACK, DEFAULT_SETTINGS.gates);
+      expect(m.bins[6]).toBeCloseTo(3 / 4, 10);
+      expect(m.bins[12]).toBeCloseTo(1 / 4, 10);
+      expect(m.bins.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+    });
   });
 
   it('평시 이력이 없으면 기본값', () => {

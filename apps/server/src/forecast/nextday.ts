@@ -7,7 +7,7 @@
  */
 import { GATES, formatDbTime, parseDbTime, type FlightRow, type GateCode, type Settings } from '@ax/shared';
 import { isTerminalState, type BillState, type BillStore } from '../store.js';
-import { BIN_MIN, MIN_AFTER_SALE_MIN, type LeadModel } from './pickup.js';
+import { leadMinOfBin, MIN_AFTER_SALE_MIN, type LeadModel } from './pickup.js';
 import { simulateQueue } from './queue.js';
 
 const MIN = 60_000;
@@ -52,9 +52,9 @@ const perGate = <T>(make: () => T) => Object.fromEntries(gateCodes().map((g) => 
 const perTerminal = <T>(make: () => T) => Object.fromEntries(TERMINALS.map((t) => [t, make()])) as Record<Terminal, T>;
 
 /** 운항 행의 키 (FlightRow 가정 스키마: 하루 안에서 편명은 유일) */
-const flightKey = (dptrDt: string, flgtNo: string) => `${dptrDt}|${flgtNo}`;
+export const flightKey = (dptrDt: string, flgtNo: string) => `${dptrDt}|${flgtNo}`;
 /** 빌이 타는 편의 키. 편명이나 출국 시각을 모르면 null */
-const flightKeyOf = (b: BillState) => (b.flightNo && b.dep !== null ? flightKey(formatDbTime(b.dep, 8), b.flightNo) : null);
+export const flightKeyOf = (b: BillState) => (b.flightNo && b.dep !== null ? flightKey(formatDbTime(b.dep, 8), b.flightNo) : null);
 const isSaleCanceled = (b: BillState) => b.segments.length > 0 && b.segments[b.segments.length - 1].bill === '08';
 
 function indexFlights(flights: FlightRow[]): Map<string, FlightRow> {
@@ -135,7 +135,7 @@ export function forecastNextDay(input: {
     for (let i = 0; i < lead.bins.length; i++) {
       const share = lead.bins[i];
       if (!share) continue;
-      const hour = Math.floor((Math.max(dep - i * BIN_MIN * MIN, earliest) - dayStart) / (HOUR_MIN * MIN));
+      const hour = Math.floor((Math.max(dep - leadMinOfBin(i) * MIN, earliest) - dayStart) / (HOUR_MIN * MIN));
       if (hour < 0 || hour >= HOURS) continue;
       hourly[gate][hour] += amount * share;
       placed += amount * share;

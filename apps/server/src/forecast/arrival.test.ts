@@ -249,3 +249,71 @@ describe('forecastArrivals', () => {
     expect(f.fallbackUsed).toBe(1);
   });
 });
+
+describe('forecastArrivals — 운송이 밀렸을 때 (최근 도착 속도로 제한)', () => {
+  /*
+   * 손계산. 처리시간 중앙값은 모두 20분, 구간 30분 × 6.
+   * T1E:
+   *  - 최근 60분 안에 운송(P12)을 거쳐 도착한 빌 8건 → 30분에 4건 (그보다 전에 온 5건, 직행으로 온 4건은 세지 않는다)
+   *  - 운송 대기(P12) 50분째인 빌 10건 → 중앙값(20분)을 넘김. 10 > 4 → 운송 정체로 본다
+   *  - 면장확정(P11) 5분째인 빌 3건 → 15 + 20 = 35분 뒤 (구간 1)
+   *  - 직행(P07, 02/21) 10분째인 빌 2건 → 10분 뒤 (구간 0). 통물 운송을 거치지 않으므로 제한하지 않는다
+   *  운송 경유: 구간 0에 10건이 몰리지만 4건만 도착(6 이월) → 구간 1: 3 + 6 = 9 중 4(5 이월) → 구간 2: 4(1 이월) → 구간 3: 1
+   *  합계: [4 + 2, 4, 4, 1, 0, 0]
+   * T2: 운송 대기 50분째 3건이 있지만 최근 도착이 없어 속도를 모른다 → 제한하지 않고 구간 0에 3
+   */
+  const NOW = T0 + 300 * MIN;
+  const OPTS = { horizonMin: 180, bucketMin: 30 };
+  const m = fixedModel({ P01: 20, P02: 20, P03: 20, P04: 20, P05: 20, P06: 20, P07: 20, P08: 20, P09: 20, P10: 20, P11: 20, P12: 20 });
+  const add = (s: BillStore, id: string, path: (typeof PATHS)[keyof typeof PATHS], start: number, stays: number[], gate: GateCode) => {
+    walk(s, id, path, start, stays);
+    s.applyHeader(header(id, path === PATHS.통물 ? '3' : '1', gate));
+  };
+  const arrivedViaTransit = (s: BillStore, prefix: string, n: number, minAgo: number, gate: GateCode) => {
+    for (let i = 0; i < n; i++) add(s, `${prefix}${i}`, PATHS.통물, NOW - (minAgo + 40) * MIN, [5, 5, 5, 5, 5, 5, 10], gate);
+  };
+  const waitingTransit = (s: BillStore, prefix: string, n: number, gate: GateCode) => {
+    for (let i = 0; i < n; i++) add(s, `${prefix}${i}`, PATHS.통물, NOW - 80 * MIN, [5, 5, 5, 5, 5, 5], gate); // P12 50분째
+  };
+
+  it('밀린 빌이 한 구간 처리량보다 많으면 운송 경유 빌은 구간마다 최근 속도만큼만 도착한다', () => {
+    const s = new BillStore();
+    arrivedViaTransit(s, 'R', 8, 30, 'T1E');
+    arrivedViaTransit(s, 'OLD', 5, 90, 'T1E');
+    for (let i = 0; i < 4; i++) add(s, `DIR${i}`, PATHS.대면직행, NOW - 40 * MIN, [5, 5, 5, 5, 10], 'T1E'); // 직행으로 10분 전 도착
+    waitingTransit(s, 'Q', 10, 'T1E');
+    for (let i = 0; i < 3; i++) add(s, `N${i}`, PATHS.통물, NOW - 30 * MIN, [5, 5, 5, 5, 5], 'T1E'); // P11 5분째
+    for (let i = 0; i < 2; i++) add(s, `D${i}`, PATHS.대면직행, NOW - 30 * MIN, [5, 5, 5, 5], 'T1E'); // P07 10분째
+    waitingTransit(s, 'T', 3, 'T2');
+    const f = forecastArrivals(s, m, NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([6, 4, 4, 1, 0, 0]);
+    expect(f.buckets.T2).toEqual([3, 0, 0, 0, 0, 0]);
+    expect(f.throttled).toEqual(['T1E']);
+  });
+
+  it('밀린 빌이 한 구간 처리량 이하면 제한하지 않는다', () => {
+    const s = new BillStore();
+    arrivedViaTransit(s, 'R', 8, 30, 'T1E');
+    waitingTransit(s, 'Q', 4, 'T1E'); // 4건 = 30분 처리량 4건 → 정체 아님
+    const f = forecastArrivals(s, m, NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([4, 0, 0, 0, 0, 0]);
+    expect(f.throttled).toEqual([]);
+  });
+
+  it('속도는 소수일 수 있고 건수는 소수 첫째 자리로 낸다. 예측 범위 끝까지 못 온 몫은 버린다', () => {
+    const s = new BillStore();
+    arrivedViaTransit(s, 'R', 5, 30, 'CON'); // 60분에 5건 → 30분에 2.5건
+    waitingTransit(s, 'Q', 20, 'CON');
+    const f = forecastArrivals(s, m, NOW, OPTS);
+    expect(f.buckets.CON).toEqual([2.5, 2.5, 2.5, 2.5, 2.5, 2.5]); // 20건 중 15건만 범위 안
+    expect(f.throttled).toEqual(['CON']);
+  });
+
+  it('기준 시각 뒤의 도착은 속도에 넣지 않는다', () => {
+    const s = new BillStore();
+    arrivedViaTransit(s, 'R', 8, -10, 'T1E'); // 10분 "뒤"에 도착하는 빌 (지금은 막 운송 대기에 들어옴 → 20분 뒤)
+    const f = forecastArrivals(s, m, NOW, OPTS);
+    expect(f.throttled).toEqual([]);
+    expect(f.buckets.T1E).toEqual([8, 0, 0, 0, 0, 0]);
+  });
+});

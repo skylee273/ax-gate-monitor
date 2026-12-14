@@ -13,7 +13,7 @@ apps/server/src/          # 분석 서버
 ├── profile.ts signals.ts #   평시 프로필, 원인 신호
 ├── voc.ts insight.ts     #   VOC 매핑, AI/규칙 인사이트
 ├── settings.ts           #   설정 저장 (apps/server/data/settings.json)
-├── forecast/             #   예측: arrival.ts pickup.ts queue.ts nextday.ts index.ts (순수 함수)
+├── forecast/             #   예측: arrival.ts pickup.ts unsold.ts queue.ts nextday.ts index.ts (순수 함수)
 ├── history.ts mask.ts    #   이력 저장, 개인정보 가리기
 └── main.ts               #   Fastify 라우트
 apps/web/src/             # 대시보드
@@ -56,6 +56,11 @@ Gateway(실제 or Mock) ──60초 증분──▶ engine.poll ──▶ BillSt
 2. `pickup`: 출국 시각 − 선행시간 분포로 고객이 찾으러 오는 시각 추정 (운항 변경 반영)
 3. `queue`: 시간대별 수요 ÷ (창구 수 × 창구당 처리량) → 예상 대기시간, 목표 대기시간을 지키는 필요 창구 수
 4. `nextday`: 다음 날 운항편 × 편당 평시 물량 + 이미 팔린 빌
+5. `unsold`: 당일 예측 범위 안에 새로 팔릴 빌 (운항편 × 편당 평시 물량 × 평시 판매 시점 분포)의 도착 · 수령을 1 · 2에 더함
+
+- 운송이 밀린 인도장(운송 대기 중 평시 중앙값을 넘긴 빌 > 한 구간 처리량)의 도착은 최근 60분 도착 속도로 제한한다.
+- 선행시간 분포는 인도 시각에서 구하되, 물건을 기다린 고객은 "적어도 이만큼 일찍 왔다"로만 센다 (절단 표본).
+- 정확도 검증: `npm run backtest` (`scripts/backtest.ts`, 시뮬레이터 정답과 비교). 결과는 `docs/plan.md`.
 
 ## 상태 관리
 - 서버: 메모리(BillStore, 최근 26시간) + 파일(설정, 이력). 재시작하면 Gateway에서 당일분을 다시 받는다.

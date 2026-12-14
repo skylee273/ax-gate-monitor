@@ -192,9 +192,9 @@ export interface Insight {
 export interface ForecastBucket {
   /** 구간 시작 (ISO, KST). 구간 i = [generatedAt + i·bucketMin, +bucketMin) */
   start: string;
-  /** 물건 도착 예상 (추정) */
+  /** 물건 도착 예상 (추정, 기댓값이라 소수 첫째 자리까지). 진행 중인 빌 + 아직 팔리지 않은 물량(평시 판매 패턴) */
   arrivals: number;
-  /** 고객 수령 수요 예상 (추정, 기댓값이라 소수 첫째 자리까지) */
+  /** 고객 수령 수요 예상 (추정, 기댓값이라 소수 첫째 자리까지). 진행 중인 빌 + 아직 팔리지 않은 물량(평시 판매 패턴) */
   pickups: number;
   /** 구간 끝 대기 건수 (추정) */
   backlog: number;
@@ -211,12 +211,12 @@ export interface GateForecast {
   clusterId: ClusterId;
   counters: number;
   perCounterPerHour: number;
-  /** 지금 기다리는 건수 (추정). 올 시각이 지났는데 아직 인도되지 않은 건수라 물건을 기다리는 고객도 들어 있다 */
+  /** 지금 기다리는 건수 (추정). 올 시각이 지났는데 아직 인도되지 않은 건수라 물건을 기다리는 고객도 들어 있다. 물건이 와 있는 빌은 고객이 아직 안 온 것으로 보아 넣지 않는다 */
   backlogNow: number;
   today: ForecastBucket[]; // 30분 × 6
   /** today 중 waitMin이 가장 큰 구간(같으면 앞 구간). 전부 ok면 null */
   peak: { start: string; waitMin: number; requiredCounters: number; level: Level } | null;
-  /** 수요가 큰 편. depTime은 ISO(KST)이고 변경 출발시각을 반영한다. count = 지금 기다리는 건수 + 예측 범위 안 수요 (추정) */
+  /** 수요가 큰 편 (이미 팔린 빌 기준). depTime은 ISO(KST)이고 변경 출발시각을 반영한다. count = 지금 기다리는 건수 + 예측 범위 안 수요 (추정) */
   drivers: { flightNo: string; depTime: string; delayed: boolean; count: number }[];
   /** 다음 날 0~23시(KST). 다음 날 운항 정보를 받지 못했으면 빈 배열 */
   tomorrow: { hour: number; pickups: number; requiredCounters: number; waitMin: number }[];

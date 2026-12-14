@@ -5,6 +5,9 @@
  * 결과는 모두 추정값이다. 추정임과 근거는 `estimated` · `leadSource` · `flightsMissing` · `arrivalBasis` ·
  * `tomorrow.knownShare` · `caveats`로 드러낸다.
  *
+ * 도착 · 수령 건수 = 진행 중인 빌(arrival · pickup) + 아직 팔리지 않은 물량(unsold, 운항편 × 평시 판매 패턴).
+ * 근거 편(`drivers`)은 이미 팔린 빌만 센다.
+ *
  * 한계 (caveats에도 적는다):
  * - 대기열은 고객이 오면 창구 처리량만큼 바로 인도한다고 본다. 물건이 아직 도착하지 않아 인도하지 못하는 경우는
  *   반영하지 않는다 (도착 예측 `arrivals`는 참고용으로 나란히 낼 뿐 대기열 계산에 넣지 않는다).
@@ -15,14 +18,16 @@ import {
   GATES, GATE_CLUSTER, formatDbTime, kstDayStart, toIsoKst,
   type FlightRow, type Forecast, type ForecastBucket, type GateCode, type GateForecast, type Level, type Settings,
 } from '@ax/shared';
-import type { BillStore } from '../store.js';
+import { BillStore } from '../store.js';
 import { buildRemainingModel, forecastArrivals, type RemainingModel } from './arrival.js';
 import { buildFlightLoadModel, forecastNextDay, type FlightLoadModel } from './nextday.js';
 import { buildLeadModel, forecastPickups, type LeadModel } from './pickup.js';
 import { simulateQueue } from './queue.js';
+import { buildSalesModel, forecastUnsold, type SalesModel } from './unsold.js';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
+const round1 = (v: number) => Math.round(v * 10) / 10;
 /** 당일 예측 구간 너비 · 범위(분) */
 export const FORECAST_BUCKET_MIN = 30;
 export const FORECAST_HORIZON_MIN = 180;
@@ -32,6 +37,8 @@ export interface ForecastModels {
   remaining: RemainingModel;
   lead: LeadModel;
   load: FlightLoadModel;
+  /** 평시 판매 시점 · 판매 뒤 도착 소요 (아직 팔리지 않은 물량 추정용). 평시 스토어가 없으면 빈 분포 */
+  sales: SalesModel;
 }
 
 export interface ForecastInput {
@@ -64,22 +71,24 @@ export function waitLevel(waitMin: number, targetWaitMin: number): Level {
  *   편당 물량은 평시 스토어 + 평시 운항편에서 만든다 (평시 운항편이 없으면 현재 스토어 + 당일 운항편).
  * - 평시 스토어가 없으면: 처리시간 · 편당 물량은 현재 스토어(now까지 끝난 구간)에서 만들고,
  *   선행시간은 설정 기본값을 쓴다 (`lead.source = 'default'`). 정체가 있을 수 있는 당일 이력으로는 선행시간을 구하지 않는다.
+ *   판매 패턴(`sales`)도 만들지 않는다 — 아직 팔리지 않은 물량은 예측에 넣지 못한다.
  */
 export function buildForecastModels(inp: {
   store: BillStore;
   baseline: BillStore | null;
   baselineFlights: FlightRow[] | null;
   flightsToday: FlightRow[] | null;
-  settings: Pick<Settings, 'pickupLead'>;
+  settings: Pick<Settings, 'pickupLead' | 'gates'>;
   now: number;
 }): ForecastModels {
   const { baseline } = inp;
   return {
     remaining: baseline ? buildRemainingModel(baseline, -Infinity, Infinity) : buildRemainingModel(inp.store, -Infinity, inp.now),
-    lead: buildLeadModel(baseline, inp.settings.pickupLead),
+    lead: buildLeadModel(baseline, inp.settings.pickupLead, inp.settings.gates),
     load: baseline && inp.baselineFlights
       ? buildFlightLoadModel(baseline, inp.baselineFlights)
       : buildFlightLoadModel(inp.store, inp.flightsToday ?? []),
+    sales: baseline ? buildSalesModel(baseline) : buildSalesModel(new BillStore()),
   };
 }
 
@@ -89,7 +98,11 @@ export function buildForecast(inp: ForecastInput): Forecast {
   const opts = { horizonMin: FORECAST_HORIZON_MIN, bucketMin: FORECAST_BUCKET_MIN };
 
   const arrivals = forecastArrivals(store, models.remaining, now, opts);
-  const pickups = forecastPickups(store, inp.flightsToday ?? [], models.lead, now, opts);
+  const pickups = forecastPickups(store, inp.flightsToday ?? [], models.lead, now, { ...opts, gates: settings.gates });
+  // 아직 팔리지 않은 물량: 운항 정보와 평시 판매 패턴이 있어야 낼 수 있다
+  const unsold = inp.flightsToday && models.sales.gapBins.length
+    ? forecastUnsold({ store, flights: inp.flightsToday, load: models.load, sales: models.sales, lead: models.lead, now, ...opts })
+    : null;
   const tomorrowDate = formatDbTime(kstDayStart(now) + DAY, 8);
   const nextDay = inp.flightsTomorrow
     ? forecastNextDay({ date: tomorrowDate, flights: inp.flightsTomorrow, load: models.load, lead: models.lead, store, settings })
@@ -98,12 +111,14 @@ export function buildForecast(inp: ForecastInput): Forecast {
   const gates: GateForecast[] = (Object.keys(GATES) as GateCode[]).map((gate) => {
     const { counters, perCounterPerHour } = settings.gates[gate];
     const queue = simulateQueue({
-      backlog: pickups.backlog[gate], demand: pickups.buckets[gate], counters, perCounterPerHour,
+      backlog: pickups.backlog[gate],
+      demand: pickups.buckets[gate].map((v, i) => round1(v + (unsold?.pickups[gate][i] ?? 0))),
+      counters, perCounterPerHour,
       bucketMin: FORECAST_BUCKET_MIN, targetWaitMin: settings.targetWaitMin,
     });
     const today: ForecastBucket[] = queue.map((q, i) => ({
       start: toIsoKst(now + i * FORECAST_BUCKET_MIN * MIN),
-      arrivals: arrivals.buckets[gate][i] ?? 0,
+      arrivals: round1((arrivals.buckets[gate][i] ?? 0) + (unsold?.arrivals[gate][i] ?? 0)),
       pickups: q.demand,
       backlog: q.backlogEnd,
       waitMin: q.waitMin,
@@ -131,9 +146,13 @@ export function buildForecast(inp: ForecastInput): Forecast {
     '지금 기다리는 건수에는 물건을 기다리는 고객도 들어 있다',
     '필요 창구 수는 그 구간부터 늘렸을 때 기준이다 (구간마다 독립된 값)',
   ];
+  caveats.push(unsold
+    ? '도착 · 수령 건수에는 아직 팔리지 않은 물량이 들어 있다 (운항편 × 평시 판매 패턴으로 추정)'
+    : '아직 팔리지 않은 물량은 넣지 못함 (평시 이력 또는 운항 정보 없음) — 뒤쪽 구간이 실제보다 적게 나올 수 있다');
   if (models.lead.source === 'default') caveats.push('선행시간은 기본값 기준');
   if (flightsMissing) caveats.push('운항 변경 정보 없음 — 판매 시 출국 시각 기준');
   if (!nextDay) caveats.push('다음 날 운항 정보를 받지 못해 다음 날 예측 없음');
+  if (arrivals.throttled.length) caveats.push(`운송이 밀린 인도장(${arrivals.throttled.map((g) => GATES[g]).join(' · ')})의 도착은 최근 60분 도착 속도가 이어진다고 보고 계산`);
   if (arrivals.unknownGate > 0) caveats.push('인도장을 모르는 빌은 도착 예측에서 제외');
   if (arrivals.fallbackUsed > 0) caveats.push('평시 처리시간이 없는 처리상태는 SLA 기본값으로 계산');
 

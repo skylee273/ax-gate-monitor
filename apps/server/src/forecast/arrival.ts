@@ -13,6 +13,10 @@ const MIN = 60_000;
 /** 중앙값을 내는 데 필요한 최소 표본 수 */
 const MIN_SAMPLES = 5;
 const ARRIVED = 'P13';
+/** 인도장으로 가는 마지막 운송 상태 (통물 → 인도장 보세운송) */
+const TRANSIT = 'P12';
+/** 최근 도착 속도를 재는 창(분). 배차 한 주기보다 길어야 한다. ⚠ 가정값 */
+const RATE_WINDOW_MIN = 60;
 
 /** 처리상태별 평시 처리시간 */
 export interface RemainingModel {
@@ -27,6 +31,8 @@ export interface ArrivalForecast {
   unknownGate: number;
   /** 평시 처리시간이 없어 기본값을 쓴 빌 수 */
   fallbackUsed: number;
+  /** 운송이 밀린 것으로 보아 최근 도착 속도로 제한한 인도장 */
+  throttled: GateCode[];
 }
 
 function median(values: number[]): number | null {
@@ -99,7 +105,7 @@ function stayMin(model: RemainingModel, stateId: string, loc: string, bill: Bill
   return { min: CLUSTER_BY_ID[cluster].defaultSla, fallback: true };
 }
 
-interface Estimate { at: number; fallback: boolean }
+interface Estimate { at: number; fallback: boolean; /** 통물 → 인도장 운송(P12)을 거친다 */ viaTransit: boolean; /** 운송 대기 중이고 평시 중앙값을 넘겼다 */ overdue: boolean }
 
 function estimate(bill: BillState, model: RemainingModel, now: number): Estimate | null {
   // now 이후의 이력은 보지 않는다 (지난 시각으로 다시 계산할 때 그 시각의 상태를 쓴다)
@@ -111,15 +117,18 @@ function estimate(bill: BillState, model: RemainingModel, now: number): Estimate
   if (!path) return null;
   const idx = path.steps.findIndex((s) => s.stateId === cur.stateId);
   const here = stayMin(model, cur.stateId, cur.loc, bill);
-  let mins = Math.max(0, here.min - (now - cur.start) / MIN);
+  const elapsed = (now - cur.start) / MIN;
+  let mins = Math.max(0, here.min - elapsed);
   let fallback = here.fallback;
+  let viaTransit = cur.stateId === TRANSIT;
   for (const step of path.steps.slice(idx + 1)) {
     if (step.stateId === ARRIVED) break;
     const s = stayMin(model, step.stateId, step.loc, bill);
     mins += s.min;
     fallback ||= s.fallback;
+    viaTransit ||= step.stateId === TRANSIT;
   }
-  return { at: now + mins * MIN, fallback };
+  return { at: now + mins * MIN, fallback, viaTransit, overdue: cur.stateId === TRANSIT && elapsed > here.min };
 }
 
 /** 빌 하나의 예상 도착 시각(epoch ms). 이미 도착했거나 종료된 빌은 null */
@@ -131,22 +140,57 @@ export function expectedArrival(bill: BillState, model: RemainingModel, now: num
  * 예상 도착을 인도장별 · bucketMin 구간별로 센다. 구간 i = [now + i·bucketMin, now + (i+1)·bucketMin).
  * 구간 수는 ceil(horizonMin / bucketMin)이고, 예상 도착이 now + horizonMin을 넘는 빌은 버린다.
  * 현재 상태에서 중앙값을 넘긴 빌은 그 상태의 남은 시간을 0으로 보므로, 마지막 상태(운송)라면 첫 구간에 들어간다.
+ *
+ * 운송 정체: 배차가 밀리면 운송 대기(P12) 빌이 중앙값을 넘긴 채 쌓이는데, 위 규칙대로면 전부 첫 구간에 몰린다.
+ * 그래서 인도장별로
+ *   최근 속도 = 최근 60분 동안 운송(P12)을 거쳐 도착한 건수 × bucketMin ÷ 60  (한 구간에 도착하는 건수)
+ *   밀린 건수 = 운송 대기 중이고 평시 중앙값을 넘긴 빌 수
+ * 를 보고, 밀린 건수가 최근 속도(한 구간 처리량)보다 많으면 운송을 거치는 빌은 예상 도착 순서대로
+ * 구간마다 최근 속도만큼만 도착하고 나머지는 다음 구간으로 넘어간다고 본다 (건수가 소수가 될 수 있다. 소수 첫째 자리).
+ * 최근 60분에 도착이 없으면 속도를 알 수 없어 제한하지 않는다. 점에서 직행하는 빌은 제한하지 않는다.
+ * 한계: 속도가 앞으로 그대로라고 본다 — 배차가 곧 정상화되거나 더 나빠지는 것은 알 수 없다.
  */
 export function forecastArrivals(
   store: BillStore, model: RemainingModel, now: number,
   opts: { horizonMin: number; bucketMin: number },
 ): ArrivalForecast {
   const n = Math.max(0, Math.ceil(opts.horizonMin / opts.bucketMin));
-  const buckets = Object.fromEntries((Object.keys(GATES) as GateCode[]).map((g) => [g, new Array<number>(n).fill(0)])) as Record<GateCode, number[]>;
-  const out: ArrivalForecast = { buckets, unknownGate: 0, fallbackUsed: 0 };
+  const gateCodes = Object.keys(GATES) as GateCode[];
+  const perGate = <T>(make: () => T) => Object.fromEntries(gateCodes.map((g) => [g, make()])) as Record<GateCode, T>;
+  const direct = perGate(() => new Array<number>(n).fill(0));
+  const transit = perGate(() => new Array<number>(n).fill(0));
+  const overdue = perGate(() => 0);
+  const recent = perGate(() => 0);
+  const out: ArrivalForecast = { buckets: perGate(() => new Array<number>(n).fill(0)), unknownGate: 0, fallbackUsed: 0, throttled: [] };
   for (const bill of store.bills.values()) {
+    if (bill.gate) {
+      // 최근에 운송을 거쳐 도착한 빌 (now까지의 이력만)
+      const i = bill.segments.findIndex((s) => s.stateId === ARRIVED);
+      if (i > 0 && bill.segments[i - 1].stateId === TRANSIT) {
+        const at = bill.segments[i].start;
+        if (at <= now && at > now - RATE_WINDOW_MIN * MIN) recent[bill.gate]++;
+      }
+    }
     const e = estimate(bill, model, now);
     if (!e) continue;
     if (!bill.gate) { out.unknownGate++; continue; }
+    if (e.overdue) overdue[bill.gate]++;
     const aheadMin = (e.at - now) / MIN;
     if (n === 0 || aheadMin > opts.horizonMin) continue;
-    buckets[bill.gate][Math.min(n - 1, Math.floor(aheadMin / opts.bucketMin))]++;
+    (e.viaTransit ? transit : direct)[bill.gate][Math.min(n - 1, Math.floor(aheadMin / opts.bucketMin))]++;
     if (e.fallback) out.fallbackUsed++;
+  }
+  for (const g of gateCodes) {
+    const rate = (recent[g] * opts.bucketMin) / RATE_WINDOW_MIN;
+    const throttle = rate > 0 && overdue[g] > rate;
+    if (throttle) out.throttled.push(g);
+    let carry = 0;
+    for (let i = 0; i < n; i++) {
+      const waiting = transit[g][i] + carry;
+      const arrive = throttle ? Math.min(waiting, rate) : waiting;
+      carry = waiting - arrive;
+      out.buckets[g][i] = Math.round((direct[g][i] + arrive) * 10) / 10;
+    }
   }
   return out;
 }

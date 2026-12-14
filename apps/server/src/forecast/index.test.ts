@@ -67,6 +67,7 @@ describe('buildForecast — 손으로 계산한 예제', () => {
     remaining: { medianMin: () => 20 },
     lead: { bins: [0, 0, 0, 1], medianMin: 30, source: 'history' },
     load: { billsPerFlight: { T1: 0, CON: 0, T2: 0 }, gateShare: { T1: {}, CON: {}, T2: {} }, flightsSampled: 0 },
+    sales: { gapBins: [], toGateBins: { T1E: [], T1W: [], CON: [], T2: [] }, sampled: 0 },
   };
   const flightsToday = [flight('AA101', NOW + 45 * MIN, null), flight('BB202', NOW + 40 * MIN, NOW + 100 * MIN)];
   const f = buildForecast({
@@ -131,6 +132,36 @@ describe('buildForecast — 손으로 계산한 예제', () => {
     // BB편도 헤더 출국(now+40분) 기준 → 오는 시각 now+10분 → 구간 0에 80건
     expect(m.gates.find((x) => x.gate === 'T1E')!.today.map((b) => b.pickups)).toEqual([80, 0, 0, 0, 0, 0]);
     expect(m.caveats.some((c) => c.includes('운항'))).toBe(true);
+  });
+
+  it('아직 팔리지 않은 물량(운항편 × 평시 판매 패턴)을 도착 · 수령에 더한다', () => {
+    /*
+     * CC편(T1, 계획 출발 now+200분, 아직 한 건도 안 팔림): 편당 평시 물량 10건, T1 인도장 비율 T1E 1.
+     * 평시 판매는 모두 출국 150~160분 전 → now+45분에 10건 판매로 본다 (AA · BB편은 그 시점을 이미 지남).
+     * 도착: 판매 뒤 30분대 → now+80분 → 구간 2에 +10. 수령: 선행시간 30분대 → now+165~170분 → 구간 5에 +10.
+     * 구간 5: 수요 10, 처리량 20 → 잔량 0, 대기 0.
+     */
+    const bins = (i: number) => { const b = new Array<number>(i + 1).fill(0); b[i] = 1; return b; };
+    const withSales: ForecastModels = {
+      ...models,
+      load: { billsPerFlight: { T1: 10, CON: 0, T2: 0 }, gateShare: { T1: { T1E: 1 }, CON: {}, T2: {} }, flightsSampled: 1 },
+      sales: { gapBins: bins(15), toGateBins: { T1E: bins(3), T1W: [], CON: [], T2: [] }, sampled: 100 },
+    };
+    const u = buildForecast({
+      store, baseline: null, flightsToday: [...flightsToday, flight('CC303', NOW + 200 * MIN, null)], flightsTomorrow: null, baselineFlights: null,
+      settings: withGate('T1E', { counters: 1, perCounterPerHour: 40 }), now: NOW, models: withSales,
+    });
+    const t1e = u.gates.find((x) => x.gate === 'T1E')!;
+    expect(t1e.today.map((b) => b.arrivals)).toEqual([30, 0, 10, 0, 50, 0]);
+    expect(t1e.today.map((b) => b.pickups)).toEqual([30, 0, 50, 0, 0, 10]);
+    expect(t1e.today.map((b) => b.backlog)).toEqual([10, 0, 30, 10, 0, 0]);
+    expect(u.caveats.some((c) => c.includes('아직 팔리지 않은 물량') && c.includes('추정'))).toBe(true);
+    // 근거 편(drivers)은 이미 팔린 빌만 센다
+    expect(t1e.drivers.map((d) => d.flightNo)).toEqual(['BB202', 'AA101']);
+  });
+
+  it('평시 판매 패턴이나 운항 정보가 없으면 아직 팔리지 않은 물량을 넣지 못했다고 밝힌다', () => {
+    expect(f.caveats.some((c) => c.includes('아직 팔리지 않은 물량') && c.includes('넣지 못'))).toBe(true);
   });
 
   it('평시 기준선 없이 모델을 만들면 선행시간 출처는 default', () => {

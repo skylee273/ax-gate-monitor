@@ -10,7 +10,8 @@
     "dev:web": "npm run dev -w @ax/web",
     "build": "npm run build -w @ax/web",
     "typecheck": "tsc -p packages/shared && tsc -p apps/mock-gateway && tsc -p apps/server && tsc -p apps/web",
-    "test": "vitest run"
+    "test": "vitest run",
+    "backtest": "tsx scripts/backtest.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
