@@ -47,7 +47,9 @@
     {
       "step": 6,
       "name": "nextday-forecast",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/forecast/nextday.ts(buildFlightLoadModel(baseline, baselineFlights) → FlightLoadModel{billsPerFlight, gateShare, flightsSampled} · forecastNextDay({date, flights, load, lead, store, settings: Pick<Settings,'gates'|'targetWaitMin'>}) → NextDayForecast{date, gates: Record<GateCode, NextDayHour{hour, pickups, requiredCounters, waitMin}[24]>, knownShare}) + 테스트 nextday.test.ts(21건). pickup.ts는 BIN_MIN · MIN_AFTER_SALE_MIN에 export만 붙임(동작 변경 없음). engine.ts · aggregate.ts에는 연결하지 않음. 결정: 빌 ↔ 편 조인 키 = 헤더 출국일(DPTR_DTTM의 KST 날짜) + FLGT_NO = 운항 행 DPTR_DT + FLGT_NO(출국 시각이나 편명을 모르는 빌은 못 붙임); 평시 모델은 결항 아닌 평시 편 수로 나눔(빌 없는 편 포함), 판매취소(08) 빌만 빼고 미인도 빌은 물량에 넣음, gateShare는 인도장 아는 빌만으로 내고 표본 없는 터미널은 {} · billsPerFlight 0; forecastNextDay는 DPTR_DT가 date인 편만 보고(다른 날 편은 무시) CNL 제외, 출국 = ESTM → SCHD; 이미 팔린 빌 = 스토어 현재 상태로 판매취소 · 종료 상태(P14~P17) 아니고 헤더 출국일이 date인 빌(now 인자 없음), 운항 정보에 없는 편이면 헤더 출국 시각으로 넣고 결항 편 빌은 뺌; 팔린 빌은 그 빌의 인도장에 넣고(인도장 모르면 gateShare대로, 편도 못 찾으면 버림) 나머지 max(0, billsPerFlight − 팔린 수)만 gateShare로 나눔 — 문서의 'gateShare로 나눈다'를 미판매분에만 적용한 것(billsPerFlight 0일 때 팔린 빌만으로 계산하려면 빌의 인도장이 필요); 시각 = 출국 − i·10분(pickup과 같은 규칙, 팔린 빌은 판매 + 15분 하한), 대상일 0~24시(KST) 밖 몫은 버림(00시대 출발편의 전날 밤 수요 · 다음 날 새벽편의 수요는 빠짐); pickups는 소수 첫째 자리 반올림값이고 그 값을 simulateQueue(구간 60분, 잔량 0, 인도장별 설정)에 넣음, 수요 없는 시간대의 requiredCounters는 1; knownShare = 대상일 시간대에 들어간 물량 중 팔린 빌 몫(소수 둘째 자리, 물량 0이면 0). 값은 모두 추정(특히 knownShare가 낮으면 평시 평균)이라 화면 · API에 낼 때 추정 표기 필요.",
+      "completed_at": "2026-12-15T00:13:12+0900"
     },
     {
       "step": 7,

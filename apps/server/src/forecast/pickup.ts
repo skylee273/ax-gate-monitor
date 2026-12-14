@@ -9,7 +9,7 @@ import { isTerminalState, type BillState, type BillStore } from '../store.js';
 
 const MIN = 60_000;
 /** 선행시간 분포의 구간 너비(분) */
-const BIN_MIN = 10;
+export const BIN_MIN = 10;
 /** 이력으로 분포를 만드는 데 필요한 최소 표본 수 */
 const MIN_SAMPLES = 30;
 /** 기본 삼각 분포의 한쪽 너비 = spreadMin × 이 값 (100 · 30이면 40~160분) */
@@ -18,7 +18,7 @@ const SPREAD_TO_HALF_WIDTH = 2;
  * 판매 뒤 인도장까지 오는 데 걸리는 최소 시간(분). ⚠ 가정값 (시뮬레이터와 같은 값, 실측 전).
  * 출국 직전에 산 빌의 오는 시각을 판매 이전이나 현재 시각 이전으로 두지 않기 위한 하한이다.
  */
-const MIN_AFTER_SALE_MIN = 15;
+export const MIN_AFTER_SALE_MIN = 15;
 const DELIVERED = 'P14';
 const TOP_DRIVERS = 5;
 
