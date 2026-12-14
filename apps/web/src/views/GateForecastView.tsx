@@ -2,7 +2,7 @@ import { GATES, type Forecast, type GateForecast, type Snapshot } from '@ax/shar
 import { cx, timeHm } from '../format';
 import { C, LV } from '../theme';
 import { ForecastEvidence } from './ForecastEvidence';
-import { counterGap, horizonText, longestWait, pickGate, recommendation, waitBasisText } from './forecastText';
+import { accuracyText, counterGap, horizonText, longestWait, pickGate, recommendation, waitBasisText } from './forecastText';
 import { toHash, useRoute } from './route';
 
 /** 건수 기댓값: 소수 첫째 자리까지 */
@@ -165,13 +165,16 @@ function PickupBars({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
   );
 }
 
-/** ⑤ 안내 문구: 예측의 한계(caveats)와 입력 자료 상태. 선행시간 출처는 예측 근거(ForecastEvidence)에서 보여 준다 */
+/**
+ * ⑤ 안내 문구: 예측의 한계(caveats)와 입력 자료 상태, 지난 예측이 얼마나 맞았는지(정확도) 한 줄.
+ * 선행시간 출처는 예측 근거(ForecastEvidence)에서 보여 준다
+ */
 function Notes({ f }: { f: Forecast }) {
   const lines = [
     ...f.caveats,
     ...(f.flightsMissing ? ['운항 변경 정보 없음 — 판매 시 출국 시각 기준'] : []),
+    accuracyText(f.accuracy),
   ];
-  if (lines.length === 0) return null;
   return (
     <section className="card fc-notes">
       <span className="fc-ttl">예측을 읽을 때</span>

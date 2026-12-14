@@ -117,6 +117,11 @@ function makeForecast(asOfMs: number, s: Snapshot['settings']): Forecast {
         }),
       };
     }),
+    // 데모 값: 최근 24시간 비교 결과 (서버에서는 이력 파일에서 계산한다)
+    accuracy: {
+      n: 184, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75, jamForecast: 7, jamHit: 6,
+      from: toIsoKst(asOfMs - 24 * 3600_000), to: toIsoKst(asOfMs),
+    },
   };
 }
 

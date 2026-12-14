@@ -168,5 +168,7 @@ export function buildForecast(inp: ForecastInput): Forecast {
     arrivalBasis: { unknownGate: arrivals.unknownGate, fallbackUsed: arrivals.fallbackUsed },
     caveats,
     gates,
+    // 정확도는 이력 파일에서 구하므로 여기서(순수 계산)는 비워 두고 engine.ts가 채운다
+    accuracy: null,
   };
 }

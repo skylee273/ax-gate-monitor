@@ -12,7 +12,9 @@
     {
       "step": 1,
       "name": "forecast-accuracy",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/forecast/accuracy.ts(순수 함수: summarizeAccuracy(records, targetWaitMin, from, to) → AccuracySummary · forecastAccuracy(같은 인자) → ForecastAccuracy | null(비교 구간 6개 미만이면 null) · forecastHistoryRecords(forecast, now) · bucketActuals(store, bucketStart, bucketMin) · actualHistoryRecords · 상수 ACCURACY_MIN_BUCKETS 6 / ACCURACY_WINDOW_HOURS 24 / ACCURACY_REFRESH_MIN 10) + accuracy.test.ts(20건) · engine.ts 연결 + engine.test.ts 4건 · packages/shared types.ts에 AccuracySummary · ForecastAccuracy(= 요약 + jamForecast · jamHit 건수) · Forecast.accuracy?: ForecastAccuracy | null 추가 · 웹 forecastText.ts accuracyText(a) + GateForecastView Notes 한 줄 + fixture. 결정: 엔진은 Gateway 시각의 30분 경계를 지난 첫 수집 때 (1) 끝난 구간의 actual을 인도장 4곳마다 1건(arrivals = P13 진입, delivered = P14 진입, avgWaitMin = 그 구간에 인도된 빌의 P13→P14 평균 분 · 도착 기록 있는 빌만 · 없으면 null; 수집이 멈췄다 돌아오면 최근 6구간까지 채움), (2) 그때 스냅샷 예측의 today[2] · today[4]를 forecast 기록으로 남긴다(t = 예측 시각, bucketStart = 경계 + 60 · 120분; 경계보다 5분 넘게 늦으면 남기지 않음). 기동 뒤 첫 수집에서는 둘 다 쓰지 않는다. 비교 단위는 (인도장 × bucketStart)이고 구간 시작이 [from, to]인 것만, 같은 자리 기록은 뒤의 것 사용, 1시간 전 · 2시간 전은 (bucketStart − t)를 30분 단위로 반올림해 구분. WAPE = Σ|예측 − 실제| ÷ Σ실제 도착(합 0이면 null). 정체 예고 = 예측 waitMin > 목표 × 2(h1 · h2 중 하나라도), 실제 초과 = avgWaitMin > 목표, avgWaitMin이 null인 구간은 판정에서 제외. 정확도는 10분 칸이 바뀔 때(와 기동 뒤 첫 수집 · 설정 변경 때) history.read로 최근 24시간을 다시 계산해 다음 스냅샷부터 forecast.accuracy에 싣는다(EngineConfig.history에 read가 없으면 null 유지; buildForecast 자체는 항상 accuracy: null). Forecast.accuracy는 동시 작업 중인 다른 파일의 Forecast 리터럴 때문에 선택 필드로 두었다(없으면 null로 읽음). 수령 수요의 실제 값은 기록하지 않는다.",
+      "completed_at": "2026-12-15T03:50:57+0900"
     },
     {
       "step": 2,

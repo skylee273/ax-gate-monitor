@@ -60,7 +60,7 @@ const RULE_INSIGHT: Insight = {
   summary: '', causes: [], actions: [], cards: [], clusterNotes: {},
 };
 
-type HistoryPort = Pick<HistoryStore, 'append' | 'prune'>;
+type HistoryPort = Pick<HistoryStore, 'append' | 'prune'> & Partial<Pick<HistoryStore, 'read'>>;
 function makeEngine(
   gateway: GatewayClient, settings: () => Settings = () => DEFAULT_SETTINGS,
   extra: { history?: HistoryPort; historyKeepDays?: number; insight?: () => Promise<Insight> } = {},
@@ -305,6 +305,132 @@ describe('Engine — 이력 기록', () => {
     await engine.start();
     await vi.waitFor(async () => expect(await store.read('20261214', '20261214')).toHaveLength(2));
     expect((await store.read('20261214', '20261214')).map((r) => r.kind).sort()).toEqual(['clusters', 'insight']);
+  });
+
+  it('30분 경계를 지난 첫 수집 때 끝난 구간의 실제 값과 60 · 120분 뒤 구간의 예측만 남긴다', async () => {
+    let asOf = NOW; // 15:20
+    const h = memoryHistory();
+    engine = makeEngine(fakeGateway({ asOf: () => asOf }), undefined, { history: h.port });
+    await engine.start();
+    engine.stop();
+    // 기동 뒤 첫 수집은 경계가 아니다
+    expect(h.of('forecast')).toEqual([]);
+    expect(h.of('actual')).toEqual([]);
+    asOf = NOW + 9 * MIN; // 15:29 → 같은 구간
+    await tick(engine);
+    engine.stop();
+    expect(h.of('forecast')).toEqual([]);
+
+    asOf = NOW + 10 * MIN + 30_000; // 15:30:30 → 경계를 지남
+    await tick(engine);
+    engine.stop();
+    const snap = engine.snapshot!;
+    const t = Date.parse(snap.asOf);
+    const at = (hm: string) => Date.parse(`2026-12-14T${hm}:00+09:00`);
+    // 실제: 방금 끝난 15:00~15:30 구간, 인도장 4곳 (가짜 Gateway의 빌은 모두 판매 상태라 0건)
+    expect(h.of('actual')).toEqual(['T1E', 'T1W', 'CON', 'T2'].map((gate) => (
+      { kind: 'actual', t, gate, bucketStart: at('15:00'), arrivals: 0, delivered: 0, avgWaitMin: null }
+    )));
+    // 예측: 인도장 4곳 × (16:30 · 17:30 시작 구간) = 8건, 값은 그때 스냅샷의 구간 2 · 4
+    const fc = h.of('forecast');
+    expect(fc).toHaveLength(8);
+    expect(fc.map((r) => r.kind === 'forecast' && [r.gate, r.bucketStart])).toEqual(
+      ['T1E', 'T1W', 'CON', 'T2'].flatMap((gate) => [[gate, at('16:30')], [gate, at('17:30')]]),
+    );
+    const t1e = snap.forecast!.gates.find((g) => g.gate === 'T1E')!;
+    expect(fc[0]).toEqual({
+      kind: 'forecast', t, gate: 'T1E', bucketStart: at('16:30'), counters: t1e.counters,
+      arrivals: t1e.today[2]!.arrivals, pickups: t1e.today[2]!.pickups, waitMin: t1e.today[2]!.waitMin, requiredCounters: t1e.today[2]!.requiredCounters,
+    });
+    expect(fc[1]).toMatchObject({ gate: 'T1E', bucketStart: at('17:30'), pickups: t1e.today[4]!.pickups });
+
+    asOf = NOW + 12 * MIN; // 15:32 → 같은 구간이라 더 쓰지 않는다
+    await tick(engine);
+    engine.stop();
+    expect(h.of('forecast')).toHaveLength(8);
+    expect(h.of('actual')).toHaveLength(4);
+  });
+
+  it('경계보다 5분 넘게 늦은 수집에서는 예측을 남기지 않고, 건너뛴 구간의 실제 값은 채워 쓴다', async () => {
+    let asOf = NOW; // 15:20
+    const h = memoryHistory();
+    engine = makeEngine(fakeGateway({ asOf: () => asOf }), undefined, { history: h.port });
+    await engine.start();
+    engine.stop();
+    asOf = NOW + 50 * MIN; // 16:10 → 경계 16:00에서 10분 지남
+    await tick(engine);
+    engine.stop();
+    expect(h.of('forecast')).toEqual([]);
+    // 15:00~15:30, 15:30~16:00 두 구간 × 인도장 4곳
+    const starts = h.of('actual').map((r) => r.kind === 'actual' && r.bucketStart);
+    expect(starts).toEqual([...Array(4).fill(Date.parse('2026-12-14T15:00:00+09:00')), ...Array(4).fill(Date.parse('2026-12-14T15:30:00+09:00'))]);
+  });
+
+  it('이력에서 최근 24시간 정확도를 계산해 예측에 싣고, 비교한 구간이 6개 미만이면 null(집계 중)이다', async () => {
+    const S = Date.parse('2026-12-14T12:00:00+09:00');
+    /** 구간 i(30분 간격): 1시간 전 예측 도착 10건 · 실제 12건. 구간 0만 정체 예고(25분) · 실제 평균 14분 */
+    const pair = (i: number): HistoryRecord[] => {
+      const bucketStart = S + i * 30 * MIN;
+      return [
+        { kind: 'forecast', t: bucketStart - 60 * MIN, gate: 'T1E', bucketStart, arrivals: 10, pickups: 9, waitMin: i === 0 ? 25 : 3, requiredCounters: 4, counters: 4 },
+        { kind: 'actual', t: bucketStart + 30 * MIN, gate: 'T1E', bucketStart, arrivals: 12, delivered: 9, avgWaitMin: i === 0 ? 14 : 4 },
+      ];
+    };
+    let stored: HistoryRecord[] = [0, 1, 2, 3, 4].flatMap(pair);
+    const reads: [string, string, string | undefined][] = [];
+    const h = memoryHistory();
+    const port = {
+      ...h.port,
+      read: async (fromDay: string, toDay: string, kind?: HistoryRecord['kind']) => {
+        reads.push([fromDay, toDay, kind]);
+        return stored.filter((r) => !kind || r.kind === kind);
+      },
+    };
+    let asOf = NOW;
+    engine = makeEngine(fakeGateway({ asOf: () => asOf }), undefined, { history: port });
+    await engine.start();
+    engine.stop();
+    await idle();
+    // 어제(24시간 + 2시간 전의 날짜)부터 오늘까지, 예측 · 실제 기록만 읽는다
+    expect(reads).toEqual([['20261213', '20261214', 'forecast'], ['20261213', '20261214', 'actual']]);
+    engine.rebuild();
+    expect(engine.snapshot!.forecast!.accuracy).toBeNull(); // 5구간뿐
+
+    stored = [0, 1, 2, 3, 4, 5].flatMap(pair);
+    asOf = NOW + 5 * MIN; // 같은 10분 칸 → 다시 계산하지 않는다
+    await tick(engine);
+    engine.stop();
+    await idle();
+    expect(reads).toHaveLength(2);
+    asOf = NOW + 10 * MIN; // 15:30 → 다음 칸
+    await tick(engine);
+    engine.stop();
+    await idle();
+    expect(reads).toHaveLength(4);
+    engine.rebuild();
+    const a = engine.snapshot!.forecast!.accuracy!;
+    // 도착: 구간마다 |10 − 12| = 2 → 12/72. 정체 예고 1건 중 1건 적중
+    expect(a.n).toBe(6);
+    expect(a.arrivalsWape.h1).toBeCloseTo(12 / 72, 10);
+    expect(a).toMatchObject({ arrivalsWape: { h2: null }, jamForecast: 1, jamHit: 1, jamPrecision: 1, jamRecall: 1 });
+    expect(Date.parse(a.to) - Date.parse(a.from)).toBe(24 * 60 * MIN);
+  });
+
+  it('이력을 읽을 수 없으면 정확도는 null이고 스냅샷은 계속 나간다', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const h = memoryHistory();
+    engine = makeEngine(fakeGateway(), undefined, { history: { ...h.port, read: async () => { throw new Error('EIO'); } } });
+    await engine.start();
+    await idle();
+    engine.rebuild();
+    expect(engine.snapshot!.forecast).not.toBeNull();
+    expect(engine.snapshot!.forecast!.accuracy).toBeNull();
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('[history] 예측 정확도'))).toBe(true);
+    // 읽기 기능이 없는 저장소 · 저장소 없음도 null
+    engine.stop();
+    engine = makeEngine(fakeGateway(), undefined, { history: h.port });
+    await engine.start();
+    expect(engine.snapshot!.forecast!.accuracy).toBeNull();
   });
 
   it('이력 저장소가 없으면 아무 일도 하지 않는다', async () => {

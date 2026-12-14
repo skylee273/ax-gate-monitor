@@ -5,11 +5,14 @@
 import { EventEmitter } from 'node:events';
 import {
   CLUSTER_BY_ID, formatDbTime, GATES, kstDayStart, kstHour, LEVEL_LABEL, toIsoKst,
-  type ClusterId, type EventItem, type FlightRow, type Forecast, type Insight, type Level, type Snapshot,
+  type ClusterId, type EventItem, type FlightRow, type Forecast, type ForecastAccuracy, type Insight, type Level, type Snapshot,
 } from '@ax/shared';
 import { AGENT_FEED_WINDOW_MIN, baselineRatiosAt, buildAgentFeed, type AgentFeed } from './agentFeed.js';
 import { aggregate, type Baseline } from './aggregate.js';
-import { buildForecast, buildForecastModels, type ForecastModels } from './forecast/index.js';
+import {
+  ACCURACY_REFRESH_MIN, ACCURACY_WINDOW_HOURS, actualHistoryRecords, bucketFloor, forecastAccuracy, forecastHistoryRecords,
+} from './forecast/accuracy.js';
+import { buildForecast, buildForecastModels, FORECAST_BUCKET_MIN, type ForecastModels } from './forecast/index.js';
 import type { GatewayClient } from './gateway.js';
 import { clustersSlot, type HistoryRecord, type HistoryStore } from './history.js';
 import type { InsightService } from './insight.js';
@@ -31,7 +34,7 @@ export interface EngineConfig {
   insight: InsightService;
   insightIntervalMs: number;
   /** 이력 저장소 (HISTORY_DIR). 없으면 이력을 남기지 않는다 */
-  history?: Pick<HistoryStore, 'append' | 'prune'> | null;
+  history?: (Pick<HistoryStore, 'append' | 'prune'> & Partial<Pick<HistoryStore, 'read'>>) | null;
   /** 이력 보관 일수 (HISTORY_KEEP_DAYS). 기본 35일 */
   historyKeepDays?: number;
 }
@@ -43,6 +46,14 @@ export const DEFAULT_HISTORY_KEEP_DAYS = 35;
 const FLIGHTS_TODAY_MS = 5 * 60_000;
 const FLIGHTS_TOMORROW_MS = 30 * 60_000;
 const DAY_MS = 24 * 3600_000;
+const MIN_MS = 60_000;
+/**
+ * 예측 기록은 30분 경계를 지난 첫 수집 때 남긴다. 그 수집이 경계보다 이만큼(분) 넘게 늦었으면 남기지 않는다:
+ * 예측 구간이 경계에서 그만큼 어긋나 실제 구간과 비교할 수 없다 (수집 중단 · 배속 시뮬레이터).
+ */
+export const FORECAST_RECORD_MAX_LATE_MIN = 5;
+/** 수집이 멈췄다 돌아왔을 때 한 번에 채워 쓰는 실제 기록의 구간 수 (3시간) */
+const ACTUAL_BACKFILL_BUCKETS = 6;
 
 /** 받아 둔 하루치 운항 정보 */
 interface FlightCache { date: string; rows: FlightRow[]; fetchedAt: number }
@@ -79,6 +90,12 @@ export class Engine extends EventEmitter {
   private historySlot: number | null = null;
   /** 마지막으로 오래된 이력을 정리한 KST 날짜 (YYYYMMDD) */
   private historyPrunedDay: string | null = null;
+  /** 마지막으로 본 30분 구간 번호 (예측 · 실제 기록용). 기동 뒤 첫 수집에서는 번호만 잡는다 */
+  private accuracyBucket: number | null = null;
+  /** 마지막으로 정확도를 다시 계산한 10분 칸 */
+  private accuracySlot: number | null = null;
+  /** 최근 24시간 예측 정확도. 비교한 구간이 모자라거나 이력을 읽을 수 없으면 null (집계 중) */
+  private accuracy: ForecastAccuracy | null = null;
 
   constructor(private cfg: EngineConfig) {
     super();
@@ -272,6 +289,7 @@ export class Engine extends EventEmitter {
     snap.events = this.renderEvents(now);
     snap.asOf = toIsoKst(now);
     snap.forecast = this.computeForecast(now);
+    if (snap.forecast) snap.forecast.accuracy = this.accuracy;
     this.snapshot = snap;
     this.emit('snapshot', snap);
   }
@@ -306,6 +324,12 @@ export class Engine extends EventEmitter {
         items: snap.clusters.map((c) => ({ id: c.id, count: c.count, avgDwellMin: c.avgDwellMin, ratio: c.ratio, level: c.level, voc1h: c.voc.count1h })),
       });
     }
+    this.recordForecastAndActual(now, snap.forecast);
+    const accuracySlot = Math.floor(now / (ACCURACY_REFRESH_MIN * MIN_MS));
+    if (accuracySlot !== this.accuracySlot) {
+      this.accuracySlot = accuracySlot;
+      void this.refreshAccuracy(now);
+    }
     const day = formatDbTime(now, 8);
     if (day !== this.historyPrunedDay) {
       this.historyPrunedDay = day;
@@ -315,6 +339,47 @@ export class Engine extends EventEmitter {
       }).catch((e) => {
         console.warn('[history] 오래된 이력 정리 실패 (수집은 계속):', e instanceof Error ? e.message : e);
       });
+    }
+  }
+
+  /**
+   * 30분 경계(시뮬레이터/Gateway 시각)를 지난 첫 수집 때:
+   * - 방금 끝난 구간의 실제 값(도착 · 인도 건수, 도착→인도 평균 시간)을 인도장별로 남긴다.
+   *   수집이 멈췄다 돌아와 여러 구간을 건너뛰었으면 최근 3시간분까지 채워 쓴다.
+   * - 그때의 예측에서 60분 뒤 · 120분 뒤에 시작하는 구간만 남긴다 (추정값).
+   * 기동 뒤 첫 수집에서는 쓰지 않는다 (경계가 아니다). 재시작으로 같은 구간이 두 번 쓰이면 정확도 계산이 뒤의 것을 쓴다.
+   */
+  private recordForecastAndActual(now: number, forecast: Forecast | null) {
+    const bucketMs = FORECAST_BUCKET_MIN * MIN_MS;
+    const boundary = bucketFloor(now, FORECAST_BUCKET_MIN);
+    const bucket = boundary / bucketMs;
+    const prev = this.accuracyBucket;
+    if (bucket === prev) return;
+    this.accuracyBucket = bucket;
+    if (prev === null || bucket < prev) return;
+    for (let b = Math.max(prev, bucket - ACTUAL_BACKFILL_BUCKETS); b < bucket; b++) {
+      for (const rec of actualHistoryRecords(this.store, b * bucketMs, FORECAST_BUCKET_MIN, now)) this.writeHistory(rec);
+    }
+    if (forecast && now - boundary <= FORECAST_RECORD_MAX_LATE_MIN * MIN_MS) {
+      for (const rec of forecastHistoryRecords(forecast, now)) this.writeHistory(rec);
+    }
+  }
+
+  /**
+   * 최근 24시간의 예측 · 실제 기록을 읽어 정확도를 다시 계산한다 (10분마다, 설정이 바뀌었을 때).
+   * 결과는 다음 스냅샷부터 `forecast.accuracy`에 실린다. 읽지 못하면 직전 값을 그대로 둔다.
+   */
+  async refreshAccuracy(now: number): Promise<void> {
+    const h = this.cfg.history;
+    if (!h?.read) return;
+    const from = now - ACCURACY_WINDOW_HOURS * 3600_000;
+    try {
+      const [fromDay, toDay] = [formatDbTime(from - 2 * 3600_000, 8), formatDbTime(now, 8)];
+      // 2시간 전 예측은 범위 시작보다 2시간 앞서 쓰였으므로 그 날짜 파일부터 읽는다
+      const [forecasts, actuals] = await Promise.all([h.read(fromDay, toDay, 'forecast'), h.read(fromDay, toDay, 'actual')]);
+      this.accuracy = forecastAccuracy([...forecasts, ...actuals], this.cfg.settings.get().targetWaitMin, from, now);
+    } catch (e) {
+      console.warn('[history] 예측 정확도 계산 실패 (직전 값 유지):', e instanceof Error ? e.message : e);
     }
   }
 
@@ -384,6 +449,8 @@ export class Engine extends EventEmitter {
     // 선행시간 기본값(pickupLead)이 모델에 들어가므로 모델도 다시 만든다
     this.forecastModels = null;
     this.rebuild();
+    // 목표 대기시간이 바뀌면 정체 예고 적중 판정도 달라진다
+    if (this.asOfMs && this.snapshot) void this.refreshAccuracy(Date.parse(this.snapshot.asOf));
   }
 
   signals() {

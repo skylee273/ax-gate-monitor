@@ -1,4 +1,4 @@
-import { GATES, type ForecastBucket, type GateCode, type GateForecast, type Level } from '@ax/shared';
+import { GATES, type ForecastAccuracy, type ForecastBucket, type GateCode, type GateForecast, type Level } from '@ax/shared';
 import { timeHm } from '../format';
 
 /**
@@ -7,6 +7,22 @@ import { timeHm } from '../format';
  */
 
 const min = (n: number) => Math.round(n);
+
+/**
+ * 예측 정확도 한 줄 (인도장 예측 화면의 안내 영역). 값은 서버가 계산한 것을 그대로 옮긴다.
+ * 예: "최근 24시간 1시간 전 예측 오차 12% · 정체 예고 7건 중 6건 적중 (도착 건수 기준 · 구간 180개 비교)"
+ * 비교한 구간이 모자라 서버가 값을 주지 않으면 "정확도 집계 중" — 0%로 보이게 하지 않는다.
+ * 오차를 낼 수 없거나(실제 도착 0건) 정체 예고가 없었던 부분도 0이 아니라 그 사실을 적는다.
+ */
+export function accuracyText(a: ForecastAccuracy | null | undefined): string {
+  if (!a) return '정확도 집계 중';
+  const hours = Math.round((Date.parse(a.to) - Date.parse(a.from)) / 3_600_000);
+  const range = hours > 0 ? `최근 ${hours}시간` : '최근';
+  const h1 = a.arrivalsWape.h1;
+  const error = h1 === null ? '1시간 전 예측 오차 집계 중' : `1시간 전 예측 오차 ${Math.round(h1 * 100)}%`;
+  const jam = a.jamForecast > 0 ? `정체 예고 ${a.jamForecast}건 중 ${a.jamHit}건 적중` : '정체 예고 없음';
+  return `${range} ${error} · ${jam} (도착 건수 기준 · 구간 ${a.n}개 비교)`;
+}
 
 /** '앞으로 3시간' · '앞으로 90분'. 구간 간격을 알 수 없으면(구간 1개 이하) '예측 범위 안' */
 export function horizonText(g: GateForecast): string {

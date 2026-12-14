@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ForecastBucket, GateCode, GateForecast, Level } from '@ax/shared';
-import { capacityText, counterGap, firstOverStart, horizonText, knownShareText, longestWait, nextDayDateText, nextDayRows, nextDaySummary, pickGate, recommendation, waitBasisText } from './forecastText';
+import type { ForecastAccuracy, ForecastBucket, GateCode, GateForecast, Level } from '@ax/shared';
+import { accuracyText, capacityText, counterGap, firstOverStart, horizonText, knownShareText, longestWait, nextDayDateText, nextDayRows, nextDaySummary, pickGate, recommendation, waitBasisText } from './forecastText';
 
 /** 2026-12-14 15:20 KST부터 30분 간격 */
 const T0 = Date.parse('2026-12-14T15:20:00+09:00');
@@ -21,6 +21,32 @@ function gate(counters: number, waits: number[], required: number[], peakAt: num
     drivers: [], tomorrow: [],
   };
 }
+
+describe('accuracyText — 예측 정확도 한 줄', () => {
+  const acc = (o: Partial<ForecastAccuracy> = {}): ForecastAccuracy => ({
+    n: 180, arrivalsWape: { h1: 0.12, h2: 0.2 }, jamPrecision: 6 / 7, jamRecall: 0.75, jamForecast: 7, jamHit: 6,
+    from: '2026-12-13T15:20:00+09:00', to: '2026-12-14T15:20:00+09:00', ...o,
+  });
+
+  it('1시간 전 예측 오차와 정체 예고 적중 건수를 적는다', () => {
+    expect(accuracyText(acc())).toBe('최근 24시간 1시간 전 예측 오차 12% · 정체 예고 7건 중 6건 적중 (도착 건수 기준 · 구간 180개 비교)');
+  });
+
+  it('값이 없으면(비교한 구간 부족) "정확도 집계 중"', () => {
+    expect(accuracyText(null)).toBe('정확도 집계 중');
+    expect(accuracyText(undefined)).toBe('정확도 집계 중');
+  });
+
+  it('오차를 낼 수 없거나 정체 예고가 없었으면 0으로 적지 않는다', () => {
+    const t = accuracyText(acc({ arrivalsWape: { h1: null, h2: null }, jamPrecision: null, jamForecast: 0, jamHit: 0 }));
+    expect(t).toBe('최근 24시간 1시간 전 예측 오차 집계 중 · 정체 예고 없음 (도착 건수 기준 · 구간 180개 비교)');
+    expect(t).not.toContain('0%');
+  });
+
+  it('오차는 % 단위로 반올림한다 (6/28 → 21%)', () => {
+    expect(accuracyText(acc({ arrivalsWape: { h1: 6 / 28, h2: null } }))).toContain('예측 오차 21% ·');
+  });
+});
 
 describe('recommendation', () => {
   it('부족: "부터"는 목표를 넘기 시작하는 구간, 최대 대기와 필요 창구는 가장 긴 구간의 값이다', () => {

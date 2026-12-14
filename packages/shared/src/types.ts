@@ -222,6 +222,29 @@ export interface GateForecast {
   tomorrow: { hour: number; pickups: number; requiredCounters: number; waitMin: number }[];
 }
 
+/** 예측 정확도 요약: 저장해 둔 예측(1시간 전 · 2시간 전)과 구간이 끝난 뒤의 실제 값을 비교한 결과 */
+export interface AccuracySummary {
+  /** 비교한 구간 수 (인도장 × 30분 구간. 예측과 실제가 모두 있는 것) */
+  n: number;
+  /** 1시간 전 · 2시간 전 예측의 도착 건수 WAPE (0~1). 표본 없으면 null */
+  arrivalsWape: { h1: number | null; h2: number | null };
+  /** 정체(level jam) 예고의 적중: 예고한 구간 중 실제 평균 대기가 목표를 넘은 비율. 예고가 없으면 null */
+  jamPrecision: number | null;
+  /** 실제로 목표를 넘은 구간 중 미리 예고했던 비율. 넘은 구간이 없으면 null */
+  jamRecall: number | null;
+  /** 비교 범위 (ISO, KST) */
+  from: string;
+  to: string;
+}
+
+/** 스냅샷에 싣는 정확도: 요약에 정체 예고 건수를 더한 것 (화면의 "7건 중 6건 적중") */
+export interface ForecastAccuracy extends AccuracySummary {
+  /** 정체를 예고한 구간 수 (실제 대기시간을 잴 수 있었던 구간만) */
+  jamForecast: number;
+  /** 그중 실제 평균 대기가 목표를 넘은 구간 수 */
+  jamHit: number;
+}
+
 export interface Forecast {
   generatedAt: string;
   /** 이 객체의 건수 · 대기시간 · 창구 수는 모두 추정값이다 (항상 true) */
@@ -240,6 +263,11 @@ export interface Forecast {
   /** 이 예측을 읽을 때 알아야 할 한계 (화면 · 보고에 그대로 쓸 수 있는 문장) */
   caveats: string[];
   gates: GateForecast[];
+  /**
+   * 최근 24시간의 예측 정확도. 비교한 구간이 모자라면(집계 중) null — 0%로 보이게 하지 않는다.
+   * 서버는 항상 값을 넣는다(없으면 null). 이 필드가 없는 객체는 null과 같게 읽는다
+   */
+  accuracy?: ForecastAccuracy | null;
 }
 
 export interface Snapshot {

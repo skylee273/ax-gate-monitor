@@ -13,7 +13,7 @@ apps/server/src/          # 분석 서버
 ├── profile.ts signals.ts #   평시 프로필, 원인 신호
 ├── voc.ts insight.ts     #   VOC 매핑, AI/규칙 인사이트
 ├── settings.ts           #   설정 저장 (apps/server/data/settings.json)
-├── forecast/             #   예측: arrival.ts pickup.ts unsold.ts queue.ts nextday.ts index.ts (순수 함수)
+├── forecast/             #   예측: arrival.ts pickup.ts unsold.ts queue.ts nextday.ts index.ts, 정확도 accuracy.ts (순수 함수)
 ├── history.ts mask.ts    #   이력 저장, 개인정보 가리기
 └── main.ts               #   Fastify 라우트
 apps/web/src/             # 대시보드
