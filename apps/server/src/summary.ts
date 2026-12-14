@@ -7,7 +7,7 @@
  *   원활 · 주의 · 정체 어느 쪽으로도 세지 않고 `gapMin`으로만 알린다.
  */
 import type { FastifyInstance } from 'fastify';
-import { CLUSTERS, formatDbTime, kstDayStart, kstHour, parseDbTime, toIsoKst, type AccuracySummary, type ClusterId } from '@ax/shared';
+import { CLUSTERS, formatDbTime, kstDayStart, kstHour, parseDbTime, toIsoKst, type ClusterId, type DailySummary } from '@ax/shared';
 import { summarizeAccuracy } from './forecast/accuracy.js';
 import { clustersSlot, HISTORY_CLUSTERS_EVERY_MIN, type HistoryRecord } from './history.js';
 
@@ -16,39 +16,6 @@ const DAY_MS = 24 * 60 * MIN;
 const SLOT_MIN = HISTORY_CLUSTERS_EVERY_MIN;
 /** 1시간에 들어가는 10분 칸 수: VOC 표본은 이만큼 떨어진 것만 더한다 */
 const SLOTS_PER_HOUR = 60 / SLOT_MIN;
-
-export interface DailySummary {
-  /** YYYYMMDD (KST) */
-  date: string;
-  /** 도면 순서대로 모든 구간. 기록이 없던 구간도 0 · null로 나온다 */
-  clusters: {
-    id: ClusterId; name: string;
-    /** 주의 · 정체였던 시간(분). 10분 간격 기록 수 × 10 (기록이 없던 시간은 세지 않으므로 실제보다 짧을 수 있다) */
-    warnMin: number; jamMin: number;
-    /** 가장 나빴던(SLA 대비 비율이 가장 높았던) 기록의 시각과 그때의 평균 체류 · 비율. 기록이 없거나 비율이 줄곧 0이면 null */
-    worst: { at: string; avgDwellMin: number; ratio: number } | null;
-    /** 정체 구간 [시작, 끝] 목록 (ISO). 10분 칸 경계 시각이고, 기록이 빈 칸을 사이에 둔 정체는 잇지 않는다 */
-    jamSpans: [string, string][];
-    /**
-     * 그날 이 구간에 연결된 VOC 건수 (근사값). 기록의 "최근 1시간 건수"를 1시간 간격으로 뽑아 더한 것이라
-     * 표본 사이가 1시간보다 벌어진 때(기록 공백, 하루의 마지막 몇 분)의 VOC는 빠지고, 첫 표본에는 전날 끝의 몇 분이 섞일 수 있다
-     */
-    vocTotal: number;
-  }[];
-  /** 그날의 인사이트 헤드라인 (시간순, 연속 중복 제거). 개인정보 가리기를 거쳐 기록된 제목 */
-  headlines: { at: string; text: string }[];
-  /**
-   * 예측 정확도: 구간 시작이 그날인 (인도장 × 30분 구간)의 예측과 실제 비교. 비교한 구간이 하나도 없으면 null.
-   * 표본 수(`n`)가 적으면 값이 크게 흔들리므로 `n`과 함께 읽는다
-   */
-  accuracy: AccuracySummary | null;
-  /**
-   * 이력이 비어 있는 시간(분): 그날 첫 기록과 마지막 기록 사이에 구간 기록이 없는 10분 칸 수 × 10.
-   * 서버가 꺼져 있던 시간뿐 아니라 수집이 멈춰 있던 시간(오래된 자료라 기록하지 않음)도 포함한다.
-   * 첫 기록 이전 · 마지막 기록 이후는 세지 않는다
-   */
-  gapMin: number;
-}
 
 type ClustersRec = Extract<HistoryRecord, { kind: 'clusters' }>;
 type Item = ClustersRec['items'][number];
@@ -128,7 +95,14 @@ export function buildDailySummary(date: string, records: HistoryRecord[], names:
 
   const accuracy = summarizeAccuracy(records, targetWaitMin, dayStart, dayEnd - 1);
 
-  return { date, clusters, headlines, accuracy: accuracy.n > 0 ? accuracy : null, gapMin };
+  // 합계는 여기 한 곳에서만 낸다 (화면은 다시 더하지 않는다)
+  const totals = {
+    jamClusters: clusters.filter((c) => c.jamMin > 0).length,
+    jamMin: clusters.reduce((n, c) => n + c.jamMin, 0),
+    vocTotal: clusters.reduce((n, c) => n + c.vocTotal, 0),
+  };
+
+  return { date, clusters, totals, headlines, accuracy: accuracy.n > 0 ? accuracy : null, gapMin };
 }
 
 export interface SummaryRouteDeps {

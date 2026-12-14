@@ -15,6 +15,7 @@ import {
   type ClusterId,
   type ClusterRow,
   type ClusterSnapshot,
+  type DailySummary,
   type EventItem,
   type Forecast,
   type ForecastBucket,
@@ -288,5 +289,89 @@ export function makeFixture(opts: { stale?: boolean } = {}): Snapshot {
     },
     forecast: ((f) => (opts.stale ? { ...f, gates: f.gates.map((g) => ({ ...g, stale: true })) } : f))(makeForecast(asOfMs, s)),
     settings: s,
+  };
+}
+
+/**
+ * 데모 일일 요약 (실제 집계가 아니다). 서버의 `GET /api/summary` 응답 꼴을 손으로 채운 표본이다.
+ * 13일: 하루 전체(기록 공백 42분, 06시 전 정체 포함) · 14일: 진행 중인 날(14:32까지, 비교 구간이 적다) · 12일: 정체 없는 날(예측 비교 기록 없음)
+ */
+type SD = [ClusterId, number, number, [string, number, number] | null, [string, string][], number];
+const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; accuracy: [number, number | null, number | null, number | null] | null; gapMin: number }> = {
+  '20261212': {
+    rows: [
+      ['shop', 0, 0, ['11:20', 9, 0.6], [], 4], ['shopwh', 20, 0, ['13:10', 34, 1.13], [], 2], ['tcenter', 0, 0, ['15:40', 21, 0.95], [], 3],
+      ['s2g', 0, 0, ['10:30', 24, 0.69], [], 1], ['t2g1', 30, 0, ['16:10', 42, 1.2], [], 6], ['t2g2', 0, 0, ['16:30', 30, 0.86], [], 2],
+      ['gT1E', 10, 0, ['17:00', 68, 1.13], [], 9], ['gT1W', 0, 0, ['12:40', 41, 0.68], [], 3], ['gCon', 0, 0, null, [], 0], ['gT2', 0, 0, ['18:20', 52, 0.87], [], 5],
+    ],
+    headlines: [],
+    accuracy: null,
+    gapMin: 230,
+  },
+  '20261213': {
+    rows: [
+      ['shop', 10, 0, ['12:10', 11, 0.73], [], 7], ['shopwh', 40, 0, ['13:20', 37, 1.23], [], 5],
+      ['tcenter', 80, 50, ['13:40', 38, 1.73], [['13:10', '14:00']], 14], ['s2g', 0, 0, ['14:10', 29, 0.83], [], 4],
+      ['t2g1', 60, 130, ['14:30', 71, 2.03], [['13:40', '15:10'], ['16:20', '17:00']], 31], ['t2g2', 30, 0, ['15:20', 40, 1.14], [], 9],
+      ['gT1E', 90, 110, ['14:50', 96, 1.6], [['14:10', '15:30'], ['17:00', '17:30']], 38], ['gT1W', 20, 0, ['15:10', 71, 1.18], [], 8],
+      ['gCon', 0, 0, ['16:40', 49, 0.82], [], 5], ['gT2', 40, 20, ['05:40', 89, 1.48], [['05:30', '05:50']], 12],
+    ],
+    headlines: [
+      ['13:22', '통합물류센터 원패킹 체류 38분 (SLA 22분)'],
+      ['13:52', '통물→T1 보세운송 체류 58분 (SLA 35분)'],
+      ['14:24', 'T1 인도장 동 대기 증가 · 통물→T1 정체 전이'],
+      ['16:31', '통물→T1 보세운송 체류 52분 (SLA 35분)'],
+      ['17:40', '주요 구간 정체 해소'],
+    ],
+    accuracy: [184, 0.12, 6 / 7, 0.75],
+    gapMin: 42,
+  },
+  '20261214': {
+    rows: [
+      ['shop', 0, 0, ['11:40', 10, 0.67], [], 3], ['shopwh', 30, 0, ['13:30', 36, 1.2], [], 2], ['tcenter', 50, 20, ['13:20', 33, 1.5], [['13:10', '13:30']], 6],
+      ['s2g', 0, 0, ['13:50', 31, 0.89], [], 2], ['t2g1', 30, 60, ['14:30', 67, 1.91], [['13:40', '14:40']], 19], ['t2g2', 20, 0, ['14:20', 40, 1.14], [], 7],
+      ['gT1E', 40, 30, ['14:30', 78, 1.3], [['14:10', '14:40']], 24], ['gT1W', 0, 0, ['13:00', 53, 0.88], [], 5], ['gCon', 0, 0, ['12:20', 48, 0.8], [], 6], ['gT2', 10, 0, ['14:00', 67, 1.12], [], 11],
+    ],
+    headlines: [
+      ['13:24', '통합물류센터 원패킹 체류 33분 (SLA 22분)'],
+      ['14:30', '통물→T1 보세운송 체류 67분 (SLA 35분)'],
+    ],
+    accuracy: [8, 0.31, null, 0],
+    gapMin: 0,
+  },
+};
+
+/** 데모 요약이 있는 날짜 (오래된 것부터) */
+export const fixtureSummaryDays = (): string[] => Object.keys(SUMMARY_DEMO).sort();
+
+/** 데모 일일 요약. date가 없으면 가장 최근 날짜, 표본에 없는 날짜면 null */
+export function fixtureSummary(date?: string): DailySummary | null {
+  const day = date ?? fixtureSummaryDays().at(-1)!;
+  const d = SUMMARY_DEMO[day];
+  if (!d) return null;
+  const ymd = `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
+  const iso = (hm: string) => `${ymd}T${hm}:00+09:00`;
+  const names = Object.fromEntries(CLUSTERS.map((c) => [c.id, c.name])) as Record<ClusterId, string>;
+  const clusters = d.rows.map(([id, warnMin, jamMin, w, spans, vocTotal]) => ({
+    id, name: names[id], warnMin, jamMin,
+    worst: w ? { at: iso(w[0]), avgDwellMin: w[1], ratio: w[2] } : null,
+    jamSpans: spans.map(([a, b]): [string, string] => [iso(a), iso(b)]),
+    vocTotal,
+  }));
+  return {
+    date: day,
+    clusters,
+    // 서버에서는 요약을 만들 때 함께 계산해 주는 합계다 (표본이라 여기서 맞춰 넣는다)
+    totals: {
+      jamClusters: clusters.filter((c) => c.jamMin > 0).length,
+      jamMin: clusters.reduce((n, c) => n + c.jamMin, 0),
+      vocTotal: clusters.reduce((n, c) => n + c.vocTotal, 0),
+    },
+    headlines: d.headlines.map(([hm, text]) => ({ at: iso(hm), text })),
+    accuracy: d.accuracy && {
+      n: d.accuracy[0], arrivalsWape: { h1: d.accuracy[1], h2: null }, jamPrecision: d.accuracy[2], jamRecall: d.accuracy[3],
+      from: iso('00:00'), to: `${ymd}T23:59:59+09:00`,
+    },
+    gapMin: d.gapMin,
   };
 }

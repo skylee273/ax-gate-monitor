@@ -47,7 +47,9 @@
     {
       "step": 6,
       "name": "daily-summary-view",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/web/src/views/SummaryView.tsx(제목 '일일 요약 · 2026-12-13 (일)' + 날짜 선택 상자 + '인쇄' → 기록 공백 안내 → 요약 줄 카드(정체가 있었던 구간 수 · 총 정체 시간 · VOC 합계 '약 N건' · 예측 적중 한 줄 + 비교 구간 수) → 구간 표 | 정체 시간 띠(SVG, 06~24시) → 그날의 헤드라인) + 표시용 순수 함수 views/summaryText.ts(durationText · summaryRows(정체 → 주의 → 받은 순서) · worstText · gapText · summaryAccuracyText(a) → { text, basis } · bandBars(date, spans, fromHour, toHour) → { bars[{x, w(0~1), from, to}], before } · bandNow(date, now, from, to) · pickDay(days, d) · BAND_HOURS)와 테스트 summaryText.test.ts(21건) · api.ts에 api.summary(date?) · api.summaryDays()(데모 모드면 서버를 부르지 않고 dev/fixture.ts의 fixtureSummary(date?) · fixtureSummaryDays() — 표본 3일: 20261212 정체 없음 · 공백 230분 · 정확도 null, 20261213 하루 전체 · 공백 42분, 20261214 진행 중) · styles.css에 `.sm*` 묶음과 인쇄 규칙. 결정: DailySummary 타입을 packages/shared/src/types.ts로 옮겼고(서버 summary.ts는 @ax/shared에서 import), 화면이 합계를 다시 더하지 않도록 서버 buildDailySummary가 totals: { jamClusters, jamMin, vocTotal }(구간 값의 합; jamMin은 같은 시각의 정체도 구간마다 따로 더함)을 함께 준다(summary.test.ts 1건 추가 — /api/summary 응답에 필드 하나가 늘었다); 화면 props는 그대로 { snap }(snap.asOf는 그날이 오늘인지 · 띠에서 지금 위치를 정하는 데만 씀), 날짜는 해시 `#/summary?d=YYYYMMDD`(선택 상자는 go('summary', { d }), d가 없으면 summaryDays()의 마지막 날짜, d가 8자리 숫자면 목록에 없어도 그대로 요청해 서버의 400 · 404 문구를 '요약을 불러오지 못했습니다: …'로 보여 줌); 최상위 `<div class=\"full fc sm\">`; 인쇄는 일일 요약만 A4 세로(`@page summary` + `.app:has(.sm) { page: summary }`, Chromium PDF로 1장 확인 · 전역 `@page`는 가로 그대로), 띠는 배경색이 아니라 SVG 채움이라 배경 인쇄를 꺼도 찍힘; 띠 범위 밖(06시 전) 정체는 구간 이름에 * 와 각주로 알리고, 오늘이면 지금 이후는 띠 바탕을 그리지 않음; accuracy는 jamPrecision · jamRecall을 %로만 옮기고(건수 없음) null이면 '비교할 예측 기록이 없습니다 (집계 중이거나 기록 없음)'. 요약은 날짜를 바꿀 때만 다시 받는다(자동 갱신 없음).",
+      "completed_at": "2026-12-15T04:14:12+0900"
     },
     {
       "step": 7,

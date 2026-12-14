@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ADMIN_TOKEN_REQUIRED, type Insight, type Settings, type Snapshot } from '@ax/shared';
+import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type Settings, type Snapshot } from '@ax/shared';
 import { adminHeaders, readAdminToken } from './adminToken';
 
 export const isFixture = () => new URLSearchParams(location.search).has('fixture');
@@ -40,6 +40,23 @@ export const api = {
     ),
   /** 이 탭에서 설정을 저장하며 입력한 관리 비밀번호가 있으면 함께 보낸다 */
   refreshInsight: () => fetch('/api/insight/refresh', { method: 'POST', headers: adminHeaders(readAdminToken()) }).then((r) => json<Insight>(r)),
+  /**
+   * 일일 요약. date(YYYYMMDD)가 없으면 서버의 오늘. 그날 기록이 없으면 ApiError(status 404), 날짜가 잘못됐으면 400.
+   * 데모 모드(?fixture)에서는 서버를 부르지 않고 표본 요약을 돌려준다
+   */
+  summary: async (date?: string): Promise<DailySummary> => {
+    if (isFixture()) {
+      const s = (await import('./dev/fixture')).fixtureSummary(date);
+      if (!s) throw new ApiError(`${date} 기록이 없습니다`, 404);
+      return s;
+    }
+    return fetch(`/api/summary${date ? `?date=${encodeURIComponent(date)}` : ''}`).then((r) => json<DailySummary>(r));
+  },
+  /** 이력이 있는 날짜(YYYYMMDD) 목록, 오래된 것부터. 빈 파일만 있는 날짜도 들어 있을 수 있다 (그날 요약은 404) */
+  summaryDays: async (): Promise<string[]> => {
+    if (isFixture()) return (await import('./dev/fixture')).fixtureSummaryDays();
+    return fetch('/api/summary/days').then((r) => json<string[]>(r));
+  },
 };
 
 /**

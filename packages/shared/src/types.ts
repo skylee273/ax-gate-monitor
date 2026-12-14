@@ -335,6 +335,49 @@ export interface Snapshot {
   settings: Settings;
 }
 
+/**
+ * 일일 요약 (GET /api/summary). 서버가 이력 기록에서 만든 하루 집계이며 화면은 이 값을 그대로 보여 준다.
+ * 시간은 모두 10분 간격 기록에서 센 것이라 10분 단위다
+ */
+export interface DailySummary {
+  /** YYYYMMDD (KST) */
+  date: string;
+  /** 도면 순서대로 모든 구간. 기록이 없던 구간도 0 · null로 나온다 */
+  clusters: {
+    id: ClusterId; name: string;
+    /** 주의 · 정체였던 시간(분). 10분 간격 기록 수 × 10 (기록이 없던 시간은 세지 않으므로 실제보다 짧을 수 있다) */
+    warnMin: number; jamMin: number;
+    /** 가장 나빴던(SLA 대비 비율이 가장 높았던) 기록의 시각과 그때의 평균 체류 · 비율. 기록이 없거나 비율이 줄곧 0이면 null */
+    worst: { at: string; avgDwellMin: number; ratio: number } | null;
+    /** 정체 구간 [시작, 끝] 목록 (ISO). 10분 칸 경계 시각이고, 기록이 빈 칸을 사이에 둔 정체는 잇지 않는다 */
+    jamSpans: [string, string][];
+    /**
+     * 그날 이 구간에 연결된 VOC 건수 (근사값). 기록의 "최근 1시간 건수"를 1시간 간격으로 뽑아 더한 것이라
+     * 표본 사이가 1시간보다 벌어진 때(기록 공백, 하루의 마지막 몇 분)의 VOC는 빠지고, 첫 표본에는 전날 끝의 몇 분이 섞일 수 있다
+     */
+    vocTotal: number;
+  }[];
+  /**
+   * 구간 값을 더한 합계 (화면이 다시 더하지 않도록 서버가 함께 준다).
+   * jamClusters = 정체 시간이 있었던 구간 수, jamMin = 구간별 정체 시간의 합(여러 구간이 같은 시각에 정체였으면 겹쳐 더해진다),
+   * vocTotal = 구간별 VOC 건수의 합 (근사값: 위 설명 참고. 구간에 연결되지 않은 VOC는 들어 있지 않다)
+   */
+  totals: { jamClusters: number; jamMin: number; vocTotal: number };
+  /** 그날의 인사이트 헤드라인 (시간순, 연속 중복 제거). 개인정보 가리기를 거쳐 기록된 제목 */
+  headlines: { at: string; text: string }[];
+  /**
+   * 예측 정확도: 구간 시작이 그날인 (인도장 × 30분 구간)의 예측과 실제 비교. 비교한 구간이 하나도 없으면 null.
+   * 표본 수(`n`)가 적으면 값이 크게 흔들리므로 `n`과 함께 읽는다
+   */
+  accuracy: AccuracySummary | null;
+  /**
+   * 이력이 비어 있는 시간(분): 그날 첫 기록과 마지막 기록 사이에 구간 기록이 없는 10분 칸 수 × 10.
+   * 서버가 꺼져 있던 시간뿐 아니라 수집이 멈춰 있던 시간(오래된 자료라 기록하지 않음)도 포함한다.
+   * 첫 기록 이전 · 마지막 기록 이후는 세지 않는다
+   */
+  gapMin: number;
+}
+
 /** GET /api/meta 응답 */
 export interface ServerMeta {
   /** 설정 변경에 관리 토큰(x-admin-token)이 필요한가 */

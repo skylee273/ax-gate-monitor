@@ -180,6 +180,18 @@ describe('buildDailySummary', () => {
     expect(buildDailySummary(DAY, [forecast(at('09:01:00'), at('10:00:00'), 12)], NAMES, TARGET_WAIT).accuracy).toBeNull();
   });
 
+  it('합계: 정체가 있었던 구간 수 · 구간별 정체 시간의 합 · 구간별 VOC의 합 (화면이 다시 더하지 않게 서버가 준다)', () => {
+    // gT1E: 정체 10:00, 10:10 → 20분, VOC 표본 10:10(3건) 하나 · s2g: 정체 10:10 → 10분, VOC 2건 · tcenter: 주의만, VOC 4건
+    const recs = [
+      clusters(at('10:00:10'), item('gT1E', 'jam', 2.1, 42, 1), item('s2g', 'ok', 0.5, 10, 0), item('tcenter', 'warn', 1.2, 24, 9)),
+      clusters(at('10:10:10'), item('gT1E', 'jam', 2.3, 46, 3), item('s2g', 'jam', 2.2, 44, 2), item('tcenter', 'warn', 1.2, 24, 4)),
+    ];
+    const s = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT);
+    expect(s.totals).toEqual({ jamClusters: 2, jamMin: 30, vocTotal: 9 });
+    expect(s.totals.jamMin).toBe(s.clusters.reduce((n, c) => n + c.jamMin, 0));
+    expect(buildDailySummary(DAY, [], NAMES, TARGET_WAIT).totals).toEqual({ jamClusters: 0, jamMin: 0, vocTotal: 0 });
+  });
+
   it('기록이 하나도 없어도 빈 요약을 돌려준다 (404 판단은 라우트 몫)', () => {
     const s = buildDailySummary(DAY, [], NAMES, TARGET_WAIT);
     expect(s).toMatchObject({ date: DAY, headlines: [], accuracy: null, gapMin: 0 });
