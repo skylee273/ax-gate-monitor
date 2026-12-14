@@ -1,10 +1,11 @@
 import { toIsoKst, type Snapshot } from '@ax/shared';
 import type { Conn } from '../api';
 import { num } from '../format';
+import { VIEWS, toHash, type ViewId } from '../views/route';
 
 const STALE_SEC = 180;
 
-export function Header({ snap, now, conn, onSettings }: { snap: Snapshot | null; now: number; conn: Conn; onSettings: () => void }) {
+export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot | null; now: number; conn: Conn; view: ViewId; onSettings: () => void }) {
   const col = snap?.collector;
   const stale = !!col && (!!col.error || col.lagSec > STALE_SEC);
   const disconnected = conn === 'error' || conn === 'connecting';
@@ -51,6 +52,13 @@ export function Header({ snap, now, conn, onSettings }: { snap: Snapshot | null;
           </svg>
         </button>
       </div>
+      <nav className="tabs" aria-label="화면">
+        {VIEWS.map((v) => (
+          <a key={v.id} href={toHash(v.id)} className={v.id === view ? 'tab on' : 'tab'} aria-current={v.id === view ? 'page' : undefined}>
+            {v.label}
+          </a>
+        ))}
+      </nav>
     </header>
   );
 }

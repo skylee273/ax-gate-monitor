@@ -5,7 +5,9 @@
     {
       "step": 0,
       "name": "view-shell",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/web/src/views/route.ts(ViewId · VIEWS · parseHash · toHash · useRoute) + 테스트 route.test.ts(14건), 자리 표시 화면 views/GateForecastView.tsx · NextDayView.tsx · SummaryView.tsx(모두 props { snap: Snapshot }, `.card.full` 안에 `.view-title` 20px 제목 + '준비 중'), Header.tsx에 view: ViewId prop과 `<nav class=\"tabs\">`(제목 줄 아래 전체 폭, 현재 화면 `.tab.on` 굵게 + 밑줄, 탭은 `<a href={toHash(id)}>`), App.tsx가 useRoute().view로 내용 전환(useSnapshot은 App에서 한 번, 스냅샷이 없으면 어느 화면이든 기존 불러오는 중 카드). 결정: 해시 형식 `#/{view}?k=v`(toHash는 monitor도 `#/monitor`, 값은 URLSearchParams 인코딩), parseHash는 빈 해시 · 모르는 화면이면 { view: 'monitor', params: {} }(매개변수도 버림, 대소문자 구분); useRoute는 hashchange를 useSyncExternalStore로 구독하고 go(view, params)는 location.hash를 바꿈(뒤로 가기 동작); App은 아직 params · go를 화면에 내려 주지 않으므로 인도장 선택(?g=T1E)이 필요한 step에서 props를 늘릴 것; 관제 화면 상태(선택 구간 등)는 App에 남아 화면을 오가도 유지됨; 새 화면은 `.app` 격자(2단) 안이라 최상위 요소에 `.full`을 붙여야 전체 폭; 헤더의 KPI · LIVE · 설정 버튼은 모든 화면 공통.",
+      "completed_at": "2026-12-15T00:40:05+0900"
     },
     {
       "step": 1,

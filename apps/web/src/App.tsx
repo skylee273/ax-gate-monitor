@@ -8,6 +8,10 @@ import { Heatmap, Matrix } from './components/HeatMatrix';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { SidePanel } from './components/SidePanel';
 import { VocInsight } from './components/VocInsight';
+import { GateForecastView } from './views/GateForecastView';
+import { NextDayView } from './views/NextDayView';
+import { SummaryView } from './views/SummaryView';
+import { useRoute } from './views/route';
 
 const newer = (a: Insight | null, b: Insight | null) => {
   if (!a) return b;
@@ -18,6 +22,7 @@ const newer = (a: Insight | null, b: Insight | null) => {
 export function App() {
   const { snap, setSnap, conn, demo, offsetRef } = useSnapshot();
   const now = useServerClock(offsetRef);
+  const { view } = useRoute();
   const [selId, setSelId] = useState<ClusterId | null>(null);
   const [mapH, setMapH] = useState(560);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -44,12 +49,18 @@ export function App() {
 
   return (
     <div className="app" style={{ ['--map-h' as string]: `${mapH}px` }}>
-      <Header snap={snap} now={now} conn={conn} onSettings={() => setSettingsOpen(true)} />
+      <Header snap={snap} now={now} conn={conn} view={view} onSettings={() => setSettingsOpen(true)} />
       {demo && <div className="banner">백엔드에 연결되지 않아 데모 데이터(디자인 시안 목업)를 표시합니다. 실제 집계가 아닙니다.</div>}
       {!snap ? (
         <div className="card full" style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
           {conn === 'error' ? '서버에 연결할 수 없습니다. 분석 서버(:4000)가 실행 중인지 확인하세요.' : '실시간 집계를 불러오는 중…'}
         </div>
+      ) : view === 'gate' ? (
+        <GateForecastView snap={snap} />
+      ) : view === 'nextday' ? (
+        <NextDayView snap={snap} />
+      ) : view === 'summary' ? (
+        <SummaryView snap={snap} />
       ) : (
         <>
           <AirportMap clusters={snap.clusters} settings={snap.settings} selectedId={selId} onSelect={select} onClear={clear} onHeight={setMapH} />
