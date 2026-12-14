@@ -671,3 +671,14 @@ def test_forecast_accepts_server_extra_keys_and_off_hour_starts():
         }],
     }
     assert co.check("forecast", forecast, cluster_ids={"gT1E"}) == []
+
+
+def test_forecast_drivers_count는_소수여도_된다_음수는_안_된다():
+    """서버의 drivers[].count는 기댓값(지금 기다리는 건수 + 예측 범위 안 수요)이라 소수일 수 있다 (예: 20.9)."""
+    d = forecast()
+    d["gates"]["T1E"]["drivers"][0]["count"] = 20.9
+    assert chk("forecast", d) == []
+    d["gates"]["T1E"]["drivers"][0]["count"] = -1
+    assert has(chk("forecast", d), "drivers[0].count")
+    d["gates"]["T1E"]["drivers"][0]["count"] = "21"
+    assert has(chk("forecast", d), "drivers[0].count")

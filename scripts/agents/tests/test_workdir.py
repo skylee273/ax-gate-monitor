@@ -107,11 +107,11 @@ def run_after_facts(run_after_05: Path) -> Path:
 
 def test_voc_samples_picks_only_sample_ids():
     masked = [
-        {"id": "v001", "receivedAt": "2026-12-14T14:02:00+09:00", "channel": "앱 리뷰", "type": "대기", "text": "동편 줄이 길어요"},
-        {"id": "v002", "receivedAt": "2026-12-14T14:09:00+09:00", "channel": "콜센터", "type": "미도착", "text": "[이름] 고객입니다"},
-        {"id": "v003", "receivedAt": "2026-12-14T14:11:00+09:00", "channel": "앱 리뷰", "type": "대기", "text": "줄이 길다"},
-        {"id": "v004", "receivedAt": "2026-12-14T14:12:00+09:00", "channel": "앱 리뷰", "type": "칭찬", "text": "친절했어요"},
-        {"id": "v005", "receivedAt": "2026-12-14T14:13:00+09:00", "channel": "앱 리뷰", "type": "대기", "text": "대표가 아닌 본문"},
+        {"id": "v001", "receivedAt": "2026-12-14T14:02:00+09:00", "channel": "앱 리뷰", "type": "C", "text": "동편 줄이 길어요"},
+        {"id": "v002", "receivedAt": "2026-12-14T14:09:00+09:00", "channel": "콜센터", "type": "C", "text": "[이름] 고객입니다"},
+        {"id": "v003", "receivedAt": "2026-12-14T14:11:00+09:00", "channel": "앱 리뷰", "type": "C", "text": "줄이 길다"},
+        {"id": "v004", "receivedAt": "2026-12-14T14:12:00+09:00", "channel": "앱 리뷰", "type": "P", "text": "친절했어요"},
+        {"id": "v005", "receivedAt": "2026-12-14T14:13:00+09:00", "channel": "앱 리뷰", "type": "C", "text": "대표가 아닌 본문"},
     ]
     assert workdir.voc_samples(VOC_CLASSIFIED, masked) == [
         {"id": "v001", "clusterId": "gT1E", "text": "동편 줄이 길어요"},

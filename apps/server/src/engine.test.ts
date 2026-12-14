@@ -117,6 +117,21 @@ describe('Engine — 예측 연결', () => {
     expect(warn.mock.calls.some((c) => String(c[0]).includes('[forecast]'))).toBe(true);
   });
 
+  it('에이전트용 자료는 스냅샷이 있기 전에는 null이고, 그 뒤에는 스냅샷과 같은 시점 · 같은 값이다', async () => {
+    engine = makeEngine(fakeGateway());
+    expect(engine.agentFeed()).toBeNull();
+    await engine.start();
+    const snap = engine.snapshot!;
+    const feed = engine.agentFeed(60)!;
+    expect(feed.asOf).toBe(snap.asOf);
+    expect(feed.stale).toBe(false);
+    expect(feed.forecast).toBe(snap.forecast);
+    expect(feed.congestion.clusters.map((c) => [c.id, c.level, c.ratio])).toEqual(snap.clusters.map((c) => [c.id, c.level, c.ratio]));
+    expect(feed.signals.dispatch.map((d) => d.clusterId)).toEqual(['t2g1', 't2g2', 's2g']);
+    expect(feed.voc).toEqual([]);
+    expect(JSON.stringify(feed)).not.toMatch(/"B\d"/); // 빌번호(B0~B9)는 나가지 않는다
+  });
+
   it('설정이 바뀌면 예측을 다시 계산한다', async () => {
     let settings: Settings = DEFAULT_SETTINGS;
     engine = makeEngine(fakeGateway(), () => settings);

@@ -7,6 +7,8 @@
       "jam": 1.4
     },
     "targetWaitMin": 10,
+    "vocBadgeMin": 5,
+    "vocSpikeRatio": 2.5,
     "clusters": [
       {
         "id": "shop",
@@ -153,11 +155,24 @@
         "ratio": 0.6,
         "level": "ok",
         "trend": [
-          0.4,
-          0.5,
-          0.6
+          {
+            "hour": 13,
+            "avgDwellMin": 12.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 15.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 18.0
+          }
         ],
-        "baselineRatio": 0.55
+        "baselineRatio": 0.55,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
       },
       {
         "id": "shopwh",
@@ -169,11 +184,24 @@
         "ratio": 0.8,
         "level": "ok",
         "trend": [
-          0.6,
-          0.7,
-          0.8
+          {
+            "hour": 13,
+            "avgDwellMin": 36.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 42.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 48.0
+          }
         ],
-        "baselineRatio": 0.75
+        "baselineRatio": 0.75,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
       },
       {
         "id": "tcenter",
@@ -185,11 +213,24 @@
         "ratio": 0.9,
         "level": "ok",
         "trend": [
-          0.7,
-          0.8,
-          0.9
+          {
+            "hour": 13,
+            "avgDwellMin": 63.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 72.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 81.0
+          }
         ],
-        "baselineRatio": 0.85
+        "baselineRatio": 0.85,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
       },
       {
         "id": "s2g",
@@ -201,11 +242,24 @@
         "ratio": 0.9,
         "level": "ok",
         "trend": [
-          0.7,
-          0.8,
-          0.9
+          {
+            "hour": 13,
+            "avgDwellMin": 28.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 32.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 36.0
+          }
         ],
-        "baselineRatio": null
+        "baselineRatio": null,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
       },
       {
         "id": "t2g1",
@@ -217,11 +271,24 @@
         "ratio": 1.5,
         "level": "jam",
         "trend": [
-          1.3,
-          1.4,
-          1.5
+          {
+            "hour": 13,
+            "avgDwellMin": 78.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 84.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 90.0
+          }
         ],
-        "baselineRatio": 0.8
+        "baselineRatio": 0.8,
+        "voc": {
+          "count1h": 3,
+          "baseline": 1
+        }
       },
       {
         "id": "t2g2",
@@ -233,11 +300,24 @@
         "ratio": 0.9,
         "level": "ok",
         "trend": [
-          0.7,
-          0.8,
-          0.9
+          {
+            "hour": 13,
+            "avgDwellMin": 42.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 48.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 54.0
+          }
         ],
-        "baselineRatio": 0.85
+        "baselineRatio": 0.85,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
       },
       {
         "id": "gT1E",
@@ -249,11 +329,24 @@
         "ratio": 1.25,
         "level": "warn",
         "trend": [
-          1.05,
-          1.15,
-          1.25
+          {
+            "hour": 13,
+            "avgDwellMin": 21.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 23.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 25.0
+          }
         ],
-        "baselineRatio": 0.9
+        "baselineRatio": 0.9,
+        "voc": {
+          "count1h": 4,
+          "baseline": 2
+        }
       },
       {
         "id": "gT1W",
@@ -265,11 +358,24 @@
         "ratio": 0.7,
         "level": "ok",
         "trend": [
-          0.5,
-          0.6,
-          0.7
+          {
+            "hour": 13,
+            "avgDwellMin": 10.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 12.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 14.0
+          }
         ],
-        "baselineRatio": 0.7
+        "baselineRatio": 0.7,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
       },
       {
         "id": "gCon",
@@ -281,11 +387,24 @@
         "ratio": 0.6,
         "level": "ok",
         "trend": [
-          0.4,
-          0.5,
-          0.6
+          {
+            "hour": 13,
+            "avgDwellMin": 8.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 10.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 12.0
+          }
         ],
-        "baselineRatio": 0.65
+        "baselineRatio": 0.65,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
       },
       {
         "id": "gT2",
@@ -297,11 +416,24 @@
         "ratio": 0.8,
         "level": "ok",
         "trend": [
-          0.6,
-          0.7,
-          0.8
+          {
+            "hour": 13,
+            "avgDwellMin": 12.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 14.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 16.0
+          }
         ],
-        "baselineRatio": 0.75
+        "baselineRatio": 0.75,
+        "voc": {
+          "count1h": 1,
+          "baseline": 1
+        }
       }
     ],
     "stages": [
@@ -415,6 +547,7 @@
   },
   "forecast": {
     "generatedAt": "2026-12-14T15:20:00+09:00",
+    "estimated": true,
     "bucketMin": 30,
     "horizonMin": 180,
     "targetWaitMin": 10,
@@ -424,6 +557,13 @@
       "knownShare": 0.62
     },
     "flightsMissing": false,
+    "arrivalBasis": {
+      "unknownGate": 0,
+      "fallbackUsed": 0
+    },
+    "caveats": [
+      "모든 건수 · 대기시간 · 필요 창구 수는 추정값이다"
+    ],
     "gates": [
       {
         "gate": "T1E",
@@ -785,14 +925,14 @@
       "seq": 1,
       "receivedAt": "2026-12-14T14:02:00+09:00",
       "channel": "앱 리뷰",
-      "type": "대기",
+      "type": "C",
       "text": "인도장 동편 줄이 너무 길어요. 40분째 기다리는 중입니다."
     },
     {
       "seq": 2,
       "receivedAt": "2026-12-14T14:09:00+09:00",
       "channel": "콜센터",
-      "type": "미도착",
+      "type": "C",
       "text": "[이름] 고객입니다. 물건이 아직 인도장에 안 왔다고 합니다. [전화]로 연락 주세요.",
       "vocNo": "VOC-99000171",
       "billNo": "BL7770012345678",
@@ -802,21 +942,21 @@
       "seq": 3,
       "receivedAt": "2026-12-14T14:15:00+09:00",
       "channel": "챗봇",
-      "type": "안내",
+      "type": "Q",
       "text": "T2 인도장 위치를 모르겠어요."
     },
     {
       "seq": 4,
       "receivedAt": "2026-12-14T14:21:00+09:00",
       "channel": "인도장 현장",
-      "type": "대기",
+      "type": "C",
       "text": "창구가 두 개밖에 안 열려 있어요."
     },
     {
       "seq": 5,
       "receivedAt": "2026-12-14T14:33:00+09:00",
       "channel": "앱 리뷰",
-      "type": "미도착",
+      "type": "C",
       "text": "주문번호 [주문번호] 상품이 도착 전이라고만 나옵니다.",
       "billNo": "BL7770099999999"
     },
@@ -824,49 +964,49 @@
       "seq": 6,
       "receivedAt": "2026-12-14T14:40:00+09:00",
       "channel": "콜센터",
-      "type": "대기",
+      "type": "C",
       "text": "T1 동편 인도장에서 30분 넘게 기다렸습니다."
     },
     {
       "seq": 7,
       "receivedAt": "2026-12-14T14:47:00+09:00",
       "channel": "챗봇",
-      "type": "기타",
+      "type": "Q",
       "text": "영수증 재발행 문의합니다. [이메일]로 보내 주세요."
     },
     {
       "seq": 8,
       "receivedAt": "2026-12-14T14:55:00+09:00",
       "channel": "인도장 현장",
-      "type": "직원",
+      "type": "C",
       "text": "직원 안내가 불친절했습니다."
     },
     {
       "seq": 9,
       "receivedAt": "2026-12-14T15:01:00+09:00",
       "channel": "앱 리뷰",
-      "type": "대기",
+      "type": "C",
       "text": "탑승 시간이 다 됐는데 줄이 줄지 않아요."
     },
     {
       "seq": 10,
       "receivedAt": "2026-12-14T15:06:00+09:00",
       "channel": "콜센터",
-      "type": "미도착",
+      "type": "C",
       "text": "통합물류센터에서 출발했다는데 한 시간째 소식이 없습니다."
     },
     {
       "seq": 11,
       "receivedAt": "2026-12-14T15:12:00+09:00",
       "channel": "챗봇",
-      "type": "미수령",
+      "type": "C",
       "text": "비행기 시간 때문에 못 찾고 탑승했습니다. 환불되나요?"
     },
     {
       "seq": 12,
       "receivedAt": "2026-12-14T15:18:00+09:00",
       "channel": "인도장 현장",
-      "type": "대기",
+      "type": "C",
       "text": "동편 대기 번호가 60번대인데 아직 20번대입니다."
     }
   ],

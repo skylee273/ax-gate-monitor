@@ -34,21 +34,43 @@
 
 ```ts
 export interface AgentFeed {
-  asOf: string;                 // ISO (KST)
-  stale: boolean;
-  context: { thresholds: Settings['thresholds']; targetWaitMin: number; clusters: { id: ClusterId; name: string; stage: Stage; sla: number }[] };
+  asOf: string;                 // ISO (KST) = 스냅샷의 asOf
+  stale: boolean;               // 수집 오류가 있거나 수집 지연이 180초를 넘음
+  context: {
+    thresholds: Settings['thresholds']; targetWaitMin: number;
+    vocBadgeMin: number; vocSpikeRatio: number;   // VOC 급증 판단 기준 (Settings의 같은 이름). watch.py가 읽는다
+    clusters: { id: ClusterId; name: string; stage: Stage; sla: number }[];
+  };
   billsSummary: { stages: { stage: Stage; name: string; count: number }[]; clusters: { id: ClusterId; count: number }[] };
-  congestion: { clusters: { id; name; stage; count; avgDwellMin; sla; ratio; level; trend; baselineRatio: number | null }[]; stages: StageSummary[]; departureRiskTotal: number };
+  congestion: {
+    clusters: {
+      id; name; stage; count; avgDwellMin; sla; ratio; level;
+      trend: { hour: number; avgDwellMin: number | null }[];   // 스냅샷과 같다 (최근 8시간, 오래된 것부터)
+      baselineRatio: number | null;                            // 평시 같은 시간대의 체류 ÷ SLA. 평시 값이 없으면 null
+      voc: { count1h: number; baseline: number };              // VOC 급증 판단용 건수 둘만. keywords는 넣지 않는다
+    }[];
+    stages: StageSummary[]; departureRiskTotal: number;
+  };
   signals: Signals;             // apps/server/src/signals.ts
-  forecast: Forecast | null;
+  forecast: Forecast | null;    // 서버의 Forecast 그대로 (estimated · arrivalBasis · caveats 포함). 예측이 없으면 null
   voc: { seq: number; receivedAt: string; channel: string; type: string; text: string }[];   // text는 가린 본문
 }
-export function buildAgentFeed(input: { snapshot: Snapshot; signals: Signals; vocs: { t: number; channel: string; type: string; text: string }[]; now: number; windowMin: number }): AgentFeed;
+export interface AgentFeedVoc { t: number; channel: string; type: string; text: string }
+export function buildAgentFeed(input: {
+  snapshot: Snapshot; signals: Signals; vocs: AgentFeedVoc[]; now: number; windowMin: number;
+  baselineRatio?: Partial<Record<ClusterId, number>>;   // baselineRatiosAt(평시 프로필, now)
+  staleLagSec?: number;                                 // 기본 180
+}): AgentFeed;
+export function baselineRatiosAt(profile: Profile | null, now: number): Partial<Record<ClusterId, number>>;
 ```
 
 - VOC는 최근 `windowMin`분(기본 120) 것만, 시간순. 본문은 `maskPii`를 거친 것만 넣는다.
-- `voc` 항목에 VOC 번호 · 빌번호 · 편명 외 식별 값을 넣지 않는다. `seq`는 응답 안에서의 순번이다.
+- `voc` 항목에 VOC 번호 · 빌번호 · 편명 외 식별 값을 넣지 않는다. `seq`는 응답 안에서의 순번이다 (1부터).
+- `voc[].channel`은 채널 이름(앱 리뷰 · 콜센터 · 챗봇 · 인도장 현장), `voc[].type`은 접수 분류 원본 코드(`VOC_TYPE_CD`: C 불만 · Q 문의 · P 칭찬)다.
+- 단계(`stage`)는 번호(0~4)로 낸다. 이름으로 바꾸는 일은 `export_inputs.py`가 한다.
 - 등급 · 비율은 스냅샷 값을 그대로 옮긴다. 다시 계산하지 않는다.
+- `congestion.clusters[].voc`에는 `count1h` · `baseline` 두 숫자만 넣는다. `keywords`는 VOC 본문에서 나온 값이라 ②의 출력에 섞지 않는다.
+- `forecast`는 서버의 `Forecast`를 그대로 내보낸다 (추정 표시 `estimated`, 근거 `arrivalBasis`, 한계 `caveats` 포함). `drivers[].count` 같은 기댓값은 소수일 수 있다.
 
 2. `apps/server/src/main.ts`: `GET /api/agents/feed?windowMin=120`. 스냅샷이 아직 없으면 503.
 

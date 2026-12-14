@@ -16,11 +16,11 @@
 판단은 run(시작) · done(끝, 통과) · fail(끝, 실패) · error(실행기 자체의 오류) · skip(건너뜀) · note(알림).
 로그에는 구간 id · 등급 · 실행 id · 사유만 적는다. VOC 본문, 빌번호, 주소에 든 계정 · 질의 값은 적지 않는다.
 
-⚠ 가정 스키마: VOC 급증 판단에 쓰는 값은 `phases/3-agent-pipeline/step1.md`의 응답 형식에 없다.
-이 모듈은 아래 자리에 있다고 보고 읽는다 (`voc_spike_gaps`가 빠진 자리를 알려 준다).
+VOC 급증 판단에 쓰는 값은 응답의 아래 자리에서 읽는다 (형식: `phases/3-agent-pipeline/step1.md`).
     context.vocBadgeMin, context.vocSpikeRatio          — 설정값 (Settings의 같은 이름)
     congestion.clusters[].voc.count1h, .voc.baseline    — 스냅샷의 구간별 최근 1시간 건수 · 평시 건수
-자리가 없으면 VOC 급증은 판단하지 않고(주기 · 등급 변화는 그대로) 로그에 한 번 알린다.
+자리가 없으면(`voc_spike_gaps`가 빠진 자리를 알려 준다) VOC 급증은 판단하지 않고(주기 · 등급 변화는 그대로)
+로그에 한 번 알린다.
 
 명령줄:
     python3 scripts/agents/watch.py --server http://localhost:4000 [--once] [--poll 60] [--no-publish] [--stub <폴더>]

@@ -7,6 +7,7 @@ import {
   CLUSTER_BY_ID, formatDbTime, GATES, kstDayStart, kstHour, LEVEL_LABEL, toIsoKst,
   type ClusterId, type EventItem, type FlightRow, type Forecast, type Insight, type Level, type Snapshot,
 } from '@ax/shared';
+import { AGENT_FEED_WINDOW_MIN, baselineRatiosAt, buildAgentFeed, type AgentFeed } from './agentFeed.js';
 import { aggregate, type Baseline } from './aggregate.js';
 import { buildForecast, buildForecastModels, type ForecastModels } from './forecast/index.js';
 import type { GatewayClient } from './gateway.js';
@@ -15,7 +16,7 @@ import { computeProfile } from './profile.js';
 import type { SettingsStore } from './settings.js';
 import { computeSignals } from './signals.js';
 import { BillStore } from './store.js';
-import { mapVoc, type MappedVoc } from './voc.js';
+import { mapVoc, VOC_TYPE_CD_BY_SENTIMENT, type MappedVoc } from './voc.js';
 
 export interface EngineConfig {
   gateway: GatewayClient;
@@ -329,6 +330,23 @@ export class Engine extends EventEmitter {
 
   signals() {
     return computeSignals(this.store, this.baselineStore, this.now());
+  }
+
+  /**
+   * 에이전트 파이프라인용 자료 (GET /api/agents/feed). 스냅샷이 아직 없으면 null.
+   * 기준 시각은 지금이 아니라 마지막 스냅샷의 시각이다: 신호 · VOC 범위 · 평시 비율을 스냅샷과 같은 시점으로 맞춘다.
+   * VOC 본문은 buildAgentFeed 안에서 가린 뒤에만 나간다.
+   */
+  agentFeed(windowMin: number = AGENT_FEED_WINDOW_MIN): AgentFeed | null {
+    const snapshot = this.snapshot;
+    if (!snapshot) return null;
+    const now = Date.parse(snapshot.asOf);
+    return buildAgentFeed({
+      snapshot, now, windowMin,
+      signals: computeSignals(this.store, this.baselineStore, now),
+      vocs: this.vocs.map((v) => ({ t: v.t, channel: v.channel, type: VOC_TYPE_CD_BY_SENTIMENT[v.sentiment], text: v.text })),
+      baselineRatio: baselineRatiosAt(this.baseline.profile, now),
+    });
   }
 
   clusterName(id: ClusterId) {

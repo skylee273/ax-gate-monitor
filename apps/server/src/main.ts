@@ -17,8 +17,9 @@
  */
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import type { Snapshot } from '@ax/shared';
+import { AGENT_FEED_WINDOW_MIN } from './agentFeed.js';
 import { Engine } from './engine.js';
 import { GatewayClient } from './gateway.js';
 import { InsightService } from './insight.js';
@@ -101,6 +102,19 @@ app.post('/api/insight/refresh', async (_req, reply) => {
 
 /** 원인 추정용 파생 신호 (디버깅·검증용) */
 app.get('/api/signals', async () => engine.signals());
+
+/**
+ * 에이전트 파이프라인(① ② ③)용 자료를 같은 시점 기준으로 한 번에 내려 준다.
+ * VOC는 최근 windowMin분 것만, 본문은 개인정보를 가린 것만 나간다 (원문을 내려 주는 옵션은 없다). 빌번호 · VOC 번호는 없다.
+ */
+const FeedQuery = z.object({ windowMin: z.coerce.number().int().min(1).max(24 * 60).default(AGENT_FEED_WINDOW_MIN) });
+app.get('/api/agents/feed', async (req, reply) => {
+  const q = FeedQuery.safeParse(req.query ?? {});
+  if (!q.success) return reply.status(400).send({ message: 'windowMin은 1~1440 사이의 정수(분)여야 합니다' });
+  const feed = engine.agentFeed(q.data.windowMin);
+  if (!feed) return reply.status(503).send({ message: '초기 수집 중입니다' });
+  return feed;
+});
 
 await app.listen({ port: PORT, host: '0.0.0.0' });
 console.log(`[server] http://localhost:${PORT} · gateway=${MODE} ${BASE}`);

@@ -2,9 +2,9 @@
 
 실제 서버 · 실제 `claude` · 실제 `run_once`는 부르지 않는다. 가짜 응답과 가짜 시계만 쓴다.
 
-⚠ 가정: VOC 급증 판단에 쓰는 값(`context.vocBadgeMin` · `context.vocSpikeRatio` ·
-`congestion.clusters[].voc.{count1h, baseline}`)은 `step1.md`의 응답 형식에 아직 없다.
-여기서는 서버가 그 자리에 넣어 준다고 보고 가짜 응답에 덧붙여 쓴다 (`with_voc`).
+VOC 급증 판단에 쓰는 값(`context.vocBadgeMin` · `context.vocSpikeRatio` ·
+`congestion.clusters[].voc.{count1h, baseline}`)은 `step1.md`의 응답 형식에 있다 (표본 `fixtures/feed.json`에도 있다).
+시험마다 값을 바꿔 넣을 때는 `with_voc`, 그 자리가 빠진 응답은 `without_voc`로 만든다.
 """
 
 import copy
@@ -32,13 +32,23 @@ def base_feed() -> dict:
 
 
 def with_voc(feed: dict, counts: dict | None = None, *, badge_min=5, ratio=2.5) -> dict:
-    """가정한 자리에 VOC 급증 판단 값을 넣는다. counts: {구간 id: (최근 1시간 건수, 평시 건수)}"""
+    """VOC 급증 판단 값을 바꿔 넣는다. counts: {구간 id: (최근 1시간 건수, 평시 건수)}"""
     feed = copy.deepcopy(feed)
     feed["context"]["vocBadgeMin"] = badge_min
     feed["context"]["vocSpikeRatio"] = ratio
     for c in feed["congestion"]["clusters"]:
         count, baseline = (counts or {}).get(c["id"], (0, 1.0))
         c["voc"] = {"count1h": count, "baseline": baseline}
+    return feed
+
+
+def without_voc(feed: dict) -> dict:
+    """VOC 급증 판단 값이 빠진 응답 (그 자리를 내보내지 않는 예전 서버)."""
+    feed = copy.deepcopy(feed)
+    feed["context"].pop("vocBadgeMin", None)
+    feed["context"].pop("vocSpikeRatio", None)
+    for c in feed["congestion"]["clusters"]:
+        c.pop("voc", None)
     return feed
 
 
@@ -95,13 +105,20 @@ def test_signature는_VOC_본문이나_빌번호를_담지_않는다():
 
 
 def test_VOC_급증_값이_응답에_없으면_빠진_자리를_알려_준다():
-    # step1.md 형식 그대로인 응답: 급증을 판단할 값이 없다
-    missing = watch.voc_spike_gaps(base_feed())
+    old = without_voc(base_feed())
+    missing = watch.voc_spike_gaps(old)
     assert "context.vocBadgeMin" in missing
     assert "context.vocSpikeRatio" in missing
     assert any("voc" in m and "congestion.clusters" in m for m in missing)
-    assert signature(base_feed())["vocSpike"] == []        # 판단할 수 없으면 급증으로 보지 않는다
+    assert signature(old)["vocSpike"] == []                # 판단할 수 없으면 급증으로 보지 않는다
     assert watch.voc_spike_gaps(with_voc(base_feed())) == []
+
+
+def test_표본_응답은_VOC_급증_값을_갖추고_있다():
+    # 표본(fixtures/feed.json)은 서버 형식 그대로다: 빠진 자리가 없고, 급증 구간도 없다
+    #   gT1E 4건 · 평시 2건 → 2×2.5=5 > 4 → 아님 / t2g1 3건 · 평시 1건 → 2.5 < 3 이지만 3 < 5 → 아님
+    assert watch.voc_spike_gaps(base_feed()) == []
+    assert signature(base_feed())["vocSpike"] == []
 
 
 def test_signature_구간_목록이_없는_응답은_ValueError():
@@ -391,7 +408,7 @@ def test_watch_poll_sec만큼_쉰다(tmp_path):
 
 
 def test_watch_급증_판단_값이_없으면_한_번만_알린다(tmp_path):
-    h = Harness(tmp_path, [base_feed()])      # step1.md 형식 그대로
+    h = Harness(tmp_path, [without_voc(base_feed())])
     h.watch(5)
     assert h.minutes() == [0]                 # 주기 · 등급 변화 판단은 그대로 한다
     notes = [line for line in h.log() if "\tnote\t" in line]

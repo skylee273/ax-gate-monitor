@@ -12,7 +12,9 @@
     {
       "step": 1,
       "name": "agent-feed-api",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/agentFeed.ts(+test) 생성, engine.ts에 Engine.agentFeed(windowMin=120)->AgentFeed|null, main.ts에 GET /api/agents/feed?windowMin=120(1~1440 정수, 아니면 400; 스냅샷 없으면 503), voc.ts에 VOC_TYPE_CD_BY_SENTIMENT 추가 (vitest 288개 · typecheck · build · pytest scripts/agents 597개 통과; 실제 서버+mock-gateway 응답으로 export_inputs.split_feed · watch.signature · voc_spike_gaps([]) 확인). 공개: buildAgentFeed({snapshot, signals, vocs: AgentFeedVoc[{t,channel,type,text}], now, windowMin, baselineRatio?, staleLagSec?})->AgentFeed, baselineRatiosAt(profile|null, now)->{구간id: 비율}, 상수 AGENT_FEED_WINDOW_MIN=120 · AGENT_FEED_STALE_LAG_SEC=180. AgentFeed 타입은 서버(agentFeed.ts)에 둠(Signals가 서버 타입이라 shared는 고치지 않음). 형식 결정(step1.md에 반영): 기준 시각은 요청 시각이 아니라 마지막 스냅샷의 asOf(신호 · VOC 범위 · 평시 비율도 그 시각 기준); stale = collector.error가 있거나 lagSec > 180(화면 Header와 같은 값, Settings 항목 아님); context에 vocBadgeMin · vocSpikeRatio 추가; congestion.clusters[]는 id·name·stage·count·avgDwellMin·sla·ratio·level·trend[{hour,avgDwellMin}]·baselineRatio(평시 프로필의 같은 시간대 체류÷SLA, 없으면 null)·voc{count1h,baseline}만(keywords · rows · note 없음); stage는 번호 0~4(이름 변환은 export_inputs); voc[]는 seq(1부터)·receivedAt·channel(이름: 앱 리뷰 등)·type(원본 코드 C/Q/P)·text(maskPii 거친 본문)만, VOC 번호 · 빌번호 없음; forecast는 서버 Forecast 그대로(estimated · arrivalBasis · caveats 포함, 없으면 null). Python 쪽 수정: check_output의 forecast drivers[].count를 '0 이상의 정수'에서 '0 이상의 수'로(서버 값이 기댓값이라 20.9 같은 소수); fixtures/feed.json을 서버 형식으로(type C/Q/P, trend 객체, voc 건수, context의 VOC 기준, forecast 추가 항목); watch.py의 '가정 스키마' 표시 삭제, test_watch에 without_voc 추가. 주의: congestion.clusters[].voc 건수는 export_inputs가 congestion.json에 그대로 옮기므로 ⑤⑥이 보게 된다(④는 보지 않음); context.json에는 VOC 기준이 들어가지 않는다.",
+      "completed_at": "2026-12-15T03:40:23+0900"
     },
     {
       "step": 2,

@@ -314,7 +314,8 @@ def _forecast(out: _Out, d: Any, ids: set[str], refs: dict) -> None:
                 if out.obj(dw, drv):
                     out.text(dw, drv, "flightNo")
                     out.text(dw, drv, "depTime")
-                    out.count(dw, drv, "count")
+                    # 서버의 추정 기댓값이라 소수일 수 있다 (지금 기다리는 건수 + 예측 범위 안 수요)
+                    out.need(dw, drv, "count", lambda v: _num(v) and v >= 0, "0 이상의 수여야 한다")
                     out.flag(dw, drv, "delayed")
 
 
