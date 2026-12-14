@@ -23,6 +23,8 @@
 
 - [P-001](proposals/P-001-bypass-permissions.md) 하네스 실행기의 권한 우회 실행을 범위를 좁힌 실행으로 바꾸기
 - [P-002](proposals/P-002-guard-false-positive.md) 반복되는 문제 `guard-false-positive`를 지식 항목으로 만들기
+- [P-003](proposals/P-003-spec-gap.md) K-001 `spec-gap`가 항목을 만든 뒤에도 반복 — 장치로 강화
+- [P-004](proposals/P-004-usage-limit.md) 반복되는 문제 `usage-limit`를 지식 항목으로 만들기
 
 ## 제안 (결정됨)
 

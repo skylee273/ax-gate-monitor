@@ -58,13 +58,14 @@ const flight = (
   TMNL_CD: o.tmnl ?? 'T1', BRDG_GATE_NO: null, FLGT_STAT_CD: o.stat ?? (o.estm === undefined ? 'SCH' : 'DLY'), DEST_NM: null,
 });
 
-/** 선행시간(분) → 비율. 예: { 60: 1 } = 전부 60분 */
+/** 선행시간 구간(시작 분) → 비율. 예: { 50: 1 } = 전부 50~60분 구간이고, 구간의 몫은 가운데 값(55분)으로 본다 (leadMinOfBin) */
 function leadOf(shares: Record<number, number>): LeadModel {
   const bins = new Array<number>(30).fill(0);
   for (const [min, share] of Object.entries(shares)) bins[+min / 10] = share;
   return { bins, medianMin: 0, source: 'history' };
 }
-const ALL_60 = leadOf({ 60: 1 });
+/** 선행시간 전부 50분대 → 출국 55분 전에 온다 */
+const ALL_55 = leadOf({ 50: 1 });
 
 /** T1 편당 n건, 전부 T1E로 가는 평시 물량 */
 const loadOf = (n: number, share: Partial<Record<GateCode, number>> = { T1E: 1 }): FlightLoadModel => ({
@@ -139,11 +140,11 @@ describe('forecastNextDay', () => {
   const run = (o: {
     flights: FlightRow[]; load?: FlightLoadModel; lead?: LeadModel; store?: BillStore; settings?: Pick<Settings, 'gates' | 'targetWaitMin'>;
   }) => forecastNextDay({
-    date: DATE, flights: o.flights, load: o.load ?? loadOf(20), lead: o.lead ?? ALL_60,
+    date: DATE, flights: o.flights, load: o.load ?? loadOf(20), lead: o.lead ?? ALL_55,
     store: o.store ?? new BillStore(), settings: o.settings ?? SETTINGS,
   });
 
-  it('10:00 출발 편 하나, 선행시간 전부 60분이면 9시대에 20건', () => {
+  it('10:00 출발 편 하나, 선행시간이 전부 50분대(가운데 55분)이면 09:05 → 9시대에 20건', () => {
     const f = run({ flights: [flight('KE001', at(10))] });
     expect(f.date).toBe(DATE);
     expect(f.gates.T1E).toHaveLength(24);
@@ -191,24 +192,24 @@ describe('forecastNextDay', () => {
   });
 
   it('선행시간 분포대로 시각에 펼쳐 1시간 단위로 합한다', () => {
-    // 10:30 출발, 30분 전 0.25 → 10:00(10시대) 5건, 60분 전 0.5 → 09:30(9시대) 10건, 120분 전 0.25 → 08:30(8시대) 5건
-    const f = run({ flights: [flight('KE001', at(10, 30))], lead: leadOf({ 30: 0.25, 60: 0.5, 120: 0.25 }) });
+    // 10:40 출발, 30분대(35분 전) 0.25 → 10:05(10시대) 5건, 60분대(65분 전) 0.5 → 09:35(9시대) 10건, 120분대(125분 전) 0.25 → 08:35(8시대) 5건
+    const f = run({ flights: [flight('KE001', at(10, 40))], lead: leadOf({ 30: 0.25, 60: 0.5, 120: 0.25 }) });
     expect(pickups(f.gates.T1E)).toEqual(only({ 8: 5, 9: 10, 10: 5 }));
   });
 
   it('여러 편의 물량을 시간대별로 더한다', () => {
     const f = run({ flights: [flight('KE001', at(10)), flight('KE002', at(10, 50)), flight('KE003', at(15, 10))] });
-    // 09:00 · 09:50 → 9시대 40건, 14:10 → 14시대 20건
+    // 09:05 · 09:55 → 9시대 40건, 14:15 → 14시대 20건
     expect(pickups(f.gates.T1E)).toEqual(only({ 9: 40, 14: 20 }));
   });
 
   it('변경 출발시각이 있으면 그 시각을 쓴다', () => {
     const f = run({ flights: [flight('KE001', at(10), { estm: at(11, 30) })] });
-    expect(pickups(f.gates.T1E)).toEqual(only({ 10: 20 })); // 11:30 − 60분 = 10:30
+    expect(pickups(f.gates.T1E)).toEqual(only({ 10: 20 })); // 11:30 − 55분 = 10:35
   });
 
   it('오는 시각이 대상일 밖이면 넣지 않는다', () => {
-    // 00:30 출발 → 전날 23:30에 온다
+    // 00:30 출발 → 전날 23:35에 온다
     const f = run({ flights: [flight('KE001', at(0, 30))] });
     expect(pickups(f.gates.T1E)).toEqual(only({}));
   });
@@ -251,7 +252,7 @@ describe('forecastNextDay', () => {
 
   it('팔린 빌의 오는 시각은 판매 + 15분보다 이르지 않다', () => {
     const s = new BillStore();
-    // 10:20 출발 − 60분 = 09:20이지만 09:50에 팔렸으므로 10:05에 온다
+    // 10:20 출발 − 55분 = 09:25이지만 09:50에 팔렸으므로 10:05에 온다
     addBill(s, 'LATE', { dep: at(10, 20), saleAt: at(9, 50) });
     const f = run({ flights: [flight('KE001', at(10, 20))], store: s, load: NO_LOAD });
     expect(pickups(f.gates.T1E)).toEqual(only({ 10: 1 }));

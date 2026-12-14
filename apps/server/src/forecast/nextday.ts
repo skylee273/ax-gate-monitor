@@ -109,7 +109,7 @@ export function buildFlightLoadModel(baseline: BillStore, baselineFlights: Fligh
  *   출국일 + 편명으로 운항편에 붙인다. 운항 정보에 없는 편이면 헤더의 출국 시각을 쓴다. 결항 편의 빌은 뺀다.
  * - 편별 예상 물량 = max(이미 팔린 빌 수, billsPerFlight[터미널]).
  *   이미 팔린 빌은 그 빌의 인도장에 넣고(인도장을 모르면 gateShare대로), 아직 안 팔린 나머지는 gateShare대로 나눈다.
- * - 시각: 선행시간 분포 bins[i] 몫을 `출국 − i·10분`에 넣는다 (pickup.ts와 같은 규칙).
+ * - 시각: 선행시간 분포 bins[i] 몫을 `출국 − (i·10 + 5)분`(구간의 가운데)에 넣는다 (pickup.ts와 같은 규칙).
  *   팔린 빌은 판매 + 15분보다 이르지 않게 한다. 대상일 0~24시 밖으로 나간 몫은 버린다.
  * - 대기시간 · 필요 창구 수: 인도장별로 simulateQueue(구간 60분, 시작 잔량 0)에 반올림한 시간대 물량을 넣는다.
  */

@@ -106,7 +106,7 @@ python3 scripts/execute.py 0-forecast-engine
 
 step별 상태와 요약은 `phases/{phase}/index.json`이 기준입니다.
 
-**예측 정확도 검증은 기준을 통과하지 못했습니다.** `npm run backtest`(시뮬레이터 정답과 비교, 완료 기준 전체 WAPE 20% 이내)의 측정값은 **수령 오차 18.3% · 도착 오차 27.6%로, 도착이 기준 20%를 넘습니다.** 스크립트는 종료 코드 1로 끝나고 `0-forecast-engine` step 8은 `error` 상태입니다. 표와 고친 과정은 [docs/plan.md](docs/plan.md).
+**예측 정확도 검증은 기준을 통과하지 못했습니다.** `npm run backtest`(시뮬레이터 정답과 비교, 완료 기준 전체 WAPE 20% 이내)의 측정값은 **수령 오차 14.3% · 도착 오차 22.1%로, 도착이 기준 20%를 넘습니다** (예측 모델을 고친 뒤의 값. 고치기 전 18.3% · 27.6%). 같은 시나리오 · 다른 시드 20개의 평균은 수령 15.1% ± 1.6 · 도착 23.3% ± 1.6입니다 (`npm run backtest -- --seeds 20`). 스크립트는 종료 코드 1로 끝나고 `0-forecast-engine` step 8은 `error` 상태입니다. 기준과 비교 방식은 바꾸지 않았습니다. 표 · 성분별 오차 · 한계 · 다른 단위에서의 참고값은 [docs/plan.md](docs/plan.md).
 
 실행기는 `feat-{phase}` 브랜치를 만들어 커밋하고, Claude Code CLI를 권한 확인 없이(`--dangerously-skip-permissions`) 실행합니다. 전체 방향은 [docs/plan.md](docs/plan.md).
 
@@ -139,7 +139,7 @@ step별 상태와 요약은 `phases/{phase}/index.json`이 기준입니다.
 | `npm run build` | 웹 프로덕션 빌드 (`apps/web/dist`) |
 | `npm start` | 웹 빌드 후 분석 서버 기동 (4000에서 화면 + API) |
 | `bash scripts/smoke.sh` | 배포 묶음 확인 (먼저 `npm run build`) |
-| `npm run backtest` | 예측 정확도 검증 — 현재 기준 초과로 종료 코드 1 |
+| `npm run backtest` | 예측 정확도 검증 — 현재 기준 초과(도착 22.1%)로 종료 코드 1. `-- --seeds 20`은 여러 시드 평균 · 성분별 오차 · 다른 단위 참고값 |
 | `python3 -m pytest scripts/agents -q` | 에이전트 스크립트 테스트 |
 | `bash scripts/agents/smoke_live.sh` | 에이전트 파이프라인 실기 점검 — 실제 `claude`를 부른다 (인증 필요, 비용 발생, 약 3분) |
 | `python3 -m pytest scripts/test_execute.py -q` | 하네스 실행기 테스트 |

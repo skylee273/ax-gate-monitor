@@ -40,10 +40,11 @@ describe('waitLevel', () => {
 describe('buildForecast — 손으로 계산한 예제', () => {
   /*
    * T1E, 창구 1개 × 시간당 40건 → 30분 구간 처리량 20건, 분당 2/3건. 목표 대기 10분.
-   * 선행시간은 모두 30분(분포의 30~40분 구간에 전부), 처리상태별 평시 처리시간은 모두 20분으로 둔다.
+   * 선행시간은 모두 30분대(분포의 30~40분 구간에 전부 → 가운데 35분), 처리상태별 평시 처리시간은 모두 20분으로 둔다
+   * (같은 시각대 표본 · 배차 모델이 없어 중앙값 한 점으로 계산되는 경우).
    *
-   * AA편 30건: 출국 now+45분 → 오는 시각 now+15분 → 구간 0. 물건은 5분 전부터 운송(P12) 중 → 남은 15분 → 도착 구간 0.
-   * BB편 50건: 헤더 출국 now+40분이지만 운항 정보는 now+100분으로 지연 → 오는 시각 now+70분 → 구간 2.
+   * AA편 30건: 출국 now+45분 → 오는 시각 now+10분 → 구간 0. 물건은 5분 전부터 운송(P12) 중 → 남은 15분 → 도착 구간 0.
+   * BB편 50건: 헤더 출국 now+40분이지만 운항 정보는 now+100분으로 지연 → 오는 시각 now+65분 → 구간 2.
    *            물건은 60분 전 판매(P01)에 머물러 있음 → 남은 0 + 뒤 6개 상태 × 20분 = 120분 → 도착 구간 4.
    *
    * 구간 0: 수요 30, 처리 20, 잔량 10, 대기 10 ÷ (2/3) = 15분(warn), 필요 창구 ceil(30 ÷ (40 × 40/60 = 26.67)) = 2
@@ -64,10 +65,10 @@ describe('buildForecast — 손으로 계산한 예제', () => {
     store.applyHeader(header(`B${i}`, 'BB202', NOW + 40 * MIN, NOW - 60 * MIN));
   }
   const models: ForecastModels = {
-    remaining: { medianMin: () => 20 },
+    remaining: { medianMin: () => 20, stay: () => null, viaCenterShare: () => null, dispatch: () => null },
     lead: { bins: [0, 0, 0, 1], medianMin: 30, source: 'history' },
     load: { billsPerFlight: { T1: 0, CON: 0, T2: 0 }, gateShare: { T1: {}, CON: {}, T2: {} }, flightsSampled: 0 },
-    sales: { gapBins: [], toGateBins: { T1E: [], T1W: [], CON: [], T2: [] }, sampled: 0 },
+    sales: { rateBins: [], kinds: [], gapBins: { T1: [], CON: [], T2: [] }, sampled: 0 },
   };
   const flightsToday = [flight('AA101', NOW + 45 * MIN, null), flight('BB202', NOW + 40 * MIN, NOW + 100 * MIN)];
   const f = buildForecast({
@@ -129,30 +130,41 @@ describe('buildForecast — 손으로 계산한 예제', () => {
       settings: withGate('T1E', { counters: 1, perCounterPerHour: 40 }), now: NOW, models,
     });
     expect(m.flightsMissing).toBe(true);
-    // BB편도 헤더 출국(now+40분) 기준 → 오는 시각 now+10분 → 구간 0에 80건
+    // BB편도 헤더 출국(now+40분) 기준 → 오는 시각 now+5분 → 구간 0에 80건
     expect(m.gates.find((x) => x.gate === 'T1E')!.today.map((b) => b.pickups)).toEqual([80, 0, 0, 0, 0, 0]);
     expect(m.caveats.some((c) => c.includes('운항'))).toBe(true);
   });
 
-  it('아직 팔리지 않은 물량(운항편 × 평시 판매 패턴)을 도착 · 수령에 더한다', () => {
+  it('아직 팔리지 않은 물량(평시 판매 속도를 운항편에 나눔)을 도착 · 수령에 더한다', () => {
     /*
-     * CC편(T1, 계획 출발 now+200분, 아직 한 건도 안 팔림): 편당 평시 물량 10건, T1 인도장 비율 T1E 1.
-     * 평시 판매는 모두 출국 150~160분 전 → now+45분에 10건 판매로 본다 (AA · BB편은 그 시점을 이미 지남).
-     * 도착: 판매 뒤 30분대 → now+80분 → 구간 2에 +10. 수령: 선행시간 30분대 → now+165~170분 → 구간 5에 +10.
+     * 평시 판매 속도: 10분에 10건, 모두 전시통물(통물 경유). T1 편은 출국 150~160분 전에만 팔린다.
+     * CC편(T1, 계획 출발 now+200분, 아직 한 건도 안 팔림, T1 인도장 비율 T1E 1):
+     *   판매 슬롯 가운데가 출국 150~160분 전인 것은 [now+40, now+50) 하나 → now+45분에 10건 판매로 본다
+     *   (다른 슬롯은 그 시점에 팔 수 있는 편이 없어 팔리지 않는다고 본다. AA · BB편은 그 시점을 이미 지남).
+     * 처리상태별 평시 처리시간을 모두 5분으로 두면
+     *   도착: AA(운송 5분째) → 남은 0분 → 구간 0에 30. BB(판매 상태 60분째) → 뒤 6개 상태 × 5분 = 30분 뒤 → 구간 1에 50.
+     *         CC → 판매 now+45분 + 7개 상태 × 5분 = now+80분 → 구간 2에 +10.
+     *   수령: 선행시간 30분대(35분) → CC는 now+165분 → 구간 5에 +10.
      * 구간 5: 수요 10, 처리량 20 → 잔량 0, 대기 0.
      */
     const bins = (i: number) => { const b = new Array<number>(i + 1).fill(0); b[i] = 1; return b; };
     const withSales: ForecastModels = {
       ...models,
+      remaining: { ...models.remaining, medianMin: () => 5 },
       load: { billsPerFlight: { T1: 10, CON: 0, T2: 0 }, gateShare: { T1: { T1E: 1 }, CON: {}, T2: {} }, flightsSampled: 1 },
-      sales: { gapBins: bins(15), toGateBins: { T1E: bins(3), T1W: [], CON: [], T2: [] }, sampled: 100 },
+      sales: {
+        rateBins: new Array<number>(144).fill(10),
+        kinds: [{ saleType: '전시통물', route: 'viaCenter', share: 1 }],
+        gapBins: { T1: [bins(15)], CON: [[]], T2: [[]] },
+        sampled: 100,
+      },
     };
     const u = buildForecast({
       store, baseline: null, flightsToday: [...flightsToday, flight('CC303', NOW + 200 * MIN, null)], flightsTomorrow: null, baselineFlights: null,
       settings: withGate('T1E', { counters: 1, perCounterPerHour: 40 }), now: NOW, models: withSales,
     });
     const t1e = u.gates.find((x) => x.gate === 'T1E')!;
-    expect(t1e.today.map((b) => b.arrivals)).toEqual([30, 0, 10, 0, 50, 0]);
+    expect(t1e.today.map((b) => b.arrivals)).toEqual([30, 50, 10, 0, 0, 0]);
     expect(t1e.today.map((b) => b.pickups)).toEqual([30, 0, 50, 0, 0, 10]);
     expect(t1e.today.map((b) => b.backlog)).toEqual([10, 0, 30, 10, 0, 0]);
     expect(u.caveats.some((c) => c.includes('아직 팔리지 않은 물량') && c.includes('추정'))).toBe(true);
