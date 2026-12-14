@@ -7,6 +7,8 @@
 - ⑤ 원인 분석은 VOC 본문 전체 대신 구간별 대표 문장만 받는다 (`voc.samples.json`).
 - ⑥ 문구 검증은 ⑤의 추론 과정 대신 최종 문구만 받는다 (`analysis.claims.json`).
 - ⑥은 부분(수치 대조 · 문구 검증 · 보고 문장)마다 `reads` 가운데 받는 것이 다르다.
+- 되돌릴 때 ⑤가 받는 `in/feedback.json`에는 ⑥의 출력 전체가 아니라 **문제 목록만** 들어간다
+  (`facts.json`의 불일치 요약, `verdict.json`의 `where` · `problem` · `fix`). 끝난 뒤 `in/`에 남아도 되는 곳은 ⑤뿐이다.
 
 파일은 링크가 아니라 복사한다 (링크를 따라가면 실행 폴더 전체가 보인다). 표준 라이브러리만 쓴다.
 """
@@ -31,6 +33,12 @@ ANALYSIS_CLAIMS = "analysis.claims.json"
 FACTS = "facts.json"
 VERDICT = "verdict.json"
 REPORT = "report.json"
+FEEDBACK = "feedback.json"
+# `in/feedback.json`이 남아 있어도 되는 에이전트 (되돌림을 받는 ⑤뿐). 다른 skill 에이전트는 형식 검사 재실행 때만
+# 잠깐 받고, 실행기가 끝나면 지운다 (`clear_feedback`). `audit`은 이 목록 밖의 feedback.json을 문제로 본다.
+FEEDBACK_FOR: tuple[str, ...] = ("05-root-cause",)
+# feedback.json 항목(객체)에 쓸 수 있는 키. 값은 글자 · 수 · 참거짓 · null만 (다른 출력을 통째로 넣지 못하게 한다).
+FEEDBACK_KEYS = ("where", "problem", "fix", "token", "value", "claimed", "actual", "reason")
 
 
 class WorkdirError(Exception):
@@ -102,6 +110,70 @@ def claims_of(analysis: Any) -> dict:
         for e in evidence:
             e.pop("path", None)
     return out
+
+
+# ── 되돌림 입력 (순수 함수) ──────────────────────────────────
+#
+# `in/feedback.json`의 형식: **문제 목록**(JSON 목록). 항목은 아래 넷 중 하나다.
+#   "headline: 63자 — 60자 이내여야 한다"                              형식 검사(check_output)의 문제 문장
+#   { "where", "token", "value" }                                      수치 대조: 입력에 없는 숫자
+#   { "where", "claimed", "actual"[, "reason"] }                       수치 대조: 근거 값 불일치
+#   { "where", "problem", "fix" }                                      문구 검증의 지적
+# `where`는 ⑤ 출력(analysis.json) 안의 자리다.
+
+
+def _scalar(x: Any) -> bool:
+    return x is None or isinstance(x, (str, int, float, bool))
+
+
+def feedback_from_facts(facts: Any) -> list[dict]:
+    """수치 대조 결과(`facts.json`)에서 ⑤에 돌려줄 불일치 목록만 뽑는다. 확인된 사실(`facts[]`)은 옮기지 않는다."""
+    if not isinstance(facts, dict):
+        raise WorkdirError(f"{FACTS}: 객체가 아니다")
+    out: list[dict] = []
+    for m in facts.get("evidenceMismatch") or []:
+        if isinstance(m, dict) and isinstance(m.get("where"), str):
+            item = {"where": m["where"], "claimed": m.get("claimed"), "actual": m.get("actual")}
+            if isinstance(m.get("reason"), str):
+                item["reason"] = m["reason"]
+            out.append({k: (v if _scalar(v) else json.dumps(v, ensure_ascii=False)) for k, v in item.items()})
+    for u in facts.get("unknownNumbers") or []:
+        if isinstance(u, dict) and isinstance(u.get("where"), str):
+            out.append({"where": u["where"], "token": str(u.get("token", "")), "value": u.get("value") if _scalar(u.get("value")) else None})
+    return out
+
+
+def feedback_from_verdict(verdict: Any) -> list[dict]:
+    """문구 검증 결과(`verdict.json`)의 `issues`에서 `where` · `problem` · `fix`만 뽑는다. 다른 키는 버린다."""
+    if not isinstance(verdict, dict):
+        raise WorkdirError(f"{VERDICT}: 객체가 아니다")
+    out: list[dict] = []
+    for issue in verdict.get("issues") or []:
+        if not isinstance(issue, dict) or not isinstance(issue.get("where"), str):
+            continue
+        item = {"where": issue["where"]}
+        for key in ("problem", "fix"):
+            if isinstance(issue.get(key), str):
+                item[key] = issue[key]
+        out.append(item)
+    return out
+
+
+def _check_feedback(items: Any) -> None:
+    if not isinstance(items, list) or not items:
+        raise WorkdirError(f"{FEEDBACK}: 비어 있지 않은 문제 목록이어야 한다")
+    for i, item in enumerate(items):
+        if isinstance(item, str):
+            if not item.strip():
+                raise WorkdirError(f"{FEEDBACK}[{i}]: 빈 문장")
+            continue
+        if not isinstance(item, dict) or not isinstance(item.get("where"), str) or not item["where"].strip():
+            raise WorkdirError(f"{FEEDBACK}[{i}]: 문장이거나 'where'가 있는 객체여야 한다")
+        extra = sorted(k for k in item if k not in FEEDBACK_KEYS)
+        if extra:
+            raise WorkdirError(f"{FEEDBACK}[{i}]: 허용되지 않은 키 {', '.join(extra)} ({' · '.join(FEEDBACK_KEYS)}만 쓴다)")
+        if not all(_scalar(v) for v in item.values()):
+            raise WorkdirError(f"{FEEDBACK}[{i}]: 값은 글자 · 수 · 참거짓 · null만 쓴다 (다른 출력을 통째로 넣지 않는다)")
 
 
 # ── 무엇을 넣는가 ─────────────────────────────────────────
@@ -269,11 +341,35 @@ def prepare_inputs(run_dir: Path, agent_id: str, p: Pipeline, part: str | None =
     return in_dir
 
 
+def write_feedback(run_dir: Path, agent_id: str, p: Pipeline, items: list) -> Path:
+    """문제 목록을 `{agent_id}/in/feedback.json`에 쓴다. 반드시 `prepare_inputs` **뒤에** 부른다 (in/을 다시 만들면 지워진다).
+
+    형식이 틀리면(빈 목록, 허용되지 않은 키, 값에 객체 · 목록) WorkdirError이고 파일을 쓰지 않는다.
+    ⑤ 말고 다른 에이전트에 쓴 것은 실행이 끝나면 `clear_feedback`으로 지워야 `audit`을 통과한다.
+    """
+    if agent_id not in p.agents:
+        raise WorkdirError(f"정의되지 않은 에이전트 '{agent_id}'")
+    _check_feedback(items)
+    in_dir = Path(run_dir) / agent_id / "in"
+    if in_dir.is_symlink() or not in_dir.is_dir():
+        raise WorkdirError(f"{agent_id}: in/ 이 없다 (prepare_inputs를 먼저 부른다)")
+    path = in_dir / FEEDBACK
+    _remove(path)
+    _write_json(path, items)
+    return path
+
+
+def clear_feedback(run_dir: Path, agent_id: str) -> None:
+    """`{agent_id}/in/feedback.json`을 지운다 (없으면 아무 일도 하지 않는다)."""
+    _remove(Path(run_dir) / agent_id / "in" / FEEDBACK)
+
+
 def audit(run_dir: Path, p: Pipeline) -> list[str]:
     """각 에이전트 `in/`에 허용되지 않은 파일이 있으면 문제 목록으로 돌려준다. 비어 있으면 정상.
 
     허용 목록은 `prepare_inputs`가 넣는 것과 같다 (pipeline.json의 `reads` + 이 모듈의 줄이는 규칙).
     부분이 나뉜 에이전트(⑥)는 어느 한 부분의 허용 목록 안에 모두 들어야 한다. 링크는 이름과 상관없이 문제다.
+    `feedback.json`은 되돌림을 받는 에이전트(`FEEDBACK_FOR` = ⑤)에만 허용한다.
     파일 이름만 본다 (내용은 보지 않는다). in/이 없는 에이전트는 건너뛴다.
     """
     run_dir = Path(run_dir)
@@ -296,7 +392,8 @@ def audit(run_dir: Path, p: Pipeline) -> list[str]:
                 found.add(rel)
 
         try:
-            allowed = {part: _plan(p, agent_id, part).names() | shared_ok for part in _part_names(p, agent_id)}
+            extra_ok = {FEEDBACK} if agent_id in FEEDBACK_FOR else set()
+            allowed = {part: _plan(p, agent_id, part).names() | shared_ok | extra_ok for part in _part_names(p, agent_id)}
         except WorkdirError as e:
             problems.append(f"{agent_id}: 허용 목록을 만들 수 없다 ({e})")
             continue

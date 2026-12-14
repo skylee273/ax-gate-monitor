@@ -408,3 +408,105 @@ def test_audit_reports_every_problem(run_after_facts, p):
     (run_after_facts / "04-voc-classify" / "in" / "congestion.json").write_text("{}", encoding="utf-8")
     (run_after_facts / "05-root-cause" / "in" / "voc.masked.json").write_text("[]", encoding="utf-8")
     assert len(workdir.audit(run_after_facts, p)) == 3
+
+
+# ── 되돌림 입력 (feedback.json) ─────────────────────────────
+
+
+def test_feedback_from_facts_keeps_only_mismatch_summary():
+    facts = {
+        "facts": [{"source": "signals", "path": "dispatch.t2g1.recentMedianIntervalMin", "value": 47, "text": "확인된 사실"}],
+        "evidenceMismatch": [
+            {"where": "findings[0].evidence[1]", "claimed": 47, "actual": 41},
+            {"where": "findings[1].evidence[0]", "claimed": 5, "actual": None, "reason": "'gates' 항목이 없다"},
+        ],
+        "unknownNumbers": [{"where": "headline", "token": "50분", "value": 50}],
+        "ok": False,
+    }
+    assert workdir.feedback_from_facts(facts) == [
+        {"where": "findings[0].evidence[1]", "claimed": 47, "actual": 41},
+        {"where": "findings[1].evidence[0]", "claimed": 5, "actual": None, "reason": "'gates' 항목이 없다"},
+        {"where": "headline", "token": "50분", "value": 50},
+    ]
+    assert workdir.feedback_from_facts({"facts": [], "evidenceMismatch": [], "unknownNumbers": [], "ok": True}) == []
+
+
+def test_feedback_from_facts_flattens_nested_values():
+    """근거 값 자리에 객체가 있었어도(경로가 값이 아닌 곳을 가리킴) 통째로 옮기지 않고 글자로 줄인다."""
+    facts = {"evidenceMismatch": [{"where": "findings[0].evidence[0]", "claimed": 5, "actual": {"start": "x", "waitMin": 22}}], "unknownNumbers": []}
+    (item,) = workdir.feedback_from_facts(facts)
+    assert isinstance(item["actual"], str) and "waitMin" in item["actual"]
+
+
+def test_feedback_from_verdict_keeps_where_problem_fix_only():
+    verdict = {
+        "pass": False,
+        "issues": [
+            {"where": "findings[0].cause", "problem": "추정값인데 단정", "fix": "'추정'을 붙인다", "reasoning": "넘기면 안 되는 것"},
+            {"problem": "where가 없는 지적은 버린다"},
+        ],
+        "notes": "넘기면 안 되는 것",
+    }
+    assert workdir.feedback_from_verdict(verdict) == [{"where": "findings[0].cause", "problem": "추정값인데 단정", "fix": "'추정'을 붙인다"}]
+
+
+def test_write_feedback_goes_in_after_prepare_inputs(run_after_04, p):
+    workdir.prepare_inputs(run_after_04, "05-root-cause", p)
+    items = ["headline: 63자 — 60자 이내여야 한다", {"where": "headline", "token": "50분", "value": 50}]
+    path = workdir.write_feedback(run_after_04, "05-root-cause", p, items)
+    assert path == run_after_04 / "05-root-cause" / "in" / "feedback.json"
+    assert read(path) == items
+    # in/을 다시 만들면 지워진다 (그래서 prepare_inputs 뒤에 넣는다)
+    workdir.prepare_inputs(run_after_04, "05-root-cause", p)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        [],
+        "문제 하나",
+        [""],
+        [{"problem": "where 없음"}],
+        [{"where": "headline", "verdict": {"pass": False}}],          # 허용되지 않은 키
+        [{"where": "headline", "problem": {"facts": [1, 2]}}],        # 값에 객체 (다른 출력을 통째로)
+        [{"where": "headline", "actual": [1, 2]}],
+    ],
+)
+def test_write_feedback_rejects_wrong_shape(run_after_04, p, items):
+    workdir.prepare_inputs(run_after_04, "05-root-cause", p)
+    with pytest.raises(workdir.WorkdirError):
+        workdir.write_feedback(run_after_04, "05-root-cause", p, items)
+    assert not (run_after_04 / "05-root-cause" / "in" / "feedback.json").exists()
+
+
+def test_write_feedback_needs_prepared_in_dir(run_after_04, p):
+    with pytest.raises(workdir.WorkdirError):
+        workdir.write_feedback(run_after_04, "05-root-cause", p, ["문제"])
+    with pytest.raises(workdir.WorkdirError):
+        workdir.write_feedback(run_after_04, "07-없는-에이전트", p, ["문제"])
+
+
+def test_audit_allows_feedback_only_for_05(run_after_facts, p):
+    prepare_all(run_after_facts, p)
+    workdir.write_feedback(run_after_facts, "05-root-cause", p, [{"where": "headline", "problem": "과장", "fix": "완화"}])
+    assert workdir.audit(run_after_facts, p) == []
+
+    for agent_id in ("04-voc-classify", "06-verify-report"):
+        workdir.write_feedback(run_after_facts, agent_id, p, ["형식 문제"])
+        problems = workdir.audit(run_after_facts, p)
+        assert len(problems) == 1 and agent_id in problems[0] and "feedback.json" in problems[0]
+        workdir.clear_feedback(run_after_facts, agent_id)
+        assert workdir.audit(run_after_facts, p) == []
+
+
+def test_audit_with_feedback_still_catches_other_files_in_05(run_after_facts, p):
+    """feedback.json을 허용해도 ⑥의 다른 출력 · VOC 본문 전체는 여전히 ⑤에 둘 수 없다."""
+    prepare_all(run_after_facts, p)
+    workdir.write_feedback(run_after_facts, "05-root-cause", p, ["문제"])
+    for name in ("verdict.json", "facts.json", "report.json", "voc.masked.json"):
+        planted = run_after_facts / "05-root-cause" / "in" / name
+        planted.write_text("{}", encoding="utf-8")
+        problems = workdir.audit(run_after_facts, p)
+        assert len(problems) == 1 and name in problems[0]
+        planted.unlink()

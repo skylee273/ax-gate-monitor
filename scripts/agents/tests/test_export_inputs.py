@@ -373,3 +373,34 @@ def test_main_fails_without_writing_when_server_is_down(monkeypatch, tmp_path, c
     assert captured.out == ""
     assert "연결" in captured.err
     assert not (tmp_path / "runs").exists()    # 예전 파일로 대신하지도, 빈 폴더를 남기지도 않는다
+
+
+# ── 서버 Forecast의 추가 항목 ───────────────────────────────
+
+
+def server_forecast(feed: dict) -> dict:
+    """표본에 없지만 서버의 Forecast에 있는 항목을 더한 것. 구간 시작도 기준 시각(15:20)부터 30분씩으로 바꾼다."""
+    f = copy.deepcopy(feed["forecast"])
+    f["estimated"] = True
+    f["arrivalBasis"] = {"unknownGate": 4, "fallbackUsed": 12}
+    f["caveats"] = ["선행시간은 기본값 기준", "인도장을 모르는 빌 4건은 뺐다"]
+    starts = ["15:20", "15:50", "16:20", "16:50", "17:20", "17:50"]
+    for g in f["gates"]:
+        for bucket, hm in zip(g["today"], starts):
+            bucket["start"] = f"2026-12-14T{hm}:00+09:00"
+        if g["peak"] is not None:
+            g["peak"]["start"] = g["today"][1]["start"]
+    return f
+
+
+def test_forecast_extra_server_keys_are_accepted_and_kept(feed, run_dir):
+    feed["forecast"] = server_forecast(feed)
+    export_inputs.split_feed(feed, run_dir, RUN_ID)   # 형식 검사에 걸리지 않는다
+    out = read(run_dir / "03-forecast" / "out" / "forecast.json")
+    assert out["available"] is True
+    assert out["estimated"] is True                                       # 추정 표시는 그대로 내려간다
+    assert out["arrivalBasis"] == {"unknownGate": 4, "fallbackUsed": 12}
+    assert out["caveats"] == ["선행시간은 기본값 기준", "인도장을 모르는 빌 4건은 뺐다"]
+    assert out["gates"][0]["today"][0]["start"] == "2026-12-14T15:20:00+09:00"   # 정각으로 고치지 않는다
+    ids = check_output.cluster_ids_from(read(run_dir / "shared" / "context.json"))
+    assert check_output.check("forecast", out, cluster_ids=ids) == []

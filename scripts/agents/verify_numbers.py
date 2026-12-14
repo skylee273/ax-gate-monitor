@@ -265,6 +265,11 @@ class _Checker:
         self.numbers, self.times = _known(sources, context)
         target = context.get("targetWaitMin") if isinstance(context, dict) else None
         self.skip = {float(target)} if _is_num(target) else set()
+        # 예측 범위(forecast.horizonMin, 분)를 시간으로 옮긴 값. '앞으로 3시간'(180분)처럼 단위가 '시간'인 수에만 인정한다.
+        # 다른 환산(분 ↔ 시간, 비율 ↔ %)은 하지 않는다.
+        forecast = sources.get("forecast") if isinstance(sources, dict) else None
+        horizon = forecast.get("horizonMin") if isinstance(forecast, dict) else None
+        self.horizon_hours = {float(horizon) / 60} if _is_num(horizon) and horizon > 0 else set()
         # 구간 · 인도장 이름과 id 속 숫자는 수가 아니다 ('제3 인도장'). 긴 이름부터 지운다
         names: set[str] = set()
         clusters = context.get("clusters") if isinstance(context, dict) else None
@@ -284,6 +289,8 @@ class _Checker:
                 ok = value in self.times
             else:
                 ok = value in self.skip or _accepted(value, places, self.numbers)
+                if not ok and token.endswith("시간"):
+                    ok = value in self.horizon_hours
             if not ok:
                 self.unknown.append({"where": where, "token": token, "value": _plain(value)})
 
@@ -361,6 +368,9 @@ class _InputError(Exception):
     pass
 
 
+InputError = _InputError   # 실행기(run_pipeline)가 잡는 이름
+
+
 def _read_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -426,6 +436,16 @@ def _run_report(run_dir: Path, p: Pipeline) -> dict:
         if name != ANALYSIS_FILE
     }
     return verify_report(report, sources, context if isinstance(context, dict) else {})
+
+
+def run(run_dir: Path, p: Pipeline) -> dict:
+    """수치 대조 한 번 (명령줄의 기본 동작과 같다). facts.json을 쓰고 그 내용을 돌려준다. 입력을 읽지 못하면 InputError."""
+    return _run(Path(run_dir), p)
+
+
+def run_report(run_dir: Path, p: Pipeline) -> dict:
+    """발행 직전 재확인 (`--report`와 같다). `{unknownNumbers, ok}`. 파일은 쓰지 않는다. 입력을 읽지 못하면 InputError."""
+    return _run_report(Path(run_dir), p)
 
 
 def main(argv: list[str] | None = None) -> int:

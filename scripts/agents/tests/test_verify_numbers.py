@@ -572,3 +572,69 @@ def test_cli_usage_error():
     with pytest.raises(SystemExit) as e:
         verify_numbers.main([])
     assert e.value.code == 2
+
+
+# ── 예측 범위(horizonMin)를 시간으로 옮긴 값 ─────────────────
+
+HORIZON_SOURCES = {**SOURCES, "forecast": {**FORECAST, "horizonMin": 180}}   # 180분 = 3시간
+
+
+def test_fixed_sentence_three_hours_is_known_from_horizon():
+    """고정 문장 '앞으로 3시간 특이사항 없음': 3은 forecast.horizonMin 180을 시간으로 옮긴 값이다."""
+    report = {"gate": ["앞으로 3시간 특이사항 없음"], "hq": ["전 구간 원활, 예고 없음"], "source": "agents", "runId": RUN_ID}
+    assert verify_report(report, HORIZON_SOURCES, CONTEXT) == {"unknownNumbers": [], "ok": True}
+    # 분석 문장에서도 같다
+    assert verify(analysis(headline="앞으로 3시간 안에 T1 동편 대기 예고"), HORIZON_SOURCES, CONTEXT)["unknownNumbers"] == []
+
+
+def test_three_hours_is_unknown_without_horizon():
+    """예측이 없거나 horizonMin이 없으면 3시간은 근거 없는 숫자다."""
+    report = {"gate": ["앞으로 3시간 특이사항 없음"], "hq": [], "source": "agents", "runId": RUN_ID}
+    expected = [{"where": "gate[0]", "token": "3시간", "value": 3}]
+    context = {"clusters": []}
+    no_horizon = {"forecast": {"available": True, "gates": [{"gate": "T1E", "counters": 5}]}}
+    assert verify_report(report, no_horizon, context)["unknownNumbers"] == expected
+    unavailable = {"forecast": {"available": False, "reason": "예측 없음"}}
+    assert verify_report(report, unavailable, context)["unknownNumbers"] == expected
+
+
+def test_horizon_hours_only_for_that_value_and_unit():
+    """180 → 3시간 말고 다른 환산은 인정하지 않는다."""
+    sources = {**HORIZON_SOURCES, "forecast": {"available": True, "horizonMin": 180, "gates": []}, "congestion": {}, "signals": {}, "voc.classified": {}}
+    context = {**CONTEXT, "thresholds": {}, "targetWaitMin": 10, "clusters": []}
+
+    def unknown(line: str) -> list[str]:
+        report = {"gate": [line], "hq": []}
+        return [u["token"] for u in verify_report(report, sources, context)["unknownNumbers"]]
+
+    assert unknown("앞으로 3시간 특이사항 없음") == []
+    assert unknown("앞으로 2시간 특이사항 없음") == ["2시간"]      # 다른 시간
+    assert unknown("창구 3개 운영") == ["3개"]                    # 단위가 시간이 아닌 3
+    assert unknown("대기 3분") == ["3분"]
+    assert unknown("3시 이후 원활") == ["3시"]                    # 시각 3시(03:00)는 시간 길이가 아니다
+    assert unknown("앞으로 180분 특이사항 없음") == []            # 입력 값 그대로는 원래 아는 수
+
+
+def test_horizon_half_hours():
+    sources = {"forecast": {"available": True, "horizonMin": 150, "gates": []}}
+    context = {"clusters": []}
+    assert verify_report({"gate": ["앞으로 2.5시간 특이사항 없음"], "hq": []}, sources, context)["ok"] is True
+    assert verify_report({"gate": ["앞으로 3시간 특이사항 없음"], "hq": []}, sources, context)["ok"] is False
+
+
+def test_known_numbers_does_not_gain_converted_values():
+    """환산 값은 '시간' 단위 문장에만 쓰인다. 아는 수 집합에는 넣지 않는다 (창구 3개 같은 문장이 통과하지 않게)."""
+    sources = {"forecast": {"available": True, "horizonMin": 180, "gates": []}}
+    assert known_numbers(sources, {"clusters": []}) == {180.0}
+
+
+def test_lookup_bucket_start_not_on_the_hour():
+    """구간 시작은 정각이 아니라 기준 시각부터 30분씩이다 (15:20, 15:50 …)."""
+    forecast = {"gates": [{"gate": "T1E", "today": [
+        {"start": "2026-12-14T15:20:00+09:00", "waitMin": 14},
+        {"start": "2026-12-14T15:50:00+09:00", "waitMin": 22},
+    ]}]}
+    assert lookup(forecast, "gates.T1E.today[start=2026-12-14T15:50:00+09:00].waitMin") == 22
+    result = verify_report({"gate": ["15:50 예상 대기 22분(추정)"], "hq": []}, {"forecast": forecast}, {"clusters": []})
+    assert result["ok"] is True
+    assert verify_report({"gate": ["16:00 예상 대기 22분(추정)"], "hq": []}, {"forecast": forecast}, {"clusters": []})["ok"] is False

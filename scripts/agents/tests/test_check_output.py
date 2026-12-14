@@ -641,3 +641,33 @@ def test_명령줄_모르는_종류는_1이_아닌_사용법_오류(tmp_path):
     f = write(tmp_path / "x.json", {})
     r = run_cli("nothing", f)
     assert r.returncode == 2
+
+
+# ── 서버 Forecast의 추가 항목 ───────────────────────────────
+
+
+def test_forecast_accepts_server_extra_keys_and_off_hour_starts():
+    """서버의 Forecast에는 estimated · arrivalBasis · caveats가 더 있고, 구간 시작은 기준 시각부터 30분씩이다."""
+    bucket = {"arrivals": 48, "pickups": 40.5, "backlog": 72, "waitMin": 14, "requiredCounters": 4, "level": "warn"}
+    forecast = {
+        "available": True,
+        "generatedAt": "2026-12-14T15:20:00+09:00",
+        "estimated": True,
+        "bucketMin": 30,
+        "horizonMin": 180,
+        "targetWaitMin": 10,
+        "leadSource": "default",
+        "tomorrow": None,
+        "flightsMissing": True,
+        "arrivalBasis": {"unknownGate": 4, "fallbackUsed": 12},
+        "caveats": ["선행시간은 기본값 기준"],
+        "accuracy": None,
+        "gates": [{
+            "gate": "T1E", "clusterId": "gT1E", "counters": 3, "perCounterPerHour": 30, "backlogNow": 64,
+            "today": [{"start": "2026-12-14T15:20:00+09:00", **bucket}, {"start": "2026-12-14T15:50:00+09:00", **bucket}],
+            "peak": {"start": "2026-12-14T15:20:00+09:00", "waitMin": 14, "requiredCounters": 4, "level": "warn"},
+            "drivers": [],
+            "tomorrow": [],
+        }],
+    }
+    assert co.check("forecast", forecast, cluster_ids={"gT1E"}) == []
