@@ -24,7 +24,9 @@
     {
       "step": 3,
       "name": "workdir-isolation",
-      "status": "pending"
+      "status": "completed",
+      "summary": "scripts/agents/workdir.py + tests/test_workdir.py 생성 (pytest scripts/agents 257개 통과; npm typecheck·test는 이 step에서 실행하지 않음). 공개 함수: prepare_inputs(run_dir, agent_id, p, part=None)->Path(in 폴더; in/을 지우고 다시 만들고 out/은 그대로 둠; 실패는 WorkdirError이고 이때 in/은 비어 있음), audit(run_dir, p)->list[str](파일 이름과 링크만 봄, 내용은 안 봄), voc_samples(classified, masked)->[{id,clusterId,text}], claims_of(analysis)->dict. 넣는 것: in/shared/ 전체 + pipeline.json reads의 파일(이름만 유지, {src}/out/{파일}에서 복사). 04: voc.masked.json. 05: reads 4개 + voc.samples.json(byCluster[].samples 순서). 06은 part 필수('verify-numbers': reads 전부 / 'claim-verify': analysis.claims.json + facts.json / 'report-write': analysis.json + facts.json), 그 밖의 에이전트에 part를 주면 오류. 결정: facts.json은 06-verify-report/out/facts.json에서 가져오므로 verify_numbers가 먼저 거기에 써야 함; 앞 단계 출력이 없으면 빼지 않고 WorkdirError; claims는 alternatives와 evidence[].path만 빼고 confidence·evidence(source,value,text)·actions[].basis는 남김; 06의 in/은 부분마다 다시 만들어지므로 audit은 '어느 한 부분의 허용 목록 안'인지로 판정; verdict.json(되돌릴 때의 issues)을 05 in/에 넣는 규칙은 없음(orchestrator step 몫).",
+      "completed_at": "2026-12-15T00:02:56+0900"
     },
     {
       "step": 4,
