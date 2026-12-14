@@ -50,7 +50,7 @@
         { "type": "skill", "path": ".claude/skills/report-write/SKILL.md" },
         { "type": "script", "path": "scripts/agents/publish.py" }
       ],
-      "reads": ["05-root-cause/analysis.json", "02-congestion/congestion.json", "03-forecast/forecast.json"],
+      "reads": ["05-root-cause/analysis.json", "02-congestion/congestion.json", "02-congestion/signals.json", "03-forecast/forecast.json", "04-voc-classify/voc.classified.json"],
       "writes": ["facts.json", "verdict.json", "report.json"]
     }
   },

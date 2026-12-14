@@ -5,7 +5,9 @@
     {
       "step": 0,
       "name": "pipeline-contract",
-      "status": "pending"
+      "status": "completed",
+      "summary": "scripts/agents/{__init__,pipeline,check_output}.py + tests/{conftest,test_pipeline,test_check_output}.py 생성 (pytest 145개 통과). 가져오기: scripts/를 sys.path에 넣고 `from agents import pipeline, check_output` (tests/conftest.py가 처리, repo_root fixture 제공). pipeline: load_pipeline(path)->Pipeline, validate_pipeline(p, root)->list[str], missing_impls(p, root)->list[str](경고용), stage_of(p, id)->int(0부터, 없으면 KeyError). check_output: check(kind, data, *, cluster_ids, refs=None)->list[str], check_file(kind, path, *, context=None, refs=())->list[str], kind_of(파일이름), cluster_ids_from(context|clusters), KINDS; refs 키는 종류 이름('voc.masked', 'context'). 형식 결정: context={runId,asOf,stale,thresholds{warn,jam},targetWaitMin,clusters[{id,name,stage,sla}]}; voc.masked 항목은 id·receivedAt·channel·type·text 5개만 허용; congestion={clusters[],stages[],departureRiskTotal}; signals.dispatch는 {구간id:{...}} 또는 목록 모두 허용하되 항목마다 estimated:true 필수; forecast는 {available:false,reason}만 또는 leadSource·flightsMissing·accuracy(null 가능)·gates({인도장:{...}} 또는 목록, 항목에 gate·clusterId·counters·perCounterPerHour·today[]·peak·drivers[]) 필수; analysis는 headline·findings·actions·requests·caveats 모두 필수, evidence.source는 congestion|signals|forecast|voc.classified; voc.classified evidence 20자 이내; facts.ok는 evidenceMismatch·unknownNumbers가 모두 비었을 때만 true; report.gate 1~3줄·hq 5줄 이내·항목 안 줄바꿈 금지.",
+      "completed_at": "2026-12-14T23:55:46+0900"
     },
     {
       "step": 1,
