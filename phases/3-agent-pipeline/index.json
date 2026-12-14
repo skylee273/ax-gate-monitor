@@ -59,7 +59,9 @@
     {
       "step": 8,
       "name": "report-write-skill",
-      "status": "pending"
+      "status": "completed",
+      "summary": "`.claude/skills/report-write/SKILL.md` + `scripts/agents/tests/test_report_write.py` 생성 (pytest scripts/agents 483개 통과, lint_skill은 `--agent 06-verify-report`와 `--part report-write` 모두 종료 코드 0; npm typecheck·test는 이 step에서 실행하지 않음; skill을 Claude로 실제 실행해 보지는 않음 — 형식 · 내용 검사만; 스크립트는 새로 만들거나 고치지 않음). skill 결정: 읽는 파일은 in/shared/* + in/analysis.json + in/facts.json, 쓰는 파일은 out/report.json 하나(키 gate · hq · source='agents' · runId=context.json의 runId, 네 개만). 문장의 숫자는 facts[].value와 facts[].text의 숫자만(분석 문장에만 있는 숫자는 빼고 씀), 시각은 HH:MM. gate: 조치(actions)가 없으면 [\"앞으로 3시간 특이사항 없음\"] 한 줄만, stale이거나 판단 보류면 [\"수집 지연으로 판단 보류\"], 인도장 여러 곳이면 조치 시각 이른 순. hq 순서: 원인 → 근거 → '요청: …' → '주의: …'. 주의(미해결): 고정 문장의 '3시간'은 verify_numbers.verify_report에서 숫자 3으로 읽혀, 입력에 3이라는 값이 없으면 unknownNumbers로 잡혀 발행이 막힌다(forecast.horizonMin은 180) — 발행(publish) step에서 이 문장을 대조에서 빼거나 verify_numbers를 고치는 결정이 필요하다",
+      "completed_at": "2026-12-15T00:25:44+0900"
     },
     {
       "step": 9,
