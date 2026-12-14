@@ -1,0 +1,10 @@
+{
+  "note": "기준 코드에 결함을 심는다. 에이전트에게는 증상만 전달된다.",
+  "replace": [
+    {
+      "file": "packages/shared/src/time.ts",
+      "from": "Math.floor((ms + KST) / 86_400_000) * 86_400_000 - KST",
+      "to": "Math.floor(ms / 86_400_000) * 86_400_000 - KST"
+    }
+  ]
+}
