@@ -29,3 +29,6 @@
 {"ts": "2026-12-15T07:26:27+09:00", "type": "deviation", "key": "guard-false-positive", "summary": "차단 장치가 문서 작성 명령(heredoc 안의 글자)과 hooks 경로 조회를 잘못 막음 → heredoc 본문 제외, 조회 허용으로 수정"}
 {"ts": "2026-12-15T07:26:27+09:00", "type": "knowledge", "key": "guard-false-positive", "summary": "제안 P-002: 새 항목 `guard-false-positive` (2번)", "proposal": "P-002"}
 {"ts": "2026-12-15T07:26:39+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 28}
+{"ts": "2026-12-15T07:29:53+09:00", "type": "error", "key": "usage-limit", "summary": "턴이 끊김: rate_limit", "session": "76742a29-b22"}
+{"ts": "2026-12-15T07:29:53+09:00", "type": "error", "key": "usage-limit", "summary": "턴이 끊김: rate_limit", "session": "76742a29-b22"}
+{"ts": "2026-12-15T08:31:48+09:00", "type": "error", "key": "usage-limit", "summary": "예측 모델 개선 에이전트가 사용량 한도로 도중에 끊김 (unsold 재작성 중). 초기화 시각에 재개 예약", "phase": "0-forecast-engine", "step": "8"}
