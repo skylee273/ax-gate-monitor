@@ -89,7 +89,9 @@
     {
       "step": 12,
       "name": "live-smoke",
-      "status": "pending"
+      "status": "completed",
+      "summary": "scripts/agents/smoke_live.sh 생성(기동 → run_pipeline --no-publish → 출력 5개 형식 검사 · 6개 에이전트 시작/완료 · audit 확인 → 정리; `--check <실행 폴더>`는 끝난 폴더만 확인), agents/README.md에 '실행 방법' 절(한 바퀴 · 감시 · 실기 점검 · 로그 위치 · 실패했을 때 보는 곳 · 실기 결과), README.md 구조 표 · phase 표 · 명령 표 갱신 (pytest scripts/agents 599개 · vitest 506개 · typecheck · build 통과; smoke_live.sh 종료 코드 0). 실제 claude 2.1.346로 3번 실행: 1번째 실패 — ClaudeRunner의 쓰기 허용 규칙 `Write(경로)`가 실제 CLI에서 맞지 않아 ④가 out/에 쓰지 못함(재실행 2번 소진, 345초). run_pipeline.py 수정: 규칙을 `Edit(<작업 폴더>/out/**)`로 바꿈(권한은 그대로 out/ 쓰기만; 시험 폴더에서 in/ 쓰기 · 폴더 밖 읽기 · 쓰기 거절 확인), RunResult.denied(list[str], '도구 안|밖') 추가 · claude JSON 출력의 permission_denials를 건수로 세어 pipeline 로그에 event 'denied'로 남김(경로 · 내용 없음). 2번째(1배속, 발행) 통과 183초: ④ 92.2 · ⑤ 41.9 · ⑥ 49.0초, 재실행 0 · 되돌림 0 · 거절 0, facts ok · verdict pass, 서버 200 · insight.source 'agents'. 3번째(smoke_live.sh, 10배속, --no-publish) 통과 177초. SKILL.md는 고치지 않음(재실행이 skill 탓으로 일어나지 않음). 미확인: watch.py의 실제 claude 실행, 되돌림 · 형식 재실행의 실제 동작, jam · 창구 조치 · stale 시점. 주의: 10배속에서는 한 바퀴(약 3분) 동안 시뮬레이터 시각이 약 30분 흘러 발행이 45분 기한에 가까워짐 — 발행 확인은 1배속으로.",
+      "completed_at": "2026-12-15T04:56:43+0900"
     }
   ]
 }

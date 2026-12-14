@@ -55,7 +55,8 @@ npm start
 | `apps/mock-gateway` | Gateway 규격대로 응답하는 시뮬레이터. 정체 **원인**(배차 지연, 원패킹 일괄 처리, 세관 지연, 인도장 인력 부족)을 넣으면 체류·VOC는 결과로 생김 |
 | `apps/server` | 수집기 · 집계 · 예측 · SSE · 설정 API · 이력 · 일일 요약 · AI 인사이트 · 웹 빌드 결과 서빙 (Node.js + TypeScript, Fastify) |
 | `apps/web` | 디자인 시안을 재현한 반응형 대시보드 (React + TypeScript + Vite), 모바일 지원. 관제 · 인도장 예측 · 다음 날 계획 · 일일 요약 화면 |
-| `agents`, `.claude/skills`, `scripts/agents` | 운영 분석 에이전트 파이프라인 ([agents/README.md](agents/README.md)) |
+| `agents`, `.claude/skills` | 운영 분석 에이전트 파이프라인의 정의(`pipeline.json`) · 에이전트별 지침서 · 판단이 필요한 일의 skill 4개 ([agents/README.md](agents/README.md)) |
+| `scripts/agents` | 파이프라인 스크립트(표준 라이브러리만): 자료 나누기, 작업 폴더 격리, 형식 검사, 수치 대조, 발행, 실행기(`run_pipeline.py`), 감시(`watch.py`), 실기 점검(`smoke_live.sh`) |
 
 ### 서버 API
 | 메서드 | 경로 | 설명 |
@@ -101,7 +102,7 @@ python3 scripts/execute.py 0-forecast-engine
 | `0-forecast-engine` | 9 | 8개 완료, **step 8(정확도 검증)은 `error`** | 운항 정보 API, 시뮬레이터 수령 행동, 예측 설정, 도착 · 수령 · 대기열 · 다음 날 예측, 스냅샷 연결, 정확도 검증 |
 | `1-forecast-ui` | 6 | 6개 완료 | 화면 전환 틀, 설정 입력, 인도장 예측 화면, 근거 표시, 다음 날 계획, 도면 예고 |
 | `2-reliability` | 8 | 8개 완료 (배포 묶음의 Docker 이미지는 미확인) | 이력 저장, 정확도 기록, 개인정보 가리기, 수집 이상 표시, 설정 보호, 일일 요약, 배포 묶음 |
-| `3-agent-pipeline` | 13 | 12개 완료, step 12(실제 실행 확인)는 `pending` | 운영 분석 에이전트 6개: 파이프라인 정의 검사, 자료 나누기, 작업 폴더 격리, skill 4개, 수치 대조, 실행기, 실행 시점 ([agents/README.md](agents/README.md)) |
+| `3-agent-pipeline` | 13 | 13개 완료. step 12 실기 점검: 실제 Claude 에이전트로 3번 돌려 첫 번은 실패(쓰기 허용 규칙 표기 오류, 고침), 뒤 2번 통과 · 그중 1번 발행 확인. 감시 실행 · 되돌림 · 정체 시점은 실제 에이전트로 미확인 | 운영 분석 에이전트 6개: 파이프라인 정의 검사, 자료 나누기, 작업 폴더 격리, skill 4개, 수치 대조, 실행기, 실행 시점 ([agents/README.md](agents/README.md)) |
 
 step별 상태와 요약은 `phases/{phase}/index.json`이 기준입니다.
 
@@ -140,4 +141,5 @@ step별 상태와 요약은 `phases/{phase}/index.json`이 기준입니다.
 | `bash scripts/smoke.sh` | 배포 묶음 확인 (먼저 `npm run build`) |
 | `npm run backtest` | 예측 정확도 검증 — 현재 기준 초과로 종료 코드 1 |
 | `python3 -m pytest scripts/agents -q` | 에이전트 스크립트 테스트 |
+| `bash scripts/agents/smoke_live.sh` | 에이전트 파이프라인 실기 점검 — 실제 `claude`를 부른다 (인증 필요, 비용 발생, 약 3분) |
 | `python3 -m pytest scripts/test_execute.py -q` | 하네스 실행기 테스트 |

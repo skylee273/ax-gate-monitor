@@ -65,10 +65,47 @@ class RunResult:
     ok: bool
     seconds: float
     detail: str
+    denied: list[str] = field(default_factory=list)   # 거절된 접근: "도구 안|밖" (작업 폴더 안 · 밖). 경로 · 내용은 없다
 
 
 class AgentRunner(Protocol):
     def run_skill(self, skill_path: Path, guide_path: Path, workdir: Path, timeout: int) -> RunResult: ...
+
+
+def _denied(stdout: Any, workdir_path: Path) -> list[str]:
+    """claude의 JSON 출력(`--output-format json`)에서 권한 거절을 뽑는다: 도구 이름과 작업 폴더 안 · 밖만.
+
+    경로와 쓰려던 내용은 옮기지 않는다. 출력을 읽을 수 없으면 빈 목록.
+    """
+    try:
+        items = json.loads(stdout).get("permission_denials") or []
+    except (TypeError, ValueError, AttributeError):
+        return []
+    base = Path(workdir_path).resolve()
+    out: list[str] = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        tool = re.sub(r"[^A-Za-z0-9_]", "", str(item.get("tool_name", "")))[:24] or "?"
+        args = item.get("tool_input")
+        target = args.get("file_path") if isinstance(args, dict) else None
+        inside = False
+        if isinstance(target, str) and target:
+            try:
+                inside = (base / target).resolve().is_relative_to(base)   # 상대 경로는 작업 폴더 기준
+            except (OSError, ValueError):
+                inside = False
+        out.append(f"{tool} {'안' if inside else '밖'}")
+    return out
+
+
+def _denied_counts(denied: list[str]) -> dict[str, int]:
+    return {key: denied.count(key) for key in sorted(set(denied))}
+
+
+def _denied_note(denied: list[str]) -> str:
+    counts = _denied_counts(denied)
+    return f"권한 거절 {len(denied)}건 (" + " · ".join(f"{k} {n}" for k, n in counts.items()) + ")"
 
 
 def _skill_body(text: str) -> str:
@@ -88,9 +125,12 @@ class ClaudeRunner:
     - `--restricted`: 명령 · 코드 실행 도구와 WebFetch를 빼고, 파일 도구를 현재 폴더 안으로 가두고,
       사용자 · 프로젝트 설정 파일을 읽지 않고, 권한 검사 끄기(bypassPermissions)를 거절한다.
     - `--strict-mcp-config`(MCP 서버 없음), `--disable-slash-commands`(다른 skill · 명령 없음).
-    - `--allowedTools`: 읽기는 작업 폴더 안, 쓰기는 `out/` 안만 미리 허용한다.
+    - `--allowedTools`: 읽기는 작업 폴더 안(`Read(경로)`), 쓰기는 `out/` 안(`Edit(경로)`)만 미리 허용한다.
+      쓰기 규칙은 `Edit(경로)`로 적는다 — 파일을 고치는 도구(Write 포함)의 경로 규칙 이름이다. `Write(경로)`로 적으면
+      실제 CLI가 맞는 규칙으로 쳐 주지 않아 `out/`에 쓰는 것까지 거절된다 (실기 점검에서 확인).
     - `--permission-prompts none`: 그 밖에 허락을 물어야 하는 일은 모두 자동으로 거절된다.
     권한 검사를 끄는 옵션은 쓰지 않는다. 프롬프트는 표준 입력으로 넘긴다.
+    실기 확인(작업 폴더 안 읽기 · `out/` 쓰기는 되고, `in/` 쓰기 · 작업 폴더 밖 읽기 · 쓰기는 거절): `agents/README.md`.
     """
 
     def __init__(self, claude_bin: str = "claude", *, model: str | None = None,
@@ -113,7 +153,7 @@ class ClaudeRunner:
         ]
         if self.model:
             cmd += ["--model", self.model]
-        cmd += ["--tools", "Read,Write", "--allowedTools", f"Read({base}/**)", f"Write({base}/out/**)"]
+        cmd += ["--tools", "Read,Write", "--allowedTools", f"Read({base}/**)", f"Edit({base}/out/**)"]
         return cmd
 
     @staticmethod
@@ -145,8 +185,11 @@ class ClaudeRunner:
         except OSError as e:
             return RunResult(False, self._clock() - start, f"claude를 실행할 수 없다 ({e.strerror or type(e).__name__})")
         # 표준 출력 · 오류는 로그로 옮기지 않는다 (에이전트가 읽은 내용이 섞여 있을 수 있다).
+        # 권한 거절만 건수로 센다 (도구 이름, 작업 폴더 안 · 밖).
         code = getattr(done, "returncode", 1)
-        return RunResult(code == 0, self._clock() - start, f"claude 종료 코드 {code}")
+        denied = _denied(getattr(done, "stdout", None), workdir)
+        detail = f"claude 종료 코드 {code}" + (f" · {_denied_note(denied)}" if denied else "")
+        return RunResult(code == 0, self._clock() - start, detail, denied)
 
 
 @dataclass
@@ -620,6 +663,9 @@ class _Run:
                 for out_name in writes:   # 앞선 시도의 출력을 이번 것으로 잘못 읽지 않게 지운다
                     (agent_dir / "out" / out_name).unlink(missing_ok=True)
                 result = self.runner.run_skill(skill_path, guide_path, agent_dir, self.timeout)
+                denied = list(getattr(result, "denied", None) or [])
+                if denied:   # 막힌 접근 시도. 실패는 아니지만 누가 무엇을 건드리려 했는지 남긴다 (건수만)
+                    self.log.add(agent, "denied", f"{tag}{_denied_note(denied)}", denied=_denied_counts(denied))
                 if not result.ok:
                     problems = [f"앞선 실행이 끝나지 못했다 ({_safe(result.detail, 80)})"]
                     what = f"실행 실패 {result.seconds:.1f}초: {_safe(result.detail, 80)}"

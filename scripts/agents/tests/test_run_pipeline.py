@@ -677,7 +677,10 @@ def test_claude_runner_runs_in_agent_workdir_with_read_write_only(repo_root, tmp
     # 허용 도구는 파일 읽기 · 쓰기뿐
     assert cmd[cmd.index("--tools") + 1] == "Read,Write"
     allowed = cmd[cmd.index("--allowedTools") + 1:]
-    assert allowed == [f"Read(/{w.resolve()}/**)", f"Write(/{w.resolve()}/out/**)"]
+    # 쓰기 허용은 `Edit(경로)` 규칙으로 적는다. `Write(경로)`는 실제 CLI(2.1.346)에서 맞는 규칙으로 쳐 주지 않아
+    # out/에 쓰는 것까지 거절됐다 (step 12 실기 점검에서 확인).
+    assert allowed == [f"Read(/{w.resolve()}/**)", f"Edit(/{w.resolve()}/out/**)"]
+    assert not any(rule.startswith("Write(") for rule in allowed)
     assert "--restricted" in cmd and "--strict-mcp-config" in cmd
     assert cmd[cmd.index("--permission-prompts") + 1] == "none"
     # 권한 검사를 끄는 옵션은 어떤 형태로도 없다
@@ -691,6 +694,69 @@ def test_claude_runner_runs_in_agent_workdir_with_read_write_only(repo_root, tmp
     assert "\nname: voc-classify" not in prompt and not prompt.startswith("---")
     assert "입력은 in/, 출력은 out/에만 쓴다" in prompt
     assert prompt not in cmd
+
+
+def test_claude_runner_counts_permission_denials_without_copying_content(repo_root, tmp_path):
+    """claude의 JSON 출력에서 권한 거절을 센다: 도구 이름과 작업 폴더 안 · 밖만. 경로와 내용은 옮기지 않는다."""
+    w = make_workdir(tmp_path)
+    skill = repo_root / ".claude" / "skills" / "voc-classify" / "SKILL.md"
+    guide = repo_root / "agents" / "04-voc-classify" / "GUIDE.md"
+    stdout = json.dumps({
+        "result": "쓰지 못했습니다. 40분째 기다리는 …",
+        "permission_denials": [
+            {"tool_name": "Write", "tool_input": {"file_path": str(w.resolve() / "in" / "b.json"), "content": "홍길동가짜"}},
+            {"tool_name": "Read", "tool_input": {"file_path": "/etc/hostname"}},
+            {"tool_name": "Read", "tool_input": {"file_path": str(w.resolve().parent / "05-root-cause" / "out" / "analysis.json")}},
+            {"tool_name": "Read", "tool_input": {"file_path": "../02-congestion/out/congestion.json"}},
+            {"tool_name": "Write", "tool_input": {}},
+        ],
+    }, ensure_ascii=False)
+
+    def fake_run(cmd, **kwargs):
+        done = FakeProcess(0)
+        done.stdout = stdout
+        return done
+
+    result = ClaudeRunner(run=fake_run).run_skill(skill, guide, w, 300)
+    assert result.ok   # 종료 코드가 0이면 실행은 끝난 것이다. 출력이 없으면 형식 검사가 가린다
+    assert result.denied == ["Write 안", "Read 밖", "Read 밖", "Read 밖", "Write 밖"]
+    assert result.detail == "claude 종료 코드 0 · 권한 거절 5건 (Read 밖 3 · Write 밖 1 · Write 안 1)"
+    for word in ("홍길동", "40분째", "hostname", "analysis.json", "b.json"):
+        assert word not in result.detail and word not in " ".join(result.denied)
+
+    # 출력이 JSON이 아니거나 거절 목록이 없으면 빈 목록
+    assert ClaudeRunner(run=lambda cmd, **kw: FakeProcess(0)).run_skill(skill, guide, w, 300).denied == []
+    plain = FakeProcess(0)
+    plain.stdout = json.dumps({"result": "ok", "permission_denials": []})
+    done = ClaudeRunner(run=lambda cmd, **kw: plain).run_skill(skill, guide, w, 300)
+    assert done.denied == [] and done.detail == "claude 종료 코드 0"
+
+
+class DeniedRunner(StubRunner):
+    """StubRunner에 권한 거절 기록을 붙인 것 (skill 이름 → 거절 목록)."""
+
+    def __init__(self, outputs_, denied: dict) -> None:
+        super().__init__(outputs_)
+        self.denied = denied
+
+    def run_skill(self, skill_path, guide_path, workdir, timeout):
+        result = super().run_skill(skill_path, guide_path, workdir, timeout)
+        result.denied = list(self.denied.get(Path(skill_path).parent.name, []))
+        return result
+
+
+def test_permission_denials_are_logged_as_counts(repo_root, tmp_path, monkeypatch, feed):
+    """에이전트가 거절당한 접근은 로그에 건수로 남는다 (어느 에이전트가 작업 폴더 밖을 건드리려 했는지 보인다)."""
+    FakeServer(monkeypatch, feed)
+    runner = DeniedRunner(outputs(), {"root-cause": ["Read 밖", "Read 밖", "Write 안"]})
+    summary = run_once(repo_root, tmp_path / "runs", SERVER, runner, publish=False)
+    assert summary.ok   # 거절 자체는 실패가 아니다 (막혔다는 뜻이다)
+    records = [json.loads(line) for line in (summary.run_dir / "pipeline.jsonl").read_text(encoding="utf-8").splitlines()]
+    denied = [r for r in records if r["event"] == "denied"]
+    assert [(r["agent"], r["denied"]) for r in denied] == [("05-root-cause", {"Read 밖": 2, "Write 안": 1})]
+    assert "권한 거절 3건 (Read 밖 2 · Write 안 1)" in denied[0]["message"]
+    log = (summary.run_dir / "pipeline.log").read_text(encoding="utf-8")
+    assert log.count("권한 거절") == 1
 
 
 def test_claude_runner_failure_modes(repo_root, tmp_path):
