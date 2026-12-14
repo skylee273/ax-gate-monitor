@@ -26,7 +26,9 @@
     {
       "step": 3,
       "name": "arrival-forecast",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/forecast/arrival.ts(buildRemainingModel · expectedArrival · forecastArrivals, 타입 RemainingModel · ArrivalForecast) + 테스트 arrival.test.ts(17건). engine.ts · aggregate.ts에는 연결하지 않음. 결정: 모델 표본 = baseline에서 end가 from~to(양끝 포함)인 닫힌 구간, 종료 상태(P14~P17) 제외(P13 체류는 포함), 5건 미만 null, 짝수 표본은 가운데 두 값 평균, medianMin(state, null)은 전체 판매형태(미상 포함) 중앙값이고 판매형태를 주면 그 판매형태 값만 돌려줌(전체 → SLA 기본값 순 대체는 expectedArrival 쪽에서 함); expectedArrival은 start ≤ now인 구간만 보므로 하루 치가 다 든 스토어에 지난 시각을 넣어도 그 시각 기준으로 계산됨(단 gate · saleType은 헤더의 최종값); 이력에 P13 · 종료 상태가 있거나 현재 구간 stateId가 null(판매취소 08, 판정 불가)이면 null; 경로 = 판매형태의 STANDARD_PATHS 중 현재 상태를 지나고 지나온 (처리상태, 빌/위치)와 가장 많이 맞는 것, 갈림길(P07) 전이라 동점이면 T2 인도장은 통물 경유 · 그 외는 직행(판매형태 미상이면 전체 경로에서 고름); SLA 기본값은 clusterOf(상태, 판매형태, 표준 경로의 위치, 인도장)의 defaultSla를 상태 하나의 체류시간으로 씀(인도장 미상 P12는 t2g1 35분); forecastArrivals 구간 수 = ceil(horizonMin / bucketMin), 구간 i = [now + i·bucketMin, +bucketMin), 예상 도착이 now + horizonMin과 같으면 마지막 구간 · 넘으면 버림; unknownGate는 대상 빌(미도착 · 미종료)만 세고 범위 밖이어도 셈; fallbackUsed는 구간에 들어간 빌 중 기본값을 한 번이라도 쓴 빌 수; '중앙값을 넘긴 빌은 첫 구간' 규칙은 공식대로 현재 상태 남은 시간을 0으로 본 것이라 남은 상태가 있으면 그 중앙값 합만큼 뒤 구간에 들어감(마지막 상태면 첫 구간). 건수는 모두 추정값이므로 화면 · API에 낼 때 추정 표기 필요.",
+      "completed_at": "2026-12-15T00:04:05+0900"
     },
     {
       "step": 4,
