@@ -1,0 +1,29 @@
+# 지식 목록
+
+자동 생성 파일이다 (`python3 scripts/review/knowledge.py index`). 직접 고치지 않는다.
+
+## 지금 지켜야 하는 항목
+
+| ID | 제목 | 대상 | 지키는 장치 | 키 |
+|---|---|---|---|---|
+| [K-001](items/K-001-spec-gap.md) | step 문서가 가정한 입력이 실제로 없으면 작업이 막힌다 | step 작성, 검토 | 문서 | spec-gap |
+| [K-002](items/K-002-hollow-pass.md) | 검증이 값이 비어 있어도 통과하면 검증이 아니다 | step 작성, 작업, 검토 | 문서, 검토 에이전트 | hollow-pass |
+| [K-003](items/K-003-permission-rule-silent.md) | 권한 규칙은 틀려도 조용히 무시된다 — 실제 실행으로 확인한다 | 작업, 검토 | 테스트 | permission-rule-silent |
+| [K-004](items/K-004-heavy-stop-hook.md) | 무거운 검사를 Stop hook에 두면 진행 중인 작업과 부딪힌다 | 장치 설계, 검토 | 커밋 검사, 테스트 | heavy-stop-hook |
+| [K-005](items/K-005-threshold-lowered.md) | 합격선에 못 미치면 합격선을 낮추지 않고 결과를 그대로 기록한다 | 작업, 검토 | hook, 커밋 검사 | threshold-lowered, gate-change |
+| [K-006](items/K-006-empty-env.md) | 빈 환경변수는 '없음'으로 다룬다 | 작업, 검토 | 문서 | empty-env |
+| [K-007](items/K-007-checker-generator-mismatch.md) | 검사기와 생성 규칙은 같은 예제로 맞춰 본다 | step 작성, 작업 | 테스트 | checker-generator-mismatch |
+| [K-008](items/K-008-bypass-permissions.md) | 권한 우회 실행은 하지 않는다 | 작업, 장치 설계 | 문서 | bypass-permissions |
+
+## 관찰 중 · 폐기
+
+- [K-009](items/K-009-llm-variance.md) 같은 입력에도 VOC 심각도 분류가 실행마다 달라진다 — observing
+
+## 제안 (승인 대기)
+
+- [P-001](proposals/P-001-bypass-permissions.md) 하네스 실행기의 권한 우회 실행을 범위를 좁힌 실행으로 바꾸기
+- [P-002](proposals/P-002-guard-false-positive.md) 반복되는 문제 `guard-false-positive`를 지식 항목으로 만들기
+
+## 제안 (결정됨)
+
+- 없음

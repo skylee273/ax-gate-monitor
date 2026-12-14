@@ -1,0 +1,32 @@
+{
+  "_설명": "검토 체계의 기준 파일. riskPaths = 건드리면 커밋 전 step-reviewer 검토 대상. gates = 기준값·합격선 구역(바꾸려면 사람 승인). 이 파일 자체도 gate다.",
+  "riskPaths": [
+    "packages/shared/src/**",
+    "apps/server/src/forecast/**",
+    "apps/server/src/mask.ts",
+    "apps/server/src/settings.ts",
+    "apps/server/src/guard.ts",
+    "apps/server/src/agentFeed.ts",
+    "apps/server/src/agentResult.ts",
+    "agents/**",
+    ".claude/skills/**",
+    ".claude/agents/**",
+    ".claude/settings.json",
+    "scripts/agents/**",
+    "scripts/review/**",
+    "scripts/githooks/**",
+    "scripts/backtest.ts",
+    "review/config.json"
+  ],
+  "gates": [
+    { "id": "backtest-limit", "설명": "예측 정확도 합격선 (WAPE 한계)", "file": "scripts/backtest.ts", "start": "BACKTEST_LIMIT\\s*=" },
+    { "id": "backtest-verdict", "설명": "예측 정확도 합격 판정 함수", "file": "scripts/backtest.ts", "start": "^export function overLimit", "end": "^\\}" },
+    { "id": "default-settings", "설명": "운영 기준값 기본값 (SLA 배율 · 창구 수 · 목표 대기시간 등)", "file": "packages/shared/src/levels.ts", "start": "^export const DEFAULT_SETTINGS", "end": "^\\};" },
+    { "id": "settings-range", "설명": "설정 입력 허용 범위", "file": "packages/shared/src/levels.ts", "start": "^export const SETTINGS_RANGE", "end": "^\\} as const" },
+    { "id": "default-sla", "설명": "구간별 기본 SLA(분)", "file": "packages/shared/src/clusters.ts", "start": "defaultSla:\\s*\\d", "pick": "id: '[^']+'|defaultSla:\\s*[\\d.]+" },
+    { "id": "agent-limits", "설명": "에이전트 산출물 형식 한계 · 재실행/되돌림 횟수", "file": "scripts/agents/check_output.py", "start": "^[A-Z_]+_MAX\\s*=" },
+    { "id": "agent-retries", "설명": "파이프라인 재실행 · 되돌림 횟수", "file": "scripts/agents/run_pipeline.py", "start": "^MAX_(RERUNS|RETURNS)\\s*=" },
+    { "id": "hidden-answers", "설명": "기능 테스트 숨긴 정답", "glob": "harness-tests/hidden/**" },
+    { "id": "review-config", "설명": "검토 기준 자체 (위험 경로 · gate 목록)", "file": "review/config.json" }
+  ]
+}
