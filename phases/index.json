@@ -2,19 +2,19 @@
   "phases": [
     {
       "dir": "0-forecast-engine",
-      "status": "pending"
+      "status": "error"
     },
     {
       "dir": "1-forecast-ui",
-      "status": "pending"
+      "status": "completed"
     },
     {
       "dir": "2-reliability",
-      "status": "pending"
+      "status": "completed"
     },
     {
       "dir": "3-agent-pipeline",
-      "status": "pending"
+      "status": "completed"
     }
   ]
 }
