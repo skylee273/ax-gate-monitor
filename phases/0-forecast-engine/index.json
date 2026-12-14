@@ -54,7 +54,9 @@
     {
       "step": 7,
       "name": "snapshot-integration",
-      "status": "pending"
+      "status": "completed",
+      "summary": "packages/shared/src/types.ts에 ForecastBucket · GateForecast · Forecast 추가, Snapshot.forecast: Forecast | null · apps/server/src/forecast/index.ts(buildForecast(ForecastInput{store, baseline|null, flightsToday|null, flightsTomorrow|null, baselineFlights|null, settings, now, models?}) → Forecast · buildForecastModels({store, baseline, baselineFlights, flightsToday, settings, now}) → ForecastModels{remaining, lead, load} · waitLevel(waitMin, target) · FORECAST_BUCKET_MIN 30 · FORECAST_HORIZON_MIN 180) + 테스트 forecast/index.test.ts(17건, 손계산 예제 + 시뮬레이터 15:20) · engine.ts 연결 + 테스트 engine.test.ts(4건, 가짜 Gateway) · main.ts GET /api/forecast(없으면 503) · aggregate.ts는 forecast: null 자리만 두고 engine.rebuild가 채움 · fixture에 데모 예측. 결정: step 문서의 Forecast에 추정 표기용 필드 3개를 더함 — estimated: true, arrivalBasis{unknownGate, fallbackUsed}, caveats: string[](한국어 문장); 구간 i = [now + i·30분, +30분)이고 start는 시계 정각에 맞추지 않음(15:20이면 15:20, 15:50 …); drivers.depTime은 ISO(KST, 변경 출발 반영); pickups · backlog · backlogNow · drivers.count는 소수 첫째 자리 기댓값; peak는 warn 이상 구간이 있을 때만(같은 대기면 앞 구간); 대기열은 물건 도착과 묶지 않음(arrivals는 나란히 낼 뿐, caveats에 명시) — backlogNow에는 물건을 기다리는 고객이 섞여 있음; flightsToday가 null이면 flightsMissing: true로 헤더 출국 시각만 사용, flightsTomorrow가 null이면 tomorrow: null · gates[].tomorrow는 []; 모델: 평시 스토어가 있으면 전체 구간으로 처리시간 · 선행시간을 만들고 편당 물량은 평시 운항편과 조인(평시 운항편이 없으면 현재 스토어 + 당일 운항편), 평시 스토어가 없으면 현재 스토어(now까지 끝난 구간)로 만들고 선행시간은 설정 기본값(leadSource 'default'); 엔진: 수집(poll) 뒤에 운항 정보를 받음(당일 5분 · 다음 날 30분, 실패하면 같은 날짜의 직전 값 유지 + 다음 수집 주기에 재시도, 날짜가 바뀌면 받아 둔 다음 날분을 당일분으로 넘김), 평시 운항편은 baselineGateway.flights(당일 날짜)로 한 번 받음, 모델은 평시 기준선이 있을 때만 캐시하고 평시 운항편 수신 · 설정 변경 때 다시 만듦, 예측 예외는 forecast: null + '[forecast]' 경고. 참고: 기본 창구값의 시뮬레이터 15:20에서는 전 구간 waitMin 0 · peak null(이용률이 낮음), 시뮬레이터에 다음 날 출국 빌이 없어 knownShare 0; 서버 테스트가 apps/mock-gateway/src/sim.ts를 상대 경로로 가져옴(테스트 전용).",
+      "completed_at": "2026-12-15T00:22:19+0900"
     },
     {
       "step": 8,

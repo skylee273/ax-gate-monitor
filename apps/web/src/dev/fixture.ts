@@ -16,6 +16,10 @@ import {
   type ClusterRow,
   type ClusterSnapshot,
   type EventItem,
+  type Forecast,
+  type ForecastBucket,
+  type GateCode,
+  GATE_CLUSTER,
   type Level,
   type SaleType,
   type Snapshot,
@@ -42,6 +46,79 @@ const VOC: Record<ClusterId, [number, number, string[]]> = {
   gT1E: [24, 7, ['대기 줄', '번호표', '탑승 임박']], gT1W: [5, 5, ['인도장 위치']], gCon: [6, 3, ['셔틀 지연', '인도장 위치']], gT2: [11, 6, ['대기 줄', '반입 문의']],
 };
 const HOT: Record<string, [number, number]> = { '원패킹(통물)': [14, 1.1], '최초운송면장확정(통물)': [14.8, 1.25], '최초운송면장등록(통물)': [14.2, 0.8], '인도장접수및 Rack': [15.5, 0.6], '미인도': [16, 0.6], '최초운송면장등록(점)': [13.5, 0.4] };
+
+/**
+ * 데모 예측 (실제 계산 결과가 아니다). 창구 수는 기본 설정, 목표 대기 10분 기준으로 맞춘 숫자다.
+ * 구간: [도착, 수령 수요, 구간 끝 대기 건수, 대기(분), 필요 창구]. T1 인도장 동에 주의 · 정체 구간이 하나씩 있다.
+ */
+type FB = [number, number, number, number, number];
+const FORECAST_DEMO: Record<GateCode, { backlogNow: number; today: FB[]; drivers: [string, number, boolean, number][]; dayScale: number }> = {
+  T1E: {
+    backlogNow: 64,
+    today: [[96, 90, 34, 8.5, 6], [132, 150, 64, 16, 7], [88, 170, 114, 28.5, 9], [61, 40, 34, 8.5, 6], [47, 70, 0, 0, 4], [39, 50, 0, 0, 2]],
+    drivers: [['OZ102', 113, false, 58], ['7C1301', 123, true, 44], ['KE623', 148, false, 37], ['LJ201', 158, false, 29]],
+    dayScale: 1,
+  },
+  T1W: {
+    backlogNow: 12,
+    today: [[38, 40, 0, 0, 2], [44, 55, 0, 0, 3], [41, 60, 0, 0, 3], [36, 45, 0, 0, 2], [28, 30, 0, 0, 2], [22, 25, 0, 0, 1]],
+    drivers: [['TW213', 98, false, 26], ['CX411', 141, false, 21], ['JL954', 167, false, 15]],
+    dayScale: 0.55,
+  },
+  CON: {
+    backlogNow: 8,
+    today: [[21, 25, 0, 0, 2], [26, 30, 0, 0, 2], [24, 35, 0, 0, 2], [19, 28, 0, 0, 2], [15, 20, 0, 0, 1], [12, 15, 0, 0, 1]],
+    drivers: [['VN417', 108, false, 17], ['5J189', 152, true, 12]],
+    dayScale: 0.35,
+  },
+  T2: {
+    backlogNow: 20,
+    today: [[52, 50, 0, 0, 3], [63, 70, 0, 0, 3], [58, 85, 0, 0, 4], [49, 60, 0, 0, 3], [37, 45, 0, 0, 2], [30, 30, 0, 0, 2]],
+    drivers: [['KE081', 68, false, 41], ['KE657', 113, false, 33], ['DL158', 174, false, 22]],
+    dayScale: 0.7,
+  },
+};
+/** 다음 날 시간대별 수령 물량 모양 (T1 인도장 동 기준 건수) */
+const TOMORROW_SHAPE = [0, 0, 0, 0, 0, 12, 68, 121, 146, 168, 154, 133, 141, 152, 177, 203, 188, 171, 160, 139, 118, 84, 46, 9];
+
+function makeForecast(asOfMs: number, s: Snapshot['settings']): Forecast {
+  const waitLevel = (w: number): Level => (w <= s.targetWaitMin ? 'ok' : w <= s.targetWaitMin * 2 ? 'warn' : 'jam');
+  return {
+    generatedAt: toIsoKst(asOfMs),
+    estimated: true,
+    bucketMin: 30,
+    horizonMin: 180,
+    targetWaitMin: s.targetWaitMin,
+    leadSource: 'history',
+    tomorrow: { date: '20261215', knownShare: 0.18 },
+    flightsMissing: false,
+    arrivalBasis: { unknownGate: 3, fallbackUsed: 0 },
+    caveats: [
+      '모든 건수 · 대기시간 · 필요 창구 수는 추정값이다',
+      '대기시간은 물건이 이미 도착해 있다고 보고 계산한다 (물건 미도착으로 인도하지 못하는 경우는 반영하지 않음)',
+    ],
+    gates: (Object.keys(FORECAST_DEMO) as GateCode[]).map((gate) => {
+      const d = FORECAST_DEMO[gate];
+      const ops = s.gates[gate];
+      const today: ForecastBucket[] = d.today.map(([arrivals, pickups, backlog, waitMin, requiredCounters], i) => ({
+        start: toIsoKst(asOfMs + i * 30 * 60_000), arrivals, pickups, backlog, waitMin, requiredCounters, level: waitLevel(waitMin),
+      }));
+      const top = today.reduce((a, b) => (b.waitMin > a.waitMin ? b : a));
+      return {
+        gate, clusterId: GATE_CLUSTER[gate], counters: ops.counters, perCounterPerHour: ops.perCounterPerHour,
+        backlogNow: d.backlogNow,
+        today,
+        peak: top.level === 'ok' ? null : { start: top.start, waitMin: top.waitMin, requiredCounters: top.requiredCounters, level: top.level },
+        drivers: d.drivers.map(([flightNo, afterMin, delayed, count]) => ({ flightNo, depTime: toIsoKst(asOfMs + afterMin * 60_000), delayed, count })),
+        tomorrow: TOMORROW_SHAPE.map((n, hour) => {
+          const pickups = Math.round(n * d.dayScale);
+          // 창구 하나가 한 시간 + 목표 대기시간 동안 처리하는 건수로 나눈 값
+          return { hour, pickups, requiredCounters: Math.max(1, Math.ceil(pickups / ((ops.perCounterPerHour * (60 + s.targetWaitMin)) / 60))), waitMin: 0 };
+        }),
+      };
+    }),
+  };
+}
 
 export function makeFixture(): Snapshot {
   const s = DEFAULT_SETTINGS;
@@ -201,6 +278,7 @@ export function makeFixture(): Snapshot {
         gT1E: '통물→T1 지연분 도착이 15시 전후 집중 예상. 접수·Rack 인력 1명 추가 권고.',
       },
     },
+    forecast: makeForecast(asOfMs, s),
     settings: s,
   };
 }

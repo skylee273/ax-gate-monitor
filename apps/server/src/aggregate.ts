@@ -338,6 +338,8 @@ export function aggregate(inp: AggregateInput): Snapshot {
     departureRisk: { windowMin: settings.riskWindowMin, total: riskItems.reduce((a, r) => a + r.count, 0), items: riskItems.slice(0, 8) },
     events: inp.events.slice(0, 30),
     insight: inp.insight,
+    // 예측은 입력과 갱신 주기가 달라 여기서 계산하지 않는다. engine.ts가 forecast/index.ts 결과로 채운다
+    forecast: null,
     settings,
   };
 }

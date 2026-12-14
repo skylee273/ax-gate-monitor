@@ -56,6 +56,13 @@ app.get('/api/snapshot', async (_req, reply) => {
   return engine.snapshot;
 });
 
+/** 현재 예측만 (모든 값은 추정값 — 응답의 estimated · leadSource · flightsMissing · caveats 참고) */
+app.get('/api/forecast', async (_req, reply) => {
+  const forecast = engine.snapshot?.forecast;
+  if (!forecast) return reply.status(503).send({ message: engine.snapshot ? '예측을 계산하지 못했습니다' : '초기 수집 중입니다' });
+  return forecast;
+});
+
 /** SSE: 수집 주기마다 스냅샷 전체를 푸시 */
 app.get('/api/stream', (req, reply) => {
   reply.hijack();

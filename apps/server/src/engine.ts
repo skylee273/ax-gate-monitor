@@ -5,9 +5,10 @@
 import { EventEmitter } from 'node:events';
 import {
   CLUSTER_BY_ID, formatDbTime, GATES, kstDayStart, kstHour, LEVEL_LABEL, toIsoKst,
-  type ClusterId, type EventItem, type Insight, type Level, type Snapshot,
+  type ClusterId, type EventItem, type FlightRow, type Forecast, type Insight, type Level, type Snapshot,
 } from '@ax/shared';
 import { aggregate, type Baseline } from './aggregate.js';
+import { buildForecast, buildForecastModels, type ForecastModels } from './forecast/index.js';
 import type { GatewayClient } from './gateway.js';
 import type { InsightService } from './insight.js';
 import { computeProfile } from './profile.js';
@@ -27,6 +28,14 @@ export interface EngineConfig {
   insight: InsightService;
   insightIntervalMs: number;
 }
+
+/** 운항 정보를 다시 받는 주기: 당일분 5분, 다음 날분 30분 (수집 주기마다 받지 않는다) */
+const FLIGHTS_TODAY_MS = 5 * 60_000;
+const FLIGHTS_TOMORROW_MS = 30 * 60_000;
+const DAY_MS = 24 * 3600_000;
+
+/** 받아 둔 하루치 운항 정보 */
+interface FlightCache { date: string; rows: FlightRow[]; fetchedAt: number }
 
 interface RawEvent { t: number; tag: EventItem['tag']; billNo?: string; stateId?: string; loc?: string; text?: string }
 
@@ -49,6 +58,13 @@ export class Engine extends EventEmitter {
   private insightRunning: Promise<Insight> | null = null;
   private lastInsightAt = 0;
   private lastJamKey = '';
+  /** 운항 정보: 한 번도 못 받았으면 null (예측은 flightsMissing으로 계산) */
+  private flightsToday: FlightCache | null = null;
+  private flightsTomorrow: FlightCache | null = null;
+  /** 평시 기준선과 같은 날의 운항편 (편당 평시 물량 계산용) */
+  private baselineFlights: FlightRow[] | null = null;
+  /** 평시 기준선에서 만든 예측 모델. 평시 기준선이 없으면 만들지 않고 매번 현재 스토어에서 계산한다 */
+  private forecastModels: ForecastModels | null = null;
 
   constructor(private cfg: EngineConfig) {
     super();
@@ -99,6 +115,8 @@ export class Engine extends EventEmitter {
       this.error = e instanceof Error ? e.message : String(e);
       console.warn('[collector]', this.error);
     }
+    // 수집 뒤에 받는다: 시뮬레이터 날짜는 첫 수집의 asOf로 알게 되므로 그 전에는 날짜가 어긋날 수 있다
+    await this.refreshFlights();
     this.rebuild();
     this.maybeInsight();
     this.timer = setTimeout(() => void this.tick(), this.cfg.pollMs);
@@ -135,6 +153,8 @@ export class Engine extends EventEmitter {
     for (const h of await g.billHeaders(store.pendingHeaders())) store.applyHeader(h);
     await g.drain((c) => g.voc(c), { from: from.slice(0, 14) }, (items) => vocRows.push(...items));
     this.baselineStore = store;
+    this.baselineFlights = null;
+    this.forecastModels = null;
     const vocByHour: Baseline['vocByHour'] = new Map();
     for (const r of vocRows) {
       const v = mapVoc(r, store, () => 1);
@@ -147,6 +167,60 @@ export class Engine extends EventEmitter {
     this.baseline = { source: 'sim-normal', profile: null, vocByHour };
     this.recomputeBaselineProfile();
     console.log(`[baseline] 평시 기준선: bills=${store.bills.size} voc=${vocRows.length}`);
+  }
+
+  /**
+   * 운항 정보를 주기가 됐을 때만 다시 받는다. 실패하면 직전 값(같은 날짜분)을 그대로 쓰고 다음 수집 주기에 다시 시도한다.
+   * 날짜가 바뀌면 어제 받아 둔 '다음 날'분을 당일분으로 넘겨 쓴다.
+   */
+  private async refreshFlights() {
+    const g = this.cfg.gateway;
+    const day0 = kstDayStart(this.now());
+    const today = formatDbTime(day0, 8);
+    const tomorrow = formatDbTime(day0 + DAY_MS, 8);
+    if (this.flightsToday && this.flightsToday.date !== today) {
+      // 넘겨받은 값은 오래된 것이므로 fetchedAt을 0으로 두어 바로 다시 받게 한다
+      this.flightsToday = this.flightsTomorrow?.date === today ? { ...this.flightsTomorrow, fetchedAt: 0 } : null;
+    }
+    if (this.flightsTomorrow && this.flightsTomorrow.date !== tomorrow) this.flightsTomorrow = null;
+    const due = (c: FlightCache | null, everyMs: number) => !c || Date.now() - c.fetchedAt >= everyMs;
+    const fetch = async (date: string, label: string): Promise<FlightCache | null> => {
+      try {
+        return { date, rows: await g.flights(date), fetchedAt: Date.now() };
+      } catch (e) {
+        console.warn(`[flights] ${label} 운항 정보 수신 실패 (직전 값 사용, 다음 주기에 재시도):`, e instanceof Error ? e.message : e);
+        return null;
+      }
+    };
+    if (due(this.flightsToday, FLIGHTS_TODAY_MS)) this.flightsToday = (await fetch(today, '당일')) ?? this.flightsToday;
+    if (due(this.flightsTomorrow, FLIGHTS_TOMORROW_MS)) this.flightsTomorrow = (await fetch(tomorrow, '다음 날')) ?? this.flightsTomorrow;
+    // 평시 운항편(편당 평시 물량 계산용)은 한 번만 받는다. 시뮬레이터의 평시 하루는 당일과 같은 날짜다 (recomputeBaselineProfile과 같은 전제)
+    if (this.baselineStore && !this.baselineFlights && this.cfg.baselineGateway) {
+      try {
+        this.baselineFlights = await this.cfg.baselineGateway.flights(today);
+        this.forecastModels = null;
+      } catch (e) {
+        console.warn('[flights] 평시 운항 정보 수신 실패 (다음 주기에 재시도):', e instanceof Error ? e.message : e);
+      }
+    }
+  }
+
+  /** 예측 계산. 예외가 나도 스냅샷은 나가야 하므로 null을 돌려주고 경고만 남긴다 */
+  private computeForecast(now: number): Forecast | null {
+    try {
+      const settings = this.cfg.settings.get();
+      const input = {
+        store: this.store, baseline: this.baselineStore,
+        flightsToday: this.flightsToday?.rows ?? null, flightsTomorrow: this.flightsTomorrow?.rows ?? null,
+        baselineFlights: this.baselineFlights, settings, now,
+      };
+      // 평시 모델은 평시 기준선을 받은 뒤 한 번 만들어 재사용한다. 기준선이 없으면 buildForecast가 현재 스토어에서 만든다
+      if (this.baselineStore && !this.forecastModels) this.forecastModels = buildForecastModels(input);
+      return buildForecast({ ...input, models: this.baselineStore ? this.forecastModels ?? undefined : undefined });
+    } catch (e) {
+      console.warn('[forecast] 예측 계산 실패 (forecast: null로 내보냄):', e instanceof Error ? e.message : e);
+      return null;
+    }
   }
 
   recomputeBaselineProfile() {
@@ -182,6 +256,7 @@ export class Engine extends EventEmitter {
     this.trimEvents();
     snap.events = this.renderEvents(now);
     snap.asOf = toIsoKst(now);
+    snap.forecast = this.computeForecast(now);
     this.snapshot = snap;
     this.emit('snapshot', snap);
   }
@@ -247,6 +322,8 @@ export class Engine extends EventEmitter {
   /** 설정 변경 시 기준선·스냅샷 재계산 */
   onSettingsChanged() {
     this.recomputeBaselineProfile();
+    // 선행시간 기본값(pickupLead)이 모델에 들어가므로 모델도 다시 만든다
+    this.forecastModels = null;
     this.rebuild();
   }
 

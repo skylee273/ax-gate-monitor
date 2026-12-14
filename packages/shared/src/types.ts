@@ -187,6 +187,61 @@ export interface Insight {
   error?: string;
 }
 
+/* ───────────── 예측 (모든 값은 추정값) ───────────── */
+
+export interface ForecastBucket {
+  /** 구간 시작 (ISO, KST). 구간 i = [generatedAt + i·bucketMin, +bucketMin) */
+  start: string;
+  /** 물건 도착 예상 (추정) */
+  arrivals: number;
+  /** 고객 수령 수요 예상 (추정, 기댓값이라 소수 첫째 자리까지) */
+  pickups: number;
+  /** 구간 끝 대기 건수 (추정) */
+  backlog: number;
+  /** 구간 끝에 줄 맨 뒤에 선 고객의 예상 대기시간(분, 추정) */
+  waitMin: number;
+  /** 목표 대기시간을 지키는 데 필요한 창구 수. 현재 창구 수로 넘어온 잔량 기준이라 구간마다 독립된 값이다 ("그 구간부터 늘렸을 때") */
+  requiredCounters: number;
+  /** waitMin ≤ 목표: ok · ≤ 목표×2: warn · 그 이상: jam */
+  level: Level;
+}
+
+export interface GateForecast {
+  gate: GateCode;
+  clusterId: ClusterId;
+  counters: number;
+  perCounterPerHour: number;
+  /** 지금 기다리는 건수 (추정). 올 시각이 지났는데 아직 인도되지 않은 건수라 물건을 기다리는 고객도 들어 있다 */
+  backlogNow: number;
+  today: ForecastBucket[]; // 30분 × 6
+  /** today 중 waitMin이 가장 큰 구간(같으면 앞 구간). 전부 ok면 null */
+  peak: { start: string; waitMin: number; requiredCounters: number; level: Level } | null;
+  /** 수요가 큰 편. depTime은 ISO(KST)이고 변경 출발시각을 반영한다. count = 지금 기다리는 건수 + 예측 범위 안 수요 (추정) */
+  drivers: { flightNo: string; depTime: string; delayed: boolean; count: number }[];
+  /** 다음 날 0~23시(KST). 다음 날 운항 정보를 받지 못했으면 빈 배열 */
+  tomorrow: { hour: number; pickups: number; requiredCounters: number; waitMin: number }[];
+}
+
+export interface Forecast {
+  generatedAt: string;
+  /** 이 객체의 건수 · 대기시간 · 창구 수는 모두 추정값이다 (항상 true) */
+  estimated: true;
+  bucketMin: number; // 30
+  horizonMin: number; // 180
+  targetWaitMin: number;
+  /** 선행시간 분포 출처 */
+  leadSource: 'history' | 'default';
+  /** 다음 날 날짜 YYYYMMDD와 확정 물량 비율 */
+  tomorrow: { date: string; knownShare: number } | null;
+  /** 운항 정보를 받지 못해 헤더의 출국 시각만 썼으면 true */
+  flightsMissing: boolean;
+  /** 도착 예측의 근거: 인도장을 몰라 뺀 빌 수, 평시 처리시간이 없어 SLA 기본값을 쓴 빌 수 */
+  arrivalBasis: { unknownGate: number; fallbackUsed: number };
+  /** 이 예측을 읽을 때 알아야 할 한계 (화면 · 보고에 그대로 쓸 수 있는 문장) */
+  caveats: string[];
+  gates: GateForecast[];
+}
+
 export interface Snapshot {
   asOf: string;
   /** 마지막 수집 성공 시각과 수집 지연 */
@@ -234,5 +289,7 @@ export interface Snapshot {
   };
   events: EventItem[];
   insight: Insight | null;
+  /** 인도장 예측. 계산하지 못했으면 null */
+  forecast: Forecast | null;
   settings: Settings;
 }
