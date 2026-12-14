@@ -29,6 +29,8 @@ VOC_SAMPLES = "voc.samples.json"
 ANALYSIS = "analysis.json"
 ANALYSIS_CLAIMS = "analysis.claims.json"
 FACTS = "facts.json"
+VERDICT = "verdict.json"
+REPORT = "report.json"
 
 
 class WorkdirError(Exception):
@@ -42,14 +44,15 @@ class _Part:
     keep: tuple[str, ...] | None = None   # reads 가운데 그대로 받는 파일 이름. None이면 전부
     claims: bool = False                  # analysis.json을 analysis.claims.json으로 줄여서 받는다
     own: tuple[str, ...] = ()             # 같은 에이전트의 앞 부분이 out/에 만든 파일
+    writes: tuple[str, ...] = ()          # 이 부분이 out/에 쓰는 파일 (에이전트의 writes 가운데)
 
 
 # 부분이 나뉜 에이전트. 여기 없는 에이전트는 part 없이 reads 전부를 받는다.
 PARTS: dict[str, dict[str, _Part]] = {
     "06-verify-report": {
-        "verify-numbers": _Part(),
-        "claim-verify": _Part(keep=(), claims=True, own=(FACTS,)),
-        "report-write": _Part(keep=(ANALYSIS,), own=(FACTS,)),
+        "verify-numbers": _Part(writes=(FACTS,)),
+        "claim-verify": _Part(keep=(), claims=True, own=(FACTS,), writes=(VERDICT,)),
+        "report-write": _Part(keep=(ANALYSIS,), own=(FACTS,), writes=(REPORT,)),
     },
 }
 # reads에 이 파일이 있으면 함께 만들어 넣는 파일 (에이전트 → 조건 파일).
@@ -146,6 +149,9 @@ def _plan(p: Pipeline, agent_id: str, part: str | None) -> _Plan:
     for name in (rule.keep or ()) + ((ANALYSIS,) if rule.claims else ()):
         if name not in reads:
             raise WorkdirError(f"{agent_id}/{part}: '{name}'이 pipeline.json의 reads에 없다")
+    for name in rule.writes:
+        if name not in p.agents[agent_id].writes:
+            raise WorkdirError(f"{agent_id}/{part}: '{name}'이 pipeline.json의 writes에 없다")
     copies = {n: src for n, src in reads.items() if rule.keep is None or n in rule.keep}
     for name in rule.own:
         copies[name] = (agent_id, name)
@@ -155,6 +161,19 @@ def _plan(p: Pipeline, agent_id: str, part: str | None) -> _Plan:
         claims=reads[ANALYSIS] if rule.claims else None,
         samples=reads[samples_key] if samples_key in copies and samples_key in reads else None,
     )
+
+
+def part_inputs(p: Pipeline, agent_id: str, part: str | None = None) -> set[str]:
+    """이 에이전트(의 부분)가 `in/`에 받는 파일 이름 (`shared/`는 빼고). 규칙에 어긋나면 WorkdirError."""
+    return _plan(p, agent_id, part).names()
+
+
+def part_writes(p: Pipeline, agent_id: str, part: str | None = None) -> tuple[str, ...]:
+    """이 에이전트(의 부분)가 `out/`에 쓰는 파일 이름. 부분이 나뉘지 않았으면 `writes` 전부."""
+    _plan(p, agent_id, part)   # 에이전트 · 부분 이름 확인
+    if agent_id in PARTS:
+        return PARTS[agent_id][part].writes
+    return tuple(p.agents[agent_id].writes)
 
 
 # ── 파일 다루기 ──────────────────────────────────────────
