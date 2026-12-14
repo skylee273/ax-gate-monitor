@@ -32,7 +32,7 @@ export const api = {
 
 /**
  * 스냅샷 구독: 최초 GET /api/snapshot → SSE /api/stream (event: snapshot).
- * EventSource는 끊기면 스스로 재연결한다. 개발 모드에서 백엔드가 없으면 데모 데이터로 대체.
+ * EventSource는 끊기면 스스로 재연결한다 (다시 열리면 conn이 'open'으로 돌아온다). 개발 모드에서 백엔드가 없으면 데모 데이터로 대체.
  */
 export function useSnapshot() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
@@ -53,7 +53,7 @@ export function useSnapshot() {
       if (closed) return;
       setDemo(true);
       setConn('fixture');
-      accept(makeFixture());
+      accept(makeFixture({ stale: new URLSearchParams(location.search).get('fixture') === 'stale' }));
     };
 
     if (isFixture()) {
@@ -71,7 +71,10 @@ export function useSnapshot() {
       });
 
     const es = new EventSource('/api/stream');
+    /** 한 번이라도 연결됐었는가 */
+    let wasOpen = false;
     es.addEventListener('open', () => {
+      wasOpen = true;
       setConn('open');
       setDemo(false);
     });
@@ -83,7 +86,8 @@ export function useSnapshot() {
         /* 잘못된 페이로드 무시 */
       }
     });
-    es.addEventListener('error', () => setConn(es.readyState === EventSource.CLOSED ? 'error' : 'connecting'));
+    // 연결됐다가 끊긴 경우는 EventSource가 다시 연결을 시도하는 중이어도 끊긴 것으로 알린다: 그동안 화면의 수치는 갱신되지 않는다
+    es.addEventListener('error', () => setConn(wasOpen || es.readyState === EventSource.CLOSED ? 'error' : 'connecting'));
     return () => {
       closed = true;
       es.close();

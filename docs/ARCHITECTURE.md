@@ -15,6 +15,7 @@ apps/server/src/          # 분석 서버
 ├── settings.ts           #   설정 저장 (apps/server/data/settings.json)
 ├── forecast/             #   예측: arrival.ts pickup.ts unsold.ts queue.ts nextday.ts index.ts, 정확도 accuracy.ts (순수 함수)
 ├── history.ts mask.ts    #   이력 저장, 개인정보 가리기
+├── health.ts             #   수집 이상 판정 (순수 함수, 기준: 수집 주기의 3배)
 └── main.ts               #   Fastify 라우트
 apps/web/src/             # 대시보드
 ├── App.tsx api.ts        #   화면 전환, 스냅샷 구독(SSE)

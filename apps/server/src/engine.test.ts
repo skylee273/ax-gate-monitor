@@ -63,11 +63,11 @@ const RULE_INSIGHT: Insight = {
 type HistoryPort = Pick<HistoryStore, 'append' | 'prune'> & Partial<Pick<HistoryStore, 'read'>>;
 function makeEngine(
   gateway: GatewayClient, settings: () => Settings = () => DEFAULT_SETTINGS,
-  extra: { history?: HistoryPort; historyKeepDays?: number; insight?: () => Promise<Insight> } = {},
+  extra: { history?: HistoryPort; historyKeepDays?: number; insight?: () => Promise<Insight>; pollMs?: number } = {},
 ) {
   return new Engine({
     history: extra.history, historyKeepDays: extra.historyKeepDays,
-    gateway, baselineGateway: null, mode: 'gateway', pollMs: 3_600_000, backfillFrom: formatDbTime(NOW - 9 * 60 * MIN),
+    gateway, baselineGateway: null, mode: 'gateway', pollMs: extra.pollMs ?? 3_600_000, backfillFrom: formatDbTime(NOW - 9 * 60 * MIN),
     settings: { get: settings } as unknown as SettingsStore,
     insight: { generate: extra.insight ?? (async () => RULE_INSIGHT) } as unknown as InsightService,
     insightIntervalMs: 3_600_000,
@@ -438,5 +438,130 @@ describe('Engine — 이력 기록', () => {
     await engine.start();
     await engine.refreshInsight();
     expect(engine.snapshot).not.toBeNull();
+  });
+});
+
+describe('Engine — 수집 이상 표시', () => {
+  let engine: Engine | null = null;
+  afterEach(() => {
+    engine?.stop();
+    engine = null;
+    vi.restoreAllMocks();
+  });
+  /** 서버 시계 (수집 상태는 서버 시계로 잰다). 시작 시각은 Gateway 시각과 같게 둔다 */
+  const WALL0 = NOW;
+  /** 켜고 끌 수 있는 Gateway 장애 */
+  function flakyGateway(asOf: () => number) {
+    const g = fakeGateway({ asOf });
+    const ok = g.billLocHist;
+    const state = { down: false };
+    g.billLocHist = async () => {
+      if (state.down) throw new Error('Gateway 503 /v1/bond/bill-loc-hist');
+      return ok();
+    };
+    return { g, state };
+  }
+  function memoryHistory() {
+    const recs: HistoryRecord[] = [];
+    const port: HistoryPort = { append: async (r) => void recs.push(r), prune: async () => 0 };
+    return { recs, port, of: (k: HistoryRecord['kind']) => recs.filter((r) => r.kind === k) };
+  }
+  const idle = () => new Promise((r) => setTimeout(r, 0));
+
+  it('수집이 실패해도 스냅샷은 계속 나가고, 마지막 성공이 주기의 3배보다 오래되면 stale과 인도장 예측의 stale을 표시한다', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let wall = WALL0;
+    vi.spyOn(Date, 'now').mockImplementation(() => wall);
+    const { g, state } = flakyGateway(() => wall);
+    engine = makeEngine(g, undefined, { pollMs: 60_000 });
+    let emitted = 0;
+    engine.on('snapshot', () => { emitted += 1; });
+    await engine.start();
+    engine.stop();
+    expect(engine.snapshot!.collector).toMatchObject({ stale: false, staleMin: 0, lagSec: 0, error: null });
+    expect(engine.snapshot!.forecast!.gates.every((x) => x.stale === undefined)).toBe(true);
+
+    // 2분 뒤(주기의 2배): 수집은 실패했지만 아직 이상으로 보지 않는다
+    state.down = true;
+    wall = WALL0 + 2 * MIN;
+    let before = emitted;
+    await tick(engine);
+    engine.stop();
+    expect(emitted).toBeGreaterThan(before);
+    expect(engine.snapshot!.collector).toMatchObject({ stale: false, staleMin: 2, lagSec: 120 });
+    expect(engine.snapshot!.collector.error).toContain('Gateway 503');
+    expect(engine.snapshot!.forecast!.gates.every((x) => x.stale === undefined)).toBe(true);
+    // 에이전트용 자료는 수집이 한 번만 실패해도 낡은 것으로 본다 (기존 규칙)
+    expect(engine.agentFeed()!.stale).toBe(true);
+
+    // 7분 뒤: 420초 > 180초 → 이상. 스냅샷은 계속 나가고 asOf는 마지막 성공 시각(15:20)에서 7분 흘러간 15:27이다
+    wall = WALL0 + 7 * MIN;
+    before = emitted;
+    await tick(engine);
+    engine.stop();
+    expect(emitted).toBeGreaterThan(before);
+    const snap = engine.snapshot!;
+    expect(snap.collector).toMatchObject({ stale: true, staleMin: 7, lagSec: 420, lastPollAt: new Date(WALL0).toISOString() });
+    expect(Date.parse(snap.asOf)).toBe(NOW + 7 * MIN);
+    expect(snap.forecast!.gates).toHaveLength(4);
+    expect(snap.forecast!.gates.every((x) => x.stale === true)).toBe(true);
+    expect(snap.forecast!.estimated).toBe(true);
+    expect(engine.agentFeed()!.stale).toBe(true);
+
+    // 수집이 돌아오면 표시가 사라진다
+    state.down = false;
+    wall = WALL0 + 8 * MIN;
+    await tick(engine);
+    engine.stop();
+    expect(engine.snapshot!.collector).toMatchObject({ stale: false, staleMin: 0, lagSec: 0, error: null });
+    expect(engine.snapshot!.forecast!.gates.every((x) => x.stale === undefined)).toBe(true);
+    expect(engine.agentFeed()!.stale).toBe(false);
+  });
+
+  it('한 번도 수집에 성공하지 못했으면 처음부터 stale이고 멈춘 시간은 0분이다', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { g, state } = flakyGateway(() => NOW);
+    state.down = true;
+    engine = makeEngine(g, undefined, { pollMs: 60_000 });
+    await engine.start();
+    expect(engine.snapshot).not.toBeNull();
+    expect(engine.snapshot!.collector).toMatchObject({ stale: true, staleMin: 0, lagSec: 0, lastPollAt: null });
+  });
+
+  it('수집 이상인 동안은 구간 요약 · 예측 · 실제 기록을 이력에 쓰지 않고, 돌아온 첫 수집 때 쓴다', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let wall = WALL0; // Gateway 시각 15:20과 같이 간다
+    vi.spyOn(Date, 'now').mockImplementation(() => wall);
+    const { g, state } = flakyGateway(() => wall);
+    const h = memoryHistory();
+    engine = makeEngine(g, undefined, { history: h.port, pollMs: 60_000 });
+    await engine.start();
+    engine.stop();
+    await idle();
+    expect(h.of('clusters')).toHaveLength(1);
+
+    // 15:24 · 15:31 수집 실패 (4분 · 11분째). 15:31은 10분 칸과 30분 경계를 넘었지만 직전 자료라 쓰지 않는다
+    state.down = true;
+    for (const m of [4, 11]) {
+      wall = WALL0 + m * MIN;
+      await tick(engine);
+      engine.stop();
+      await idle();
+    }
+    expect(engine.snapshot!.collector).toMatchObject({ stale: true, staleMin: 11 });
+    expect(h.of('clusters')).toHaveLength(1);
+    expect(h.of('actual')).toEqual([]);
+    expect(h.of('forecast')).toEqual([]);
+
+    // 15:32 수집 성공 → 15:30 칸의 구간 요약 1건, 끝난 15:00~15:30 구간의 실제 값(인도장 4곳), 예측(경계에서 2분 뒤라 남긴다)
+    state.down = false;
+    wall = WALL0 + 12 * MIN;
+    await tick(engine);
+    engine.stop();
+    await idle();
+    expect(h.of('clusters')).toHaveLength(2);
+    expect(h.of('clusters')[1]!.t).toBe(NOW + 12 * MIN);
+    expect(h.of('actual').map((r) => r.kind === 'actual' && r.bucketStart)).toEqual(Array(4).fill(Date.parse('2026-12-14T15:00:00+09:00')));
+    expect(h.of('forecast')).toHaveLength(8);
   });
 });

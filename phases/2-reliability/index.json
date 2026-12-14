@@ -26,7 +26,9 @@
     {
       "step": 3,
       "name": "stale-data",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/health.ts(순수 함수 isStale(lastOkAt, now, pollMs) → { stale, staleMin } · STALE_POLL_MULTIPLE 3: 마지막 성공 수집이 주기×3보다 오래되면 stale(딱 3배는 정상), 한 번도 성공 못했으면 stale · staleMin 0, staleMin은 내림) + health.test.ts(8건) · engine.ts 연결 + engine.test.ts 3건 · shared types: Snapshot.collector에 stale: boolean · staleMin: number(필수) 추가, GateForecast.stale?: boolean, Forecast.accuracy는 필수 필드(ForecastAccuracy | null)로 바꿈 · 웹 components/staleBanner.ts(staleBanner(snap, conn) → 문구 | null · STALE_FORECAST_NOTE) + 테스트 7건 · App.tsx 상단 띠(.banner.stale, LV.jam 색, 인쇄물에도 남음) · GateForecastView 권고 흐림 + 문구 · fixture ?fixture=stale. 결정: 수집 상태는 서버 시계(Date.now)로 engine.rebuild에서 재고, 수집이 실패해도 스냅샷은 매 주기 나간다(asOf는 마지막 성공 Gateway 시각 + 흐른 시간). 스냅샷 수치의 기준 시각 = asOf − lagSec(마지막 성공 수집)이고 화면 띠가 이 값을 쓴다. stale이면 forecast.gates[*].stale = true(정상일 때는 필드 없음), 예측 값 자체는 그대로 둔다. 수집 지연 기준은 health.ts 한 곳: Header의 STALE_SEC와 agentFeed의 AGENT_FEED_STALE_LAG_SEC · staleLagSec 입력을 없애고 둘 다 collector.stale을 쓴다(Settings에는 넣지 않음 — 기준이 환경변수 POLL_INTERVAL_SEC의 배수라서). AgentFeed.stale = collector.error !== null || collector.stale (한 번 실패해도 true인 것은 그대로). 이력: collector.stale인 동안 clusters 기록을 쓰지 않는다(그 시간은 이력의 빈 칸 = 일일 요약의 gapMin에 잡힘, 수집이 돌아온 첫 주기에 바로 1건) · 직전 수집이 실패했으면(collector.error) forecast · actual 기록을 미뤘다가 돌아온 뒤 최근 6구간까지 채워 쓴다. insight 기록 · prune · 정확도 재계산은 그대로. 웹 api.ts: 한 번 연결됐다 끊기면 EventSource가 재연결 중이어도 conn = 'error'(다시 열리면 'open'), 이때 띠는 '서버와 연결이 끊겼습니다. 아래 수치는 HH:MM 기준입니다.'",
+      "completed_at": "2026-12-15T03:57:29+0900"
     },
     {
       "step": 4,

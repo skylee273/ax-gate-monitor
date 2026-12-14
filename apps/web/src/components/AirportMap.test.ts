@@ -20,7 +20,7 @@ function gate(code: GateCode, peak: [number, number, Level] | null): GateForecas
 function forecast(gates: GateForecast[]): Forecast {
   return {
     generatedAt: iso(0), estimated: true, bucketMin: 30, horizonMin: 180, targetWaitMin: 10, leadSource: 'history',
-    tomorrow: null, flightsMissing: false, arrivalBasis: { unknownGate: 0, fallbackUsed: 0 }, caveats: [], gates,
+    tomorrow: null, flightsMissing: false, arrivalBasis: { unknownGate: 0, fallbackUsed: 0 }, caveats: [], gates, accuracy: null,
   };
 }
 

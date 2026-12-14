@@ -220,6 +220,8 @@ export interface GateForecast {
   drivers: { flightNo: string; depTime: string; delayed: boolean; count: number }[];
   /** 다음 날 0~23시(KST). 다음 날 운항 정보를 받지 못했으면 빈 배열 */
   tomorrow: { hour: number; pickups: number; requiredCounters: number; waitMin: number }[];
+  /** 수집 이상(`Snapshot.collector.stale`) 중에 오래된 자료로 낸 예측이면 true. 정상일 때는 없다 */
+  stale?: boolean;
 }
 
 /** 예측 정확도 요약: 저장해 둔 예측(1시간 전 · 2시간 전)과 구간이 끝난 뒤의 실제 값을 비교한 결과 */
@@ -265,15 +267,26 @@ export interface Forecast {
   gates: GateForecast[];
   /**
    * 최근 24시간의 예측 정확도. 비교한 구간이 모자라면(집계 중) null — 0%로 보이게 하지 않는다.
-   * 서버는 항상 값을 넣는다(없으면 null). 이 필드가 없는 객체는 null과 같게 읽는다
    */
-  accuracy?: ForecastAccuracy | null;
+  accuracy: ForecastAccuracy | null;
 }
 
 export interface Snapshot {
   asOf: string;
-  /** 마지막 수집 성공 시각과 수집 지연 */
-  collector: { lastPollAt: string | null; lagSec: number; mode: 'mock' | 'gateway'; error: string | null; billsTracked: number };
+  /** 수집 상태. 시각 · 지연은 서버 시계 기준이다 */
+  collector: {
+    /** 마지막 수집 성공 시각 (ISO). 한 번도 성공하지 못했으면 null */
+    lastPollAt: string | null;
+    /** 마지막 수집 성공 이후 지난 초. 한 번도 성공하지 못했으면 0 */
+    lagSec: number;
+    /** 수집 이상: 마지막 성공 수집이 수집 주기의 3배보다 오래됐거나 한 번도 성공하지 못했다. 이때 스냅샷의 수치는 마지막 성공 시각(asOf − lagSec)의 자료다 */
+    stale: boolean;
+    /** 마지막 성공 수집 이후 지난 분(내림). 한 번도 성공하지 못했으면 0 */
+    staleMin: number;
+    mode: 'mock' | 'gateway';
+    error: string | null;
+    billsTracked: number;
+  };
   kpi: { inProcess: number; avgLeadMin: number; delivered1h: number };
   clusters: ClusterSnapshot[];
   stages: StageSummary[];

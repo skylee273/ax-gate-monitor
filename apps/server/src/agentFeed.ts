@@ -16,8 +16,6 @@ const MIN = 60_000;
 
 /** VOC를 최근 몇 분까지 넣을지 (기본) */
 export const AGENT_FEED_WINDOW_MIN = 120;
-/** 수집 지연으로 보는 기준(초). 화면 머리말의 "수집 지연" 표시(apps/web Header)와 같은 값이다 */
-export const AGENT_FEED_STALE_LAG_SEC = 180;
 
 /** 입력 VOC 한 건. `text`는 원문이어도 된다 (여기서 가린다) */
 export interface AgentFeedVoc {
@@ -50,7 +48,7 @@ export interface AgentFeedCluster {
 export interface AgentFeed {
   /** 기준 시각 ISO (KST) = 스냅샷의 asOf */
   asOf: string;
-  /** 수집 지연 상태 (수집 오류가 있거나 마지막 수집이 기준보다 오래됨) */
+  /** 수집 지연 상태: 직전 수집이 실패했거나 수집 이상(`Snapshot.collector.stale`, 기준은 health.ts) */
   stale: boolean;
   context: {
     thresholds: Settings['thresholds'];
@@ -78,8 +76,6 @@ export interface AgentFeedInput {
   windowMin: number;
   /** 구간별 평시 비율 (`baselineRatiosAt`). 없는 구간은 null로 나간다 */
   baselineRatio?: Partial<Record<ClusterId, number>>;
-  /** 수집 지연 기준(초). 기본 AGENT_FEED_STALE_LAG_SEC */
-  staleLagSec?: number;
 }
 
 /**
@@ -101,7 +97,6 @@ export function buildAgentFeed(input: AgentFeedInput): AgentFeed {
   const { snapshot: snap, now } = input;
   const s = snap.settings;
   const from = now - input.windowMin * MIN;
-  const staleLagSec = input.staleLagSec ?? AGENT_FEED_STALE_LAG_SEC;
 
   const voc = input.vocs
     .filter((v) => v.t > from && v.t <= now)
@@ -110,7 +105,7 @@ export function buildAgentFeed(input: AgentFeedInput): AgentFeed {
 
   return {
     asOf: snap.asOf,
-    stale: snap.collector.error !== null || snap.collector.lagSec > staleLagSec,
+    stale: snap.collector.error !== null || snap.collector.stale,
     context: {
       thresholds: { warn: s.thresholds.warn, jam: s.thresholds.jam },
       targetWaitMin: s.targetWaitMin,

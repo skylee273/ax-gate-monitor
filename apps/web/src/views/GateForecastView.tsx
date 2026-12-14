@@ -1,6 +1,7 @@
 import { GATES, type Forecast, type GateForecast, type Snapshot } from '@ax/shared';
 import { cx, timeHm } from '../format';
 import { C, LV } from '../theme';
+import { STALE_FORECAST_NOTE } from '../components/staleBanner';
 import { ForecastEvidence } from './ForecastEvidence';
 import { accuracyText, counterGap, horizonText, longestWait, pickGate, recommendation, waitBasisText } from './forecastText';
 import { toHash, useRoute } from './route';
@@ -45,7 +46,7 @@ function Recommend({ g, targetWaitMin }: { g: GateForecast; targetWaitMin: numbe
   const lv = LV[r.tone];
   const at = r.emphasis ? r.text.indexOf(r.emphasis) : -1;
   return (
-    <section className="card fc-rec" style={{ borderLeftColor: lv.c }}>
+    <section className={cx('card fc-rec', g.stale && 'stale')} style={{ borderLeftColor: g.stale ? undefined : lv.c }}>
       <div className="fc-rec-hd">
         <span className="ttl">{GATES[g.gate]}</span>
         <span className="badge" style={{ background: lv.bg, color: lv.tc }}>{lv.t} 예상</span>
@@ -60,6 +61,7 @@ function Recommend({ g, targetWaitMin }: { g: GateForecast; targetWaitMin: numbe
           </>
         )}
       </p>
+      {g.stale && <p className="fc-rec-stale">{STALE_FORECAST_NOTE}</p>}
       <p className="sub">
         목표 대기 {targetWaitMin}분 기준 예측값입니다.
         {g.peak && ` 최대 대기와 필요 창구 수는 대기가 가장 긴 ${timeHm(g.peak.start)} 구간의 값이고, 필요 창구 수는 그 구간부터 창구를 늘렸을 때 기준입니다 (구간마다 따로 계산).`}

@@ -7,10 +7,12 @@ import { Header } from './components/Header';
 import { Heatmap, Matrix } from './components/HeatMatrix';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { SidePanel } from './components/SidePanel';
+import { staleBanner } from './components/staleBanner';
 import { VocInsight } from './components/VocInsight';
 import { GateForecastView } from './views/GateForecastView';
 import { NextDayView } from './views/NextDayView';
 import { SummaryView } from './views/SummaryView';
+import { LV } from './theme';
 import { useRoute } from './views/route';
 
 const newer = (a: Insight | null, b: Insight | null) => {
@@ -38,6 +40,7 @@ export function App() {
 
   const insight = useMemo(() => newer(snap?.insight ?? null, insightOverride), [snap?.insight, insightOverride]);
   const selected = snap?.clusters.find((c) => c.id === selId) ?? null;
+  const staleText = staleBanner(snap, conn);
 
   const refreshInsight = useCallback(async () => {
     if (isFixture()) {
@@ -50,6 +53,7 @@ export function App() {
   return (
     <div className="app" style={{ ['--map-h' as string]: `${mapH}px` }}>
       <Header snap={snap} now={now} conn={conn} view={view} onSettings={() => setSettingsOpen(true)} />
+      {staleText && <div className="banner stale" role="alert" style={{ background: LV.jam.bg, color: LV.jam.tc }}>{staleText}</div>}
       {demo && <div className="banner">백엔드에 연결되지 않아 데모 데이터(디자인 시안 목업)를 표시합니다. 실제 집계가 아닙니다.</div>}
       {!snap ? (
         <div className="card full" style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>

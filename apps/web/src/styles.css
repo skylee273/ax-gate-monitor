@@ -83,6 +83,8 @@ button { font-family: var(--sans); }
 .view-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.2px; }
 .view-ph { padding: 18px 20px; }
 .banner { grid-column: 1 / -1; font-size: 11.5px; padding: 8px 12px; border-radius: 8px; background: oklch(0.97 0.035 85); color: oklch(0.45 0.12 65); }
+/* 수집 이상 · 연결 끊김: 정체색 계열 (색은 theme.ts의 LV.jam을 App에서 넣는다) */
+.banner.stale { font-size: 13px; font-weight: 600; border: 1px solid var(--jam); }
 
 /* ───── 인도장 예측 ───── */
 .fc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -104,6 +106,9 @@ button { font-family: var(--sans); }
 .fc-rec-text { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.3px; line-height: 1.3; }
 .fc-rec-text b { font-weight: 800; }
 .fc-rec .sub { margin: 0; font-size: 11.5px; color: var(--text2); }
+/* 수집 이상: 권고는 흐리게, 사유는 또렷하게 */
+.fc-rec.stale .fc-rec-text, .fc-rec.stale .fc-rec-hd .badge { opacity: 0.4; }
+.fc-rec-stale { margin: 0; font-size: 13px; font-weight: 600; color: var(--jam-t); }
 .fc-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }
 .fc-row > .card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; }
 .fc-tbl { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 13px; }
@@ -308,7 +313,9 @@ button { font-family: var(--sans); }
 @media print {
   html, body { background: none; }
   .app { display: block; max-width: none; padding: 0; }
-  .tabs, .kpis, .banner, .btn, .gear, .drawer-bg { display: none !important; }
+  /* 수집 이상 띠는 인쇄물에도 남긴다: 오래된 자료로 만든 계획표가 표시 없이 돌지 않게 */
+  .tabs, .kpis, .banner:not(.stale), .btn, .gear, .drawer-bg { display: none !important; }
+  .banner.stale { font-size: 10px; padding: 3px 6px; margin-bottom: 4px; }
   .header { min-height: 0; margin-bottom: 4px; }
   .header .title { font-size: 11px; }
   .header .title .badge, .header .subtitle { display: none; }

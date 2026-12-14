@@ -125,7 +125,8 @@ function makeForecast(asOfMs: number, s: Snapshot['settings']): Forecast {
   };
 }
 
-export function makeFixture(): Snapshot {
+/** stale: 수집이 7분째 멈춘 상태의 화면을 본다 (?fixture=stale) */
+export function makeFixture(opts: { stale?: boolean } = {}): Snapshot {
   const s = DEFAULT_SETTINGS;
   const lv = (r: number): Level => levelOf(r, s.thresholds);
   const asOfMs = Date.parse('2026-12-14T14:32:07+09:00');
@@ -228,7 +229,9 @@ export function makeFixture(): Snapshot {
 
   return {
     asOf: toIsoKst(asOfMs),
-    collector: { lastPollAt: toIsoKst(asOfMs - 20_000), lagSec: 20, mode: 'mock', error: null, billsTracked: 1105 },
+    collector: opts.stale
+      ? { lastPollAt: toIsoKst(asOfMs - 420_000), lagSec: 420, stale: true, staleMin: 7, mode: 'mock', error: 'Gateway 503 /v1/bond/bill-loc-hist', billsTracked: 1105 }
+      : { lastPollAt: toIsoKst(asOfMs - 20_000), lagSec: 20, stale: false, staleMin: 0, mode: 'mock', error: null, billsTracked: 1105 },
     kpi: { inProcess: allRows.filter((r) => r.bill !== '04').reduce((a, r) => a + r.count, 0), avgLeadMin: Math.round(stages.slice(0, 4).reduce((a, x) => a + x.avgDwellMin, 0)), delivered1h: 182 },
     clusters,
     stages,
@@ -283,7 +286,7 @@ export function makeFixture(): Snapshot {
         gT1E: '통물→T1 지연분 도착이 15시 전후 집중 예상. 접수·Rack 인력 1명 추가 권고.',
       },
     },
-    forecast: makeForecast(asOfMs, s),
+    forecast: ((f) => (opts.stale ? { ...f, gates: f.gates.map((g) => ({ ...g, stale: true })) } : f))(makeForecast(asOfMs, s)),
     settings: s,
   };
 }

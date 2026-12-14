@@ -3,7 +3,7 @@ import {
   DEFAULT_SETTINGS, formatDbTime, toIsoKst,
   type B00101HRow, type Forecast, type SaleBillHeader, type Settings, type Snapshot, type VocRow,
 } from '@ax/shared';
-import { AGENT_FEED_STALE_LAG_SEC, baselineRatiosAt, buildAgentFeed, type AgentFeedVoc } from './agentFeed.js';
+import { baselineRatiosAt, buildAgentFeed, type AgentFeedVoc } from './agentFeed.js';
 import { aggregate } from './aggregate.js';
 import { computeProfile, type Profile } from './profile.js';
 import { computeSignals } from './signals.js';
@@ -30,7 +30,7 @@ const vocRow = (no: string, minAgo: number, over: Partial<VocRow>): VocRow => ({
 /** 손으로 만든 예측 (값은 그대로 옮겨지는지만 본다) */
 const FORECAST: Forecast = {
   generatedAt: toIsoKst(NOW), estimated: true, bucketMin: 30, horizonMin: 180, targetWaitMin: 10, leadSource: 'default',
-  tomorrow: null, flightsMissing: true, arrivalBasis: { unknownGate: 2, fallbackUsed: 1 }, caveats: ['운항 정보를 받지 못해 헤더의 출국 시각만 썼습니다'],
+  tomorrow: null, flightsMissing: true, arrivalBasis: { unknownGate: 2, fallbackUsed: 1 }, caveats: ['운항 정보를 받지 못해 헤더의 출국 시각만 썼습니다'], accuracy: null,
   gates: [{
     gate: 'T1E', clusterId: 'gT1E', counters: 6, perCounterPerHour: 40, backlogNow: 3,
     today: [{ start: toIsoKst(NOW), arrivals: 1.5, pickups: 2.5, backlog: 0, waitMin: 0, requiredCounters: 1, level: 'ok' }],
@@ -63,7 +63,7 @@ function fixture(over: { settings?: Settings; collector?: Partial<Snapshot['coll
   const snapshot = aggregate({
     store, vocs: mapped, liveProfile: computeProfile(store, NOW - 8 * 60 * MIN, NOW, settings),
     baseline: { source: 'none', profile: null, vocByHour: new Map() }, settings, now: NOW, events: [], insight: null,
-    collector: { lastPollAt: toIsoKst(NOW - 20_000), lagSec: 20, mode: 'gateway', error: null, billsTracked: store.bills.size, ...over.collector },
+    collector: { lastPollAt: toIsoKst(NOW - 20_000), lagSec: 20, stale: false, staleMin: 0, mode: 'gateway', error: null, billsTracked: store.bills.size, ...over.collector },
   });
   snapshot.asOf = toIsoKst(NOW);
   snapshot.forecast = over.forecast === undefined ? FORECAST : over.forecast;
@@ -174,13 +174,12 @@ describe('buildAgentFeed — 스냅샷 값을 그대로 옮긴다', () => {
 });
 
 describe('buildAgentFeed — 수집 지연', () => {
-  it('수집 오류가 있거나 지연이 기준(180초)을 넘으면 stale이다', () => {
-    expect(AGENT_FEED_STALE_LAG_SEC).toBe(180);
+  it('직전 수집이 실패했거나 스냅샷이 수집 이상(collector.stale)이면 stale이다', () => {
     expect(buildAgentFeed(fixture()).stale).toBe(false);
-    expect(buildAgentFeed(fixture({ collector: { lagSec: 180 } })).stale).toBe(false);
-    expect(buildAgentFeed(fixture({ collector: { lagSec: 181 } })).stale).toBe(true);
+    // 기준(수집 주기의 3배)은 health.ts 한 곳에서 판정한다. 여기서는 그 결과만 옮긴다
+    expect(buildAgentFeed(fixture({ collector: { lagSec: 170, staleMin: 2 } })).stale).toBe(false);
+    expect(buildAgentFeed(fixture({ collector: { lagSec: 240, stale: true, staleMin: 4 } })).stale).toBe(true);
     expect(buildAgentFeed(fixture({ collector: { error: 'Gateway 503' } })).stale).toBe(true);
-    expect(buildAgentFeed({ ...fixture({ collector: { lagSec: 100 } }), staleLagSec: 60 }).stale).toBe(true);
   });
 });
 

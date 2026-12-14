@@ -14,6 +14,7 @@ import {
 } from './forecast/accuracy.js';
 import { buildForecast, buildForecastModels, FORECAST_BUCKET_MIN, type ForecastModels } from './forecast/index.js';
 import type { GatewayClient } from './gateway.js';
+import { isStale } from './health.js';
 import { clustersSlot, type HistoryRecord, type HistoryStore } from './history.js';
 import type { InsightService } from './insight.js';
 import { maskPii } from './mask.js';
@@ -267,12 +268,16 @@ export class Engine extends EventEmitter {
     const settings = this.cfg.settings.get();
     const day0 = kstDayStart(now);
     const liveProfile = computeProfile(this.store, day0 + 6 * 3600_000, now, settings);
+    // 수집 상태는 서버 시계로 잰다 (lastPollAt이 서버 시계다). 수집이 실패해도 스냅샷은 계속 만들어 내보낸다
+    const wall = Date.now();
+    const health = isStale(this.lastPollAt, wall, this.cfg.pollMs);
     const snap = aggregate({
       store: this.store, vocs: this.vocs, liveProfile, baseline: this.baseline, settings, now,
       events: [], insight: this.insight,
       collector: {
         lastPollAt: this.lastPollAt ? new Date(this.lastPollAt).toISOString() : null,
-        lagSec: this.lastPollAt ? Math.round((Date.now() - this.lastPollAt) / 1000) : 0,
+        lagSec: this.lastPollAt ? Math.round((wall - this.lastPollAt) / 1000) : 0,
+        stale: health.stale, staleMin: health.staleMin,
         mode: this.cfg.mode, error: this.error, billsTracked: this.store.bills.size,
       },
     });
@@ -289,7 +294,11 @@ export class Engine extends EventEmitter {
     snap.events = this.renderEvents(now);
     snap.asOf = toIsoKst(now);
     snap.forecast = this.computeForecast(now);
-    if (snap.forecast) snap.forecast.accuracy = this.accuracy;
+    if (snap.forecast) {
+      snap.forecast.accuracy = this.accuracy;
+      // 오래된 자료로 낸 예측은 인도장마다 표시한다 (화면 · 보고가 사실처럼 쓰지 않게)
+      if (health.stale) for (const g of snap.forecast.gates) g.stale = true;
+    }
     this.snapshot = snap;
     this.emit('snapshot', snap);
   }
@@ -309,6 +318,10 @@ export class Engine extends EventEmitter {
    * 수집 주기마다 불리지만 구간 요약은 시뮬레이터/Gateway 시각으로 10분 칸이 바뀔 때만 1건 쓰고,
    * 오래된 파일 정리는 그 시각의 날짜가 바뀔 때 한 번 한다.
    * Gateway 시각을 아직 모르면(첫 수집 실패) 서버 시계로 쓰거나 지우지 않는다: 시뮬레이터 날짜와 달라 엉뚱한 파일을 건드릴 수 있다.
+   *
+   * 수집 이상(`collector.stale`)인 동안은 구간 요약을 쓰지 않는다: 직전 자료로 만든 수치라 그 시각의 현황이 아니다.
+   * 이력에는 그 시간이 빈 칸으로 남고, 수집이 돌아온 첫 주기에 바로 1건 쓴다.
+   * 직전 수집이 실패했으면 예측 · 실제 기록도 미룬다: 끝난 구간의 실제 값이 덜 세어진 채 굳지 않게, 수집이 돌아온 뒤 채워 쓴다.
    */
   private recordHistory() {
     const h = this.cfg.history;
@@ -316,7 +329,7 @@ export class Engine extends EventEmitter {
     if (!h || !snap || !this.asOfMs) return;
     const now = Date.parse(snap.asOf);
     const slot = clustersSlot(now);
-    if (slot !== this.historySlot) {
+    if (slot !== this.historySlot && !snap.collector.stale) {
       this.historySlot = slot;
       // 스냅샷 전체가 아니라 구간별 요약 수치만 남긴다
       this.writeHistory({
@@ -324,7 +337,7 @@ export class Engine extends EventEmitter {
         items: snap.clusters.map((c) => ({ id: c.id, count: c.count, avgDwellMin: c.avgDwellMin, ratio: c.ratio, level: c.level, voc1h: c.voc.count1h })),
       });
     }
-    this.recordForecastAndActual(now, snap.forecast);
+    if (this.error === null) this.recordForecastAndActual(now, snap.forecast);
     const accuracySlot = Math.floor(now / (ACCURACY_REFRESH_MIN * MIN_MS));
     if (accuracySlot !== this.accuracySlot) {
       this.accuracySlot = accuracySlot;
