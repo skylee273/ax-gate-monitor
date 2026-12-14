@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+body{margin:0;background:oklch(0.975 0.003 250);font-family:'Pretendard Variable',Pretendard,system-ui,sans-serif;color:oklch(0.24 0.015 250);-webkit-font-smoothing:antialiased}
+a{color:oklch(0.5 0.13 245);text-decoration:none}a:hover{color:oklch(0.4 0.14 245)}
+@keyframes dash{to{stroke-dashoffset:-24}}
+@keyframes pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(2.1);opacity:0}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+</style>
+</helmet>
+<div style="width:1440px;box-sizing:border-box;padding:14px 14px 20px;display:grid;grid-template-columns:960px 1fr;gap:12px;background:oklch(0.975 0.003 250)">
+
+  <header style="grid-column:1 / 3;display:flex;align-items:center;justify-content:space-between;gap:20px;height:44px;padding:0 2px">
+    <div style="display:flex;flex-direction:column;gap:2px">
+      <div style="font-size:17px;font-weight:700;letter-spacing:-0.2px">인천공항 면세 인도 흐름</div>
+      <div style="font-size:11.5px;color:oklch(0.52 0.012 250)">주문 → 창고작업 → 보세운송신고 → 인도장 대기 → 수령 · 빌상태 × 상품위치 기준 실시간 집계</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:22px">
+      <div style="display:flex;align-items:baseline;gap:6px"><span style="font-size:11.5px;color:oklch(0.52 0.012 250)">처리 중 빌</span><span style="font:600 17px 'JetBrains Mono',monospace">{{ totalBills }}</span></div>
+      <div style="display:flex;align-items:baseline;gap:6px"><span style="font-size:11.5px;color:oklch(0.52 0.012 250)">평균 리드타임</span><span style="font:600 17px 'JetBrains Mono',monospace">{{ avgLead }}분</span></div>
+      <div style="display:flex;align-items:baseline;gap:6px"><span style="font-size:11.5px;color:oklch(0.52 0.012 250)">1시간 인도</span><span style="font:600 17px 'JetBrains Mono',monospace">{{ delivered }}</span></div>
+      <div style="display:flex;align-items:center;gap:8px;padding:6px 11px;border-radius:8px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250)">
+        <span style="width:7px;height:7px;border-radius:50%;background:oklch(0.6 0.2 25);animation:blink 1.4s infinite"></span>
+        <span style="font:600 11px 'JetBrains Mono',monospace;letter-spacing:1px;color:oklch(0.52 0.19 25)">LIVE</span>
+        <span style="font:500 13px 'JetBrains Mono',monospace">2026-12-14 {{ clock }}</span>
+      </div>
+    </div>
+  </header>
+
+  <section style="position:relative;width:960px;height:560px;overflow:hidden;border-radius:12px;border:1px solid oklch(0.91 0.005 250);background:oklch(1 0 0)">
+    <div style="position:absolute;left:0;top:0;width:960px;height:560px;transform-origin:0 0;transform:{{ zoomTf }};transition:transform .7s cubic-bezier(.3,.7,.2,1)">
+      <svg width="960" height="560" viewBox="0 0 960 560" style="position:absolute;inset:0;font-family:'Pretendard Variable',sans-serif">
+        <defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="oklch(0.95 0.003 250)" stroke-width="1"></path></pattern></defs>
+        <rect width="960" height="560" fill="url(#g)"></rect>
+        <rect x="40" y="26" width="880" height="9" rx="2" fill="oklch(0.93 0.004 250)"></rect>
+        <rect x="40" y="48" width="880" height="9" rx="2" fill="oklch(0.93 0.004 250)"></rect>
+        <text x="46" y="20" font-size="10" fill="oklch(0.6 0.01 250)" letter-spacing="1">RUNWAY 15L/33R · 16R/34L</text>
+        <rect x="170" y="96" width="260" height="24" rx="12" fill="oklch(0.965 0.004 250)" stroke="oklch(0.78 0.008 250)" stroke-width="1.2"></rect>
+        <text x="186" y="112" font-size="11" font-weight="600" fill="oklch(0.45 0.012 250)">탑승동</text>
+        <path d="M300 200 L300 120" stroke="oklch(0.82 0.008 250)" stroke-width="1.2" stroke-dasharray="3 3" fill="none"></path>
+        <text x="306" y="165" font-size="9.5" fill="oklch(0.62 0.01 250)">셔틀트레인</text>
+        <path d="M64 350 A260 260 0 0 1 536 350 L472 380 A190 190 0 0 0 128 380 Z" fill="oklch(0.965 0.004 250)" stroke="oklch(0.78 0.008 250)" stroke-width="1.2"></path>
+        <path d="M128 380 A190 190 0 0 1 472 380 L436 397 A150 150 0 0 0 164 397 Z" fill="oklch(0.985 0.002 250)" stroke="oklch(0.84 0.006 250)" stroke-width="1"></path>
+        <text x="300" y="300" text-anchor="middle" font-size="10" fill="oklch(0.62 0.01 250)">출국장 · 보안검색</text>
+        <text x="300" y="360" text-anchor="middle" font-size="13" font-weight="700" fill="oklch(0.4 0.012 250)">제1여객터미널</text>
+        <text x="300" y="376" text-anchor="middle" font-size="10" fill="oklch(0.6 0.01 250)">면세구역 (Airside)</text>
+        <path d="M633 385 A170 170 0 0 1 927 385 L884 410 A120 120 0 0 0 676 410 Z" fill="oklch(0.965 0.004 250)" stroke="oklch(0.78 0.008 250)" stroke-width="1.2"></path>
+        <text x="780" y="440" text-anchor="middle" font-size="13" font-weight="700" fill="oklch(0.4 0.012 250)">제2여객터미널</text>
+        <rect x="520" y="480" width="130" height="56" rx="4" fill="oklch(0.965 0.004 250)" stroke="oklch(0.78 0.008 250)" stroke-width="1.2"></rect>
+        <text x="585" y="527" text-anchor="middle" font-size="10.5" font-weight="600" fill="oklch(0.45 0.012 250)">통합물류센터</text>
+        <path d="M40 520 L500 520 M670 520 L920 520" stroke="oklch(0.9 0.004 250)" stroke-width="6" fill="none"></path>
+        <text x="46" y="545" font-size="9.5" fill="oklch(0.62 0.01 250)">공항 내부도로 (보세운송)</text>
+        <path d="M223 249 C 260 420 420 520 520 508" fill="none" stroke="{{ rc.tcenter }}" stroke-width="2" stroke-dasharray="4 8" opacity=".55" style="animation:{{ dashAnim }}"></path>
+        <path d="M300 235 A225 225 0 0 0 223 249" fill="none" stroke="{{ rc.shop }}" stroke-width="3" stroke-dasharray="8 4" style="animation:{{ dashAnim }}"></path>
+        <path d="M223 249 A225 225 0 0 1 472 315" fill="none" stroke="{{ rc.s2g }}" stroke-width="3" stroke-dasharray="8 4" style="animation:{{ dashAnim }}"></path>
+        <path d="M223 249 A225 225 0 0 0 128 315" fill="none" stroke="{{ rc.s2g }}" stroke-width="3" stroke-dasharray="8 4" style="animation:{{ dashAnim }}"></path>
+        <path d="M300 235 L300 120 L380 108" fill="none" stroke="{{ rc.s2g }}" stroke-width="2" stroke-dasharray="8 4" opacity=".7" style="animation:{{ dashAnim }}"></path>
+        <path d="M560 480 C 540 420 500 360 472 315" fill="none" stroke="{{ rc.t2g1 }}" stroke-width="3.5" stroke-dasharray="8 4" style="animation:{{ dashAnim }}"></path>
+        <path d="M610 480 C 650 420 720 360 780 325" fill="none" stroke="{{ rc.t2g2 }}" stroke-width="3.5" stroke-dasharray="8 4" style="animation:{{ dashAnim }}"></path>
+        <g transform="translate(905 92)"><circle r="13" fill="none" stroke="oklch(0.8 0.008 250)"></circle><path d="M0 -9 L4 3 L0 0 L-4 3 Z" fill="oklch(0.45 0.012 250)"></path><text y="-17" text-anchor="middle" font-size="9" font-weight="700" fill="oklch(0.45 0.012 250)">N</text></g>
+      </svg>
+
+      <sc-for list="{{ markers }}" as="m" hint-placeholder-count="0">
+        <div style="position:absolute;left:{{ m.x }}px;top:{{ m.y }}px;width:0;height:0;opacity:{{ m.op }};transition:opacity .4s">
+          <div onClick="{{ m.onSelect }}" style="position:absolute;left:0;top:0;transform:scale({{ inv }});transform-origin:0 0;transition:transform .7s cubic-bezier(.3,.7,.2,1);cursor:pointer">
+            <div style="position:absolute;left:-17px;top:-17px;width:34px;height:34px;border-radius:50%;border:2px solid {{ m.c }};animation:{{ m.pulse }};opacity:0;box-sizing:border-box"></div>
+            <div style="position:absolute;left:-17px;top:-17px;width:34px;height:34px;box-sizing:border-box;border-radius:{{ m.radius }};background:oklch(1 0 0);border:3px solid {{ m.c }};display:grid;place-items:center;box-shadow:{{ m.shadow }}">
+              <span style="font:700 11px 'JetBrains Mono',monospace;color:{{ m.tc }}">{{ m.count }}</span>
+            </div>
+            <sc-if value="{{ m.hasVoc }}" hint-placeholder-val="{{ false }}">
+              <div style="position:absolute;left:10px;top:-26px;padding:1px 5px;border-radius:9px;background:{{ m.vocBg }};color:oklch(1 0 0);font:700 9.5px 'JetBrains Mono',monospace;white-space:nowrap;box-shadow:0 1px 3px oklch(0.3 0.02 250 / 0.25)">VOC {{ m.voc }}</div>
+            </sc-if>
+            <div style="position:absolute;left:-75px;top:{{ m.lt }}px;width:150px;display:flex;justify-content:center">
+              <div style="display:flex;align-items:center;gap:5px;padding:2px 7px;border-radius:5px;background:oklch(1 0 0 / 0.92);border:1px solid oklch(0.9 0.005 250);white-space:nowrap">
+                <span style="font-size:11px;font-weight:600">{{ m.name }}</span>
+                <span style="font:600 10.5px 'JetBrains Mono',monospace;color:{{ m.tc }}">{{ m.dwell }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="position:absolute;left:14px;top:72px;display:flex;flex-direction:column;gap:8px">
+      <sc-if value="{{ hasSel }}" hint-placeholder-val="{{ false }}">
+        <button onClick="{{ clearSel }}" style="align-self:flex-start;display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:9px;border:0;background:oklch(0.25 0.015 250);font:700 13px 'Pretendard Variable',sans-serif;color:oklch(1 0 0);cursor:pointer;box-shadow:0 4px 14px oklch(0.2 0.02 250 / 0.3)" style-hover="background:oklch(0.35 0.02 250)">← 전체 도면으로 <span style="font:500 10px 'JetBrains Mono',monospace;padding:1px 5px;border-radius:3px;background:oklch(1 0 0 / 0.18)">ESC</span></button>
+      </sc-if>
+      <sc-if value="{{ noSel }}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:10px;background:oklch(1 0 0 / 0.94);border:1px solid oklch(0.91 0.005 250)">
+          <span style="font-size:11px;color:oklch(0.52 0.012 250)">실시간 구간 상태 · {{ segTotal }}개 구간</span>
+          <div style="display:flex;gap:14px">
+            <div style="display:flex;align-items:baseline;gap:5px"><span style="font:700 24px/1 'JetBrains Mono',monospace;color:oklch(0.52 0.19 25)">{{ jamCount }}</span><span style="font-size:11.5px;font-weight:600;color:oklch(0.52 0.19 25)">정체</span></div>
+            <div style="display:flex;align-items:baseline;gap:5px"><span style="font:700 24px/1 'JetBrains Mono',monospace;color:oklch(0.56 0.13 65)">{{ warnCount }}</span><span style="font-size:11.5px;font-weight:600;color:oklch(0.56 0.13 65)">주의</span></div>
+            <div style="display:flex;align-items:baseline;gap:5px"><span style="font:700 24px/1 'JetBrains Mono',monospace;color:oklch(0.5 0.12 160)">{{ okCount }}</span><span style="font-size:11.5px;font-weight:600;color:oklch(0.5 0.12 160)">원활</span></div>
+          </div>
+        </div>
+      </sc-if>
+    </div>
+
+    <div style="position:absolute;right:14px;bottom:12px;display:flex;align-items:center;gap:12px;padding:6px 10px;border-radius:7px;background:oklch(1 0 0 / 0.92);font-size:10.5px;color:oklch(0.5 0.012 250)">
+      <span style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;border:2.5px solid oklch(0.62 0.13 160);box-sizing:border-box"></span>원활 ≤110%</span>
+      <span style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;border:2.5px solid oklch(0.74 0.14 70);box-sizing:border-box"></span>주의 ≤140%</span>
+      <span style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;border:2.5px solid oklch(0.6 0.2 25);box-sizing:border-box"></span>정체 &gt;140%</span>
+      <span>● 거점 ◆ 보세운송 · 숫자 = 체류 빌 · 클릭 시 확대</span>
+    </div>
+  </section>
+
+  <aside style="height:560px;box-sizing:border-box;display:flex;flex-direction:column;border-radius:12px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250);overflow:hidden">
+    <sc-if value="{{ noSel }}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-bottom:1px solid oklch(0.93 0.004 250)">
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:14px;font-weight:700">단계별 현황</span><span style="font-size:10.5px;color:oklch(0.55 0.012 250)">체류 빌 · 평균 체류 · SLA 대비</span></div>
+        <sc-for list="{{ stages }}" as="s" hint-placeholder-count="5">
+          <div style="display:grid;grid-template-columns:20px 92px 1fr 52px 50px;align-items:center;gap:8px">
+            <span style="font:600 10.5px 'JetBrains Mono',monospace;color:oklch(0.6 0.01 250)">{{ s.no }}</span>
+            <span style="font-size:12.5px;font-weight:600">{{ s.name }}</span>
+            <div style="height:6px;border-radius:3px;background:oklch(0.95 0.004 250)"><div style="height:100%;width:{{ s.pct }}%;border-radius:3px;background:{{ s.c }}"></div></div>
+            <span style="font:600 12px 'JetBrains Mono',monospace;text-align:right">{{ s.count }}</span>
+            <span style="font:600 11px 'JetBrains Mono',monospace;text-align:right;color:{{ s.tc }}">{{ s.dwell }}</span>
+          </div>
+        </sc-for>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;padding:16px 18px;flex:1">
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:14px;font-weight:700">정체 구간 TOP 5</span><span style="font-size:10.5px;color:oklch(0.55 0.012 250)">평균 체류 / SLA(분)</span></div>
+        <sc-for list="{{ top5 }}" as="t" hint-placeholder-count="5">
+          <div onClick="{{ t.onSelect }}" style="display:grid;grid-template-columns:14px 1fr 96px 60px;align-items:center;gap:10px;cursor:pointer;padding:8px 0;border-top:1px solid oklch(0.94 0.004 250)" style-hover="background:oklch(0.98 0.004 250)">
+            <span style="font:600 11px 'JetBrains Mono',monospace;color:oklch(0.6 0.01 250)">{{ t.rank }}</span>
+            <div style="display:flex;flex-direction:column;gap:1px;min-width:0"><span style="font-size:12.5px;font-weight:600">{{ t.name }}</span><span style="font-size:10.5px;color:oklch(0.58 0.01 250)">{{ t.stage }} · {{ t.count }}건</span></div>
+            <div style="position:relative;height:6px;border-radius:3px;background:oklch(0.95 0.004 250)">
+              <div style="height:100%;width:{{ t.pct }}%;border-radius:3px;background:{{ t.c }}"></div>
+              <div style="position:absolute;left:{{ t.slaPct }}%;top:-3px;width:1.5px;height:12px;background:oklch(0.35 0.015 250)"></div>
+            </div>
+            <span style="font:500 11.5px 'JetBrains Mono',monospace;text-align:right"><span style="font-weight:700;color:{{ t.tc }}">{{ t.dwell }}</span> / {{ t.sla }}</span>
+          </div>
+        </sc-for>
+        <span style="margin-top:auto;font-size:11px;color:oklch(0.58 0.01 250)">도면의 구간 또는 목록을 클릭하면 해당 구간이 확대되고 상세 데이터가 표시됩니다.</span>
+      </div>
+    </sc-if>
+    <sc-if value="{{ hasSel }}" hint-placeholder-val="{{ false }}">
+      <div style="display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-bottom:1px solid oklch(0.93 0.004 250)">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:11px;color:oklch(0.55 0.012 250)">{{ sel.stage }} · {{ sel.place }}</span>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-size:11px;font-weight:700;padding:2px 9px;border-radius:20px;background:{{ sel.bg }};color:{{ sel.tc }}">{{ sel.lvT }}</span>
+            <button onClick="{{ clearSel }}" style="padding:4px 10px;border-radius:6px;border:1px solid oklch(0.86 0.006 250);background:oklch(1 0 0);font:600 11px 'Pretendard Variable',sans-serif;color:oklch(0.3 0.015 250);cursor:pointer" style-hover="background:oklch(0.96 0.004 250)">전체 보기 ✕</button>
+          </div>
+        </div>
+        <div style="font-size:19px;font-weight:700;letter-spacing:-0.3px">{{ sel.name }}</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+          <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:10.5px;color:oklch(0.55 0.012 250)">체류 빌</span><span style="font:600 18px 'JetBrains Mono',monospace">{{ sel.count }}</span></div>
+          <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:10.5px;color:oklch(0.55 0.012 250)">평균 체류</span><span style="font:600 18px 'JetBrains Mono',monospace">{{ sel.dwell }}</span></div>
+          <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:10.5px;color:oklch(0.55 0.012 250)">SLA</span><span style="font:600 18px 'JetBrains Mono',monospace">{{ sel.sla }}</span></div>
+          <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:10.5px;color:oklch(0.55 0.012 250)">SLA 대비</span><span style="font:600 18px 'JetBrains Mono',monospace;color:{{ sel.tc }}">{{ sel.ratio }}</span></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px">
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:oklch(0.55 0.012 250)"><span>최근 8시간 체류 빌 추이</span><span>07–14시</span></div>
+          <div style="display:flex;align-items:flex-end;gap:4px;height:34px">
+            <sc-for list="{{ sel.trend }}" as="b" hint-placeholder-count="8"><div style="flex:1;height:{{ b.h }}%;border-radius:2px;background:{{ b.c }}"></div></sc-for>
+          </div>
+        </div>
+      </div>
+      <div style="flex:1;overflow:auto;padding:12px 18px 6px;display:flex;flex-direction:column">
+        <div style="display:grid;grid-template-columns:1fr 62px 78px 86px 30px 32px;gap:6px;padding-bottom:6px;font-size:10px;color:oklch(0.58 0.01 250);border-bottom:1px solid oklch(0.92 0.004 250)"><span>처리상태</span><span>판매형태</span><span>빌상태</span><span>상품위치</span><span style="text-align:right">건</span><span style="text-align:right">분</span></div>
+        <sc-for list="{{ sel.rows }}" as="r" hint-placeholder-count="4">
+          <div style="display:grid;grid-template-columns:1fr 62px 78px 86px 30px 32px;gap:6px;align-items:center;padding:6px 0;font-size:11px;border-bottom:1px solid oklch(0.95 0.003 250)">
+            <span style="display:flex;flex-direction:column;gap:1px;min-width:0"><span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.state }}</span><span style="font-size:9.5px;color:{{ r.stc }}">{{ r.stage }}</span></span>
+            <span style="color:oklch(0.45 0.012 250)">{{ r.type }}</span>
+            <span style="font:500 10.5px 'JetBrains Mono',monospace">{{ r.bill }}</span>
+            <span style="font:500 10.5px 'JetBrains Mono',monospace">{{ r.loc }}</span>
+            <span style="font:600 11px 'JetBrains Mono',monospace;text-align:right">{{ r.n }}</span>
+            <span style="font:700 11px 'JetBrains Mono',monospace;text-align:right;color:{{ r.tc }}">{{ r.d }}</span>
+          </div>
+        </sc-for>
+      </div>
+      <div style="padding:12px 18px 16px;border-top:1px solid oklch(0.93 0.004 250);display:flex;flex-direction:column;gap:4px;background:oklch(0.985 0.003 250)">
+        <span style="font-size:10.5px;font-weight:700;color:oklch(0.45 0.012 250)">구간 분석</span>
+        <span style="font-size:12px;line-height:1.55;color:oklch(0.3 0.015 250);text-wrap:pretty">{{ sel.note }}</span>
+      </div>
+    </sc-if>
+  </aside>
+
+  <div style="grid-column:1 / 3;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px">
+    <div style="display:flex;flex-direction:column;gap:6px;padding:16px 18px;border-radius:12px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250)">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
+        <span style="font-size:14px;font-weight:700">처리상태 × 시간대 체류 히트맵</span>
+        <div style="display:flex;align-items:center;gap:4px;font-size:10px;color:oklch(0.55 0.012 250)">
+          <span style="margin-right:2px">SLA 대비 낮음</span>
+          <sc-for list="{{ palette }}" as="p" hint-placeholder-count="6"><span style="width:14px;height:8px;border-radius:2px;background:{{ p }}"></span></sc-for>
+          <span style="margin-left:2px">높음 · 15시 이후 예측</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:136px repeat(15,minmax(0,1fr));gap:2px">
+        <span></span>
+        <sc-for list="{{ hours }}" as="h" hint-placeholder-count="15"><span style="font:500 9.5px 'JetBrains Mono',monospace;text-align:center;color:{{ h.c }};font-weight:{{ h.w }}">{{ h.t }}</span></sc-for>
+      </div>
+      <sc-for list="{{ heat }}" as="r" hint-placeholder-count="17">
+        <div style="display:grid;grid-template-columns:136px repeat(15,minmax(0,1fr));gap:2px;align-items:center">
+          <span style="font-size:11px;color:oklch(0.35 0.015 250);white-space:nowrap;display:flex;align-items:center;gap:6px"><span style="width:3px;height:11px;border-radius:1px;background:{{ r.sc }}"></span>{{ r.name }}</span>
+          <sc-for list="{{ r.cells }}" as="c" hint-placeholder-count="15">
+            <div title="{{ c.title }}" style="height:14px;border-radius:2px;background:{{ c.bg }};opacity:{{ c.op }};outline:{{ c.ol }};outline-offset:-1px"></div>
+          </sc-for>
+        </div>
+      </sc-for>
+      <div style="display:flex;gap:12px;margin-top:6px;font-size:10px;color:oklch(0.55 0.012 250)">
+        <sc-for list="{{ stageKeys }}" as="k" hint-placeholder-count="5"><span style="display:flex;align-items:center;gap:5px"><span style="width:3px;height:10px;border-radius:1px;background:{{ k.c }}"></span>{{ k.name }}</span></sc-for>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:6px;padding:16px 18px;border-radius:12px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250);min-width:0">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
+        <span style="font-size:14px;font-weight:700">빌상태 × 상품위치</span>
+        <span style="font-size:10px;color:oklch(0.55 0.012 250)">체류 빌 건수 · 테두리 = 체류 상태 · 하단 = 구분</span>
+      </div>
+      <div style="display:grid;grid-template-columns:84px repeat(15,minmax(0,1fr));gap:2px;font:500 9px/1.25 'JetBrains Mono',monospace;color:oklch(0.55 0.012 250)">
+        <span></span>
+        <sc-for list="{{ locCols }}" as="l" hint-placeholder-count="15"><span style="text-align:center">{{ l.code }}<br><span style="font-family:'Pretendard Variable',sans-serif">{{ l.name }}</span></span></sc-for>
+      </div>
+      <sc-for list="{{ matrix }}" as="r" hint-placeholder-count="8">
+        <div style="display:grid;grid-template-columns:84px repeat(15,minmax(0,1fr));gap:2px;align-items:stretch">
+          <span style="font-size:11px;display:flex;align-items:center;gap:5px;white-space:nowrap"><span style="font:500 9.5px 'JetBrains Mono',monospace;color:oklch(0.6 0.01 250)">{{ r.code }}</span>{{ r.name }}</span>
+          <sc-for list="{{ r.cells }}" as="c" hint-placeholder-count="15">
+            <div style="height:30px;box-sizing:border-box;border-radius:3px;background:{{ c.bg }};border:{{ c.bd }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px">
+              <span style="font:700 10.5px/1 'JetBrains Mono',monospace;color:{{ c.fg }}">{{ c.n }}</span>
+              <span style="font-size:8.5px;line-height:1;color:{{ c.tc }}">{{ c.tag }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </sc-for>
+      <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;padding-top:8px;border-top:1px solid oklch(0.94 0.004 250);font-size:10.5px;color:oklch(0.5 0.012 250)">
+        <span><b style="color:oklch(0.3 0.015 250)">주문</b> 00 매출 + 00 매장/01 점창고/02 통물창고</span>
+        <span><b style="color:oklch(0.3 0.015 250)">보세운송신고</b> 02 면장확정 + 21/23 →인도장</span>
+        <span><b style="color:oklch(0.3 0.015 250)">인도장 대기</b> 02 면장확정 + 31 인도장</span>
+        <span><b style="color:oklch(0.3 0.015 250)">수령</b> 04 고객인도 + 41 고객</span>
+        <span><b style="color:oklch(0.3 0.015 250)">창고작업</b> 그 외 전체</span>
+      </div>
+    </div>
+  </div>
+
+  <div style="grid-column:1 / 3;display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-radius:12px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250)">
+    <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <div style="display:flex;align-items:baseline;gap:10px"><span style="font-size:15px;font-weight:700">VOC × 정체 연계 인사이트</span><span style="font-size:11px;color:oklch(0.55 0.012 250)">앱 리뷰 · 콜센터 · 챗봇 · 인도장 현장 VOC 실시간 연동 · 최근 1시간</span></div>
+      <div style="display:flex;gap:18px;font-size:11.5px;color:oklch(0.5 0.012 250)">
+        <span>VOC <b style="font:700 15px 'JetBrains Mono',monospace;color:oklch(0.22 0.015 250)">{{ vocTotal }}</b>건</span>
+        <span>평시 대비 <b style="font:700 15px 'JetBrains Mono',monospace;color:oklch(0.52 0.19 25)">{{ vocDelta }}</b></span>
+        <span>정체 구간 연관 <b style="font:700 15px 'JetBrains Mono',monospace;color:oklch(0.22 0.015 250)">{{ vocJamShare }}</b></span>
+        <span>체류–VOC 상관 r <b style="font:700 15px 'JetBrains Mono',monospace;color:oklch(0.22 0.015 250)">{{ vocCorr }}</b></span>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);gap:20px">
+      <div style="display:flex;flex-direction:column;min-width:0">
+        <div style="display:grid;grid-template-columns:1fr 54px 92px 64px 1.1fr;gap:8px;padding-bottom:6px;font-size:10px;color:oklch(0.58 0.01 250);border-bottom:1px solid oklch(0.92 0.004 250)"><span>구간</span><span>상태</span><span>VOC 1h · 평시</span><span style="text-align:right">SLA 대비</span><span>주요 키워드</span></div>
+        <sc-for list="{{ vocRows }}" as="v" hint-placeholder-count="8">
+          <div onClick="{{ v.onSelect }}" style="display:grid;grid-template-columns:1fr 54px 92px 64px 1.1fr;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid oklch(0.95 0.003 250);font-size:11.5px;cursor:pointer" style-hover="background:oklch(0.98 0.004 250)">
+            <span style="font-weight:600;white-space:nowrap">{{ v.name }}</span>
+            <span style="font-size:10.5px;font-weight:700;color:{{ v.tc }}">{{ v.lvT }}</span>
+            <span style="display:flex;align-items:center;gap:6px"><span style="flex:1;position:relative;height:6px;border-radius:3px;background:oklch(0.95 0.004 250)"><span style="position:absolute;left:0;top:0;bottom:0;width:{{ v.pct }}%;border-radius:3px;background:{{ v.c }}"></span><span style="position:absolute;left:{{ v.basePct }}%;top:-3px;width:1.5px;height:12px;background:oklch(0.35 0.015 250)"></span></span><span style="font:700 11px 'JetBrains Mono',monospace;min-width:18px;text-align:right">{{ v.n }}</span></span>
+            <span style="font:600 11px 'JetBrains Mono',monospace;text-align:right;color:{{ v.tc }}">{{ v.ratio }}</span>
+            <span style="display:flex;gap:4px;flex-wrap:wrap"><sc-for list="{{ v.kw }}" as="k" hint-placeholder-count="2"><span style="padding:1px 6px;border-radius:4px;background:oklch(0.96 0.004 250);font-size:10.5px;color:oklch(0.4 0.012 250)">{{ k }}</span></sc-for></span>
+          </div>
+        </sc-for>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div style="display:flex;justify-content:space-between;font-size:10.5px;color:oklch(0.55 0.012 250)"><span>통물→T1 체류 vs VOC · 10분 단위</span><span style="display:flex;gap:10px"><span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:2px;background:oklch(0.85 0.03 25)"></span>체류</span><span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:2px;background:oklch(0.3 0.015 250)"></span>VOC</span></span></div>
+          <div style="position:relative;display:flex;align-items:flex-end;gap:3px;height:70px;padding-bottom:14px">
+            <sc-for list="{{ lagBars }}" as="b" hint-placeholder-count="12">
+              <div style="flex:1;position:relative;height:100%;display:flex;align-items:flex-end">
+                <div style="width:100%;height:{{ b.dh }}%;border-radius:2px 2px 0 0;background:{{ b.dc }}"></div>
+                <div style="position:absolute;left:50%;bottom:{{ b.vh }}%;width:6px;height:6px;margin-left:-3px;margin-bottom:-3px;border-radius:50%;background:oklch(0.3 0.015 250)"></div>
+                <span style="position:absolute;left:50%;bottom:-14px;transform:translateX(-50%);font:500 8.5px 'JetBrains Mono',monospace;color:oklch(0.6 0.01 250);white-space:nowrap">{{ b.t }}</span>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+        <sc-for list="{{ insights }}" as="i" hint-placeholder-count="3">
+          <div style="display:flex;flex-direction:column;gap:3px;padding:9px 11px;border-radius:8px;background:{{ i.bg }}">
+            <span style="display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:{{ i.tc }}"><span>{{ i.title }}</span><span style="font:700 11px 'JetBrains Mono',monospace;white-space:nowrap">{{ i.metric }}</span></span>
+            <span style="font-size:11.5px;line-height:1.5;color:oklch(0.32 0.015 250);text-wrap:pretty">{{ i.body }}</span>
+          </div>
+        </sc-for>
+      </div>
+
+      <div style="display:flex;flex-direction:column;min-width:0">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;padding-bottom:6px;border-bottom:1px solid oklch(0.92 0.004 250)"><span style="font-size:11px;font-weight:700">실시간 VOC 피드</span><span style="display:flex;align-items:center;gap:5px;font-size:10.5px;color:oklch(0.55 0.012 250)"><span style="width:6px;height:6px;border-radius:50%;background:oklch(0.62 0.13 160);animation:blink 1.4s infinite"></span>수신 중</span></div>
+        <sc-for list="{{ vocFeed }}" as="f" hint-placeholder-count="6">
+          <div style="display:flex;flex-direction:column;gap:3px;padding:7px 0;border-bottom:1px solid oklch(0.95 0.003 250)">
+            <div style="display:flex;align-items:center;gap:6px;font-size:10px">
+              <span style="font:500 10px 'JetBrains Mono',monospace;color:oklch(0.55 0.012 250)">{{ f.t }}</span>
+              <span style="padding:1px 5px;border-radius:3px;background:oklch(0.96 0.004 250);color:oklch(0.4 0.012 250)">{{ f.ch }}</span>
+              <span style="font-weight:700;color:{{ f.sc }}">{{ f.sent }}</span>
+              <span style="margin-left:auto;font-weight:600;color:{{ f.lc }}">{{ f.where }} · {{ f.lvT }}</span>
+            </div>
+            <span style="font-size:11.5px;line-height:1.45;color:oklch(0.28 0.015 250)">{{ f.msg }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </div>
+  </div>
+
+  <div style="grid-column:1 / 3;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr);gap:12px">
+    <div style="display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-radius:12px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250)">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:14px;font-weight:700">지연 원인 분석</span><span style="font-size:10.5px;color:oklch(0.55 0.012 250)">최근 90일 패턴 매칭 · 신뢰도 0.86</span></div>
+      <div style="display:flex;flex-direction:column;gap:3px">
+        <span style="font-size:13px;font-weight:700;color:oklch(0.5 0.19 25)">통물→T1 보세운송 체류 68분 (SLA 35분)</span>
+        <span style="font-size:12px;line-height:1.55;color:oklch(0.35 0.015 250);text-wrap:pretty">원패킹(13) 적체분이 14시대에 일괄 면장확정되면서 인도장행 차량 대기가 누적되고 있습니다. T1 인도장 동으로 정체가 전이되는 중입니다.</span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:7px">
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;color:oklch(0.55 0.012 250)"><span>단계별 체류 · 현재 vs 최근 4주 동시간대</span><span style="display:flex;gap:10px"><span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:2px;background:oklch(0.3 0.015 250)"></span>현재</span><span style="display:flex;align-items:center;gap:4px"><span style="width:8px;height:8px;border-radius:2px;background:oklch(0.85 0.006 250)"></span>평시</span></span></div>
+        <sc-for list="{{ compare }}" as="c" hint-placeholder-count="4">
+          <div style="display:grid;grid-template-columns:78px 1fr 64px;gap:8px;align-items:center">
+            <span style="font-size:11.5px">{{ c.name }}</span>
+            <div style="display:flex;flex-direction:column;gap:2px">
+              <div style="height:6px;border-radius:2px;width:{{ c.now }}%;background:{{ c.c }}"></div>
+              <div style="height:6px;border-radius:2px;width:{{ c.base }}%;background:oklch(0.88 0.005 250)"></div>
+            </div>
+            <span style="font:600 11px 'JetBrains Mono',monospace;text-align:right;color:{{ c.tc }}">{{ c.delta }}</span>
+          </div>
+        </sc-for>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <span style="font-size:10.5px;color:oklch(0.55 0.012 250)">기여 요인</span>
+        <sc-for list="{{ factors }}" as="f" hint-placeholder-count="4">
+          <div style="display:grid;grid-template-columns:1fr 34px;gap:8px;align-items:baseline;font-size:11.5px">
+            <span><b style="font-weight:600">{{ f.name }}</b> <span style="color:oklch(0.55 0.012 250)">· {{ f.note }}</span></span>
+            <span style="font:700 11.5px 'JetBrains Mono',monospace;text-align:right">{{ f.pct }}%</span>
+          </div>
+        </sc-for>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:8px;background:oklch(0.97 0.012 245)">
+        <span style="font-size:10.5px;font-weight:700;color:oklch(0.45 0.13 245)">권고 조치</span>
+        <span style="font-size:11.5px;line-height:1.5">통물→T1 보세운송 1회 추가 배차 · 예상 체류 68 → 41분</span>
+        <span style="font-size:11.5px;line-height:1.5">원패킹 인력 2명 재배치 · 15:30 T1 인도장 동 정체 전이 차단</span>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div style="display:flex;flex-direction:column;gap:9px;padding:16px 18px;border-radius:12px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250)">
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:14px;font-weight:700">판매형태별 비교</span><span style="font-size:10.5px;color:oklch(0.55 0.012 250)">주문→인도장 리드타임</span></div>
+        <sc-for list="{{ salesTypes }}" as="s" hint-placeholder-count="3">
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <div style="display:flex;justify-content:space-between;font-size:11.5px"><span style="font-weight:600">{{ s.name }}</span><span style="color:oklch(0.5 0.012 250)">처리 중 <b style="font-family:'JetBrains Mono',monospace;color:oklch(0.25 0.015 250)">{{ s.cnt }}</b> · <b style="font-family:'JetBrains Mono',monospace;color:{{ s.tc }}">{{ s.min }}분</b></span></div>
+            <div style="height:6px;border-radius:3px;background:oklch(0.95 0.004 250)"><div style="height:100%;width:{{ s.pct }}%;border-radius:3px;background:{{ s.c }}"></div></div>
+          </div>
+        </sc-for>
+      </div>
+      <div style="flex:1;display:flex;flex-direction:column;gap:9px;padding:16px 18px;border-radius:12px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250)">
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:14px;font-weight:700">미인도 현황</span><span style="font:700 13px 'JetBrains Mono',monospace;color:oklch(0.52 0.19 25)">{{ missTotal }}건</span></div>
+        <sc-for list="{{ missBy }}" as="m" hint-placeholder-count="4">
+          <div style="display:grid;grid-template-columns:86px 1fr 26px;gap:8px;align-items:center;font-size:11.5px">
+            <span>{{ m.name }}</span>
+            <div style="height:6px;border-radius:3px;background:oklch(0.95 0.004 250)"><div style="height:100%;width:{{ m.pct }}%;border-radius:3px;background:oklch(0.6 0.2 25)"></div></div>
+            <span style="font:600 11px 'JetBrains Mono',monospace;text-align:right">{{ m.n }}</span>
+          </div>
+        </sc-for>
+        <div style="display:flex;flex-wrap:wrap;gap:4px 12px;padding-top:8px;border-top:1px solid oklch(0.94 0.004 250);font-size:10.5px;color:oklch(0.5 0.012 250)">
+          <span>사유 · 탑승구 변경 6 · 시간 부족 5 · 미방문 3</span><span>반입면장 처리 중 · 06 등록 13 / 07 확정 7</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:6px;padding:16px 18px;border-radius:12px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250)">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:14px;font-weight:700">출국 임박 리스크</span><span style="font-size:11px;font-weight:700;color:oklch(0.52 0.19 25)">120분 내 미도착 {{ riskTotal }}건</span></div>
+      <sc-for list="{{ flights }}" as="f" hint-placeholder-count="6">
+        <div style="display:grid;grid-template-columns:56px 1fr 28px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid oklch(0.94 0.004 250)">
+          <div style="display:flex;flex-direction:column;gap:1px"><span style="font:700 11.5px 'JetBrains Mono',monospace">{{ f.no }}</span><span style="font:600 10.5px 'JetBrains Mono',monospace;color:{{ f.tc }}">{{ f.time }} · {{ f.left }}</span></div>
+          <div style="display:flex;flex-direction:column;gap:1px;min-width:0"><span style="font-size:11.5px;font-weight:600">{{ f.dest }} · {{ f.gate }}</span><span style="font-size:10.5px;color:oklch(0.55 0.012 250);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">현재 {{ f.where }}</span></div>
+          <span style="font:700 12px 'JetBrains Mono',monospace;text-align:right;color:{{ f.tc }}">{{ f.n }}</span>
+        </div>
+      </sc-for>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:6px;padding:16px 18px;border-radius:12px;background:oklch(1 0 0);border:1px solid oklch(0.91 0.005 250);min-width:0">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:14px;font-weight:700">실시간 이벤트 로그</span><span style="display:flex;align-items:center;gap:5px;font-size:10.5px;color:oklch(0.55 0.012 250)"><span style="width:6px;height:6px;border-radius:50%;background:oklch(0.62 0.13 160);animation:blink 1.4s infinite"></span>수신 중</span></div>
+      <sc-for list="{{ events }}" as="e" hint-placeholder-count="8">
+        <div style="display:grid;grid-template-columns:52px 38px 1fr;gap:8px;align-items:baseline;padding:6px 0;border-top:1px solid oklch(0.94 0.004 250);font-size:11px">
+          <span style="font:500 10.5px 'JetBrains Mono',monospace;color:oklch(0.55 0.012 250)">{{ e.t }}</span>
+          <span style="font-size:10px;font-weight:700;color:{{ e.c }}">{{ e.tag }}</span>
+          <span style="line-height:1.4;min-width:0">{{ e.msg }}</span>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1400},&quot;zoom&quot;:{&quot;editor&quot;:&quot;range&quot;,&quot;min&quot;:1.6,&quot;max&quot;:3.5,&quot;step&quot;:0.1,&quot;default&quot;:2.4,&quot;tsType&quot;:&quot;number&quot;,&quot;section&quot;:&quot;도면&quot;},&quot;animateFlow&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;도면&quot;},&quot;liveUpdate&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;데이터&quot;}}">
+class Component extends DCLogic {
+  static LV = {
+    ok: { c: 'oklch(0.62 0.13 160)', tc: 'oklch(0.5 0.12 160)', bg: 'oklch(0.95 0.04 160)', t: '원활' },
+    warn: { c: 'oklch(0.74 0.14 70)', tc: 'oklch(0.56 0.13 65)', bg: 'oklch(0.96 0.05 85)', t: '주의' },
+    jam: { c: 'oklch(0.6 0.2 25)', tc: 'oklch(0.52 0.19 25)', bg: 'oklch(0.95 0.035 25)', t: '정체' },
+  };
+  static STAGES = ['주문', '창고작업', '보세운송신고', '인도장 대기', '수령'];
+  static STAGE_C = ['oklch(0.62 0.1 245)', 'oklch(0.6 0.1 295)', 'oklch(0.62 0.09 200)', 'oklch(0.66 0.12 60)', 'oklch(0.62 0.11 155)'];
+  static CL = [
+    { id: 'shop', name: 'T1 면세매장', place: '제1여객터미널 면세구역', stage: 0, x: 300, y: 235, lt: -44, sla: 15, route: true,
+      note: '14시 대면 판매 피크로 판매 직후 Picking 대기가 소폭 늘었으나 SLA 이내입니다.',
+      rows: [['판매','대면','00 매출','00 매장',22,6],['판매','전시점','00 매출','01 점창고',14,7],['Picking','전시점','00 매출','01 점창고',11,12],['Picking 검수','전시점','00 매출','11 점미래보세',9,10]] },
+    { id: 'shopwh', name: 'T1 점창고·점보세', place: '제1여객터미널 후방', stage: 1, x: 223, y: 249, lt: 22, sla: 22,
+      note: '면장등록(01) 단계 체류가 평시 대비 +6분. 세관 면장확정 처리 대기 영향입니다.',
+      rows: [['상품보세접수','대면','00 매출','11 점미래보세',12,9],['미래보세 Rack(점)','대면','00 매출','11 점미래보세',21,18],['미래보세 Rack(점)','전시점','00 매출','11 점미래보세',16,22],['최초운송면장등록(점)','대면','01 면장등록','11 점미래보세',10,26],['최초운송면장등록(점)','전시점','01 면장등록','11 점미래보세',9,27],['최초운송면장확정(점)','대면','02 면장확정','22 점→통물',6,14]] },
+    { id: 'tcenter', name: '통합물류센터', place: '공항물류단지', stage: 1, x: 585, y: 500, lt: -44, sla: 22,
+      note: '원패킹(13) 체류 41~44분으로 SLA 2배. 14시대 면장등록 건이 평시 대비 2.1배 몰려 일괄 처리 중입니다.',
+      rows: [['판매','전시통물','00 매출','02 통물창고',24,7],['Picking','전시통물','00 매출','02 통물창고',19,16],['Picking 검수','전시통물','00 매출','12 통물미래보세',15,14],['점보세운송반입(통물)','대면·전시점','03 이동확정','12 통물미래보세',18,21],['미래보세 Rack(통물)','대면·전시점','03 이동확정','12 통물미래보세',14,26],['미래보세 Rack(통물)','전시통물','00 매출','12 통물미래보세',27,29],['원패킹(통물)','대면·전시점','03 이동확정','13 원패킹확정',34,41],['원패킹(통물)','전시통물','00 매출','13 원패킹확정',35,44],['최초운송면장등록(통물)','대면·전시점','01 면장등록','13 원패킹확정',27,38],['최초운송면장등록(통물)','전시통물','01 면장등록','13 원패킹확정',19,35]] },
+    { id: 's2g', name: '점→인도장', place: '터미널 내부 보세운송', stage: 2, x: 395, y: 256, lt: -44, sla: 35, diamond: true,
+      note: '터미널 내부 운송은 정상 범위입니다. 탑승동 셔틀 연계분만 5분 지연.',
+      rows: [['최초운송면장확정(점)','대면','02 면장확정','21 점→인도장',21,28],['최초운송면장확정(점)','전시점','02 면장확정','21 점→인도장',17,33]] },
+    { id: 't2g1', name: '통물→T1', place: '공항 내부도로 보세운송', stage: 2, x: 527, y: 400, lt: 22, sla: 35, diamond: true,
+      note: '배차 간격이 평시 20분에서 45분으로 늘어 면장확정(23) 빌이 상차 대기 중입니다. 1회 추가 배차 시 체류 68→41분 예상.',
+      rows: [['최초운송면장확정(통물)','대면·전시점','02 면장확정','23 통물→인도장',48,64],['최초운송면장확정(통물)','전시통물','02 면장확정','23 통물→인도장',53,71]] },
+    { id: 't2g2', name: '통물→T2', place: '공항 내부도로 보세운송', stage: 2, x: 690, y: 398, lt: 22, sla: 35, diamond: true,
+      note: 'T2행은 배차 정상이나 통물센터 원패킹 지연분이 순차 유입되어 주의 단계입니다.',
+      rows: [['최초운송면장확정(통물)','대면·전시점','02 면장확정','23 통물→인도장',22,38],['최초운송면장확정(통물)','전시통물','02 면장확정','23 통물→인도장',19,42]] },
+    { id: 'gT1E', name: 'T1 인도장 동', place: '제1여객터미널 동측', stage: 3, x: 472, y: 315, lt: 22, sla: 60,
+      note: '통물→T1 지연분 도착이 15시 전후 집중 예상. 접수·Rack 인력 1명 추가 권고.',
+      rows: [['인도장접수및 Rack','대면','02 면장확정','31 인도장',46,72],['인도장접수및 Rack','전시점','02 면장확정','31 인도장',38,78],['인도장접수및 Rack','전시통물','02 면장확정','31 인도장',41,84],['인도','전체','04 고객인도','41 고객',64,0],['미인도','전체','05 미인도','31 인도장',6,0],['인도장면장등록','전체','06 반입면장등록','51 점보세반입중',5,0],['인도장면장확정','전체','07 반입면장확정','61 점보세반입',3,0]] },
+    { id: 'gT1W', name: 'T1 인도장 서', place: '제1여객터미널 서측', stage: 3, x: 128, y: 315, lt: 22, sla: 60,
+      note: '정상 운영 중입니다.',
+      rows: [['인도장접수및 Rack','대면','02 면장확정','31 인도장',35,52],['인도장접수및 Rack','전시점','02 면장확정','31 인도장',29,49],['인도장접수및 Rack','전시통물','02 면장확정','31 인도장',24,58],['인도','전체','04 고객인도','41 고객',48,0],['미인도','전체','05 미인도','31 인도장',4,0]] },
+    { id: 'gCon', name: '탑승동 인도장', place: '탑승동', stage: 3, x: 380, y: 108, lt: 22, sla: 60,
+      note: '셔틀트레인 연계 지연으로 점→인도장 도착이 5분가량 늦어지고 있습니다.',
+      rows: [['인도장접수및 Rack','대면','02 면장확정','31 인도장',18,44],['인도장접수및 Rack','전시점','02 면장확정','31 인도장',12,47],['인도장접수및 Rack','전시통물','02 면장확정','31 인도장',14,52],['인도','전체','04 고객인도','41 고객',22,0],['미인도','전체','05 미인도','31 인도장',2,0]] },
+    { id: 'gT2', name: 'T2 인도장', place: '제2여객터미널', stage: 3, x: 780, y: 325, lt: 22, sla: 60,
+      note: '전시통물 비중이 높아 체류가 길어지는 경향. 반입면장 처리 9건 진행 중.',
+      rows: [['인도장접수및 Rack','대면','02 면장확정','31 인도장',31,55],['인도장접수및 Rack','전시점','02 면장확정','31 인도장',24,58],['인도장접수및 Rack','전시통물','02 면장확정','31 인도장',29,68],['인도','전체','04 고객인도','41 고객',48,0],['미인도','전체','05 미인도','31 인도장',5,0],['인도장면장등록','전체','06 반입면장등록','52 통물보세반입중',8,0],['인도장면장확정','전체','07 반입면장확정','62 통물보세반입',4,0]] },
+  ];
+  static STATES = ['판매','Picking','Picking 검수','상품보세접수','미래보세 Rack(점)','최초운송면장등록(점)','최초운송면장확정(점)','점보세운송반입(통물)','미래보세 Rack(통물)','원패킹(통물)','최초운송면장등록(통물)','최초운송면장확정(통물)','인도장접수및 Rack','인도','미인도','인도장면장등록','인도장면장확정'];
+  static STATE_ST = [0,0,0,1,1,1,2,1,1,1,1,2,3,4,1,1,1];
+  static HOT = { '원패킹(통물)': [14, 1.1], '최초운송면장확정(통물)': [14.8, 1.25], '최초운송면장등록(통물)': [14.2, 0.8], '인도장접수및 Rack': [15.5, 0.6], '미인도': [16, 0.6], '최초운송면장등록(점)': [13.5, 0.4] };
+  static PAL = ['oklch(0.965 0.008 240)','oklch(0.9 0.04 205)','oklch(0.82 0.08 170)','oklch(0.86 0.12 95)','oklch(0.76 0.15 55)','oklch(0.62 0.2 25)'];
+  static LOCS = [['00','매장'],['01','점창고'],['02','통물'],['11','점보세'],['12','통보세'],['13','원패킹'],['21','점→인'],['22','점→통'],['23','통→인'],['31','인도장'],['41','고객'],['51','점반입중'],['52','통반입중'],['61','점반입'],['62','통반입']];
+  static BILLS = [['00','매출'],['01','면장등록'],['02','면장확정'],['03','이동확정'],['04','고객인도'],['05','미인도'],['06','반입등록'],['07','반입확정']];
+
+  static VOC = {
+    shop: [3, 3, ['결제 대기', 'Picking 지연']], shopwh: [2, 2, ['상품 확인']], tcenter: [6, 2, ['배송 상태 조회', '출고 지연']],
+    s2g: [2, 2, ['인도장 위치']], t2g1: [19, 4, ['상품 미도착', '탑승 시간', '대기 안내']], t2g2: [7, 3, ['상품 미도착', '지연 안내']],
+    gT1E: [24, 7, ['대기 줄', '번호표', '탑승 임박']], gT1W: [5, 5, ['인도장 위치']], gCon: [6, 3, ['셔틀 지연', '인도장 위치']], gT2: [11, 6, ['대기 줄', '반입 문의']],
+  };
+  static VOC_MSG = {
+    t2g1: ['출발 1시간 남았는데 앱에 아직 "운송 중"으로 나와요', '인도장 갔더니 상품이 아직 안 왔다고 기다리래요', '탑승 시간이 다가오는데 상품 언제 도착하나요?'],
+    gT1E: ['인도장 동편 줄이 너무 길어요, 30분째 대기 중', '번호표 순서가 안 맞는 것 같아요', '탑승 마감 임박인데 먼저 받을 수 없나요?'],
+    gT2: ['T2 인도장 대기가 길어요', '반입된 상품 재수령 가능한가요?'],
+    t2g2: ['T2 인도장 상품 준비 중이라고만 떠요'],
+    tcenter: ['주문 상태가 1시간째 "출고 준비"에서 안 바뀌어요'],
+    gCon: ['탑승동 인도장 위치를 못 찾겠어요', '셔틀 타고 왔는데 상품이 아직 안 왔대요'],
+    shop: ['계산 대기 줄이 좀 있었어요'],
+  };
+  static CH = ['앱 리뷰', '콜센터', '챗봇', '인도장 현장'];
+
+  state = { sec: 14 * 3600 + 32 * 60 + 7, sel: null, live: {}, events: null, voc: null, vocFeed: null };
+
+  makeVoc(sec) {
+    const C = Component, keys = ['t2g1', 't2g1', 'gT1E', 'gT1E', 'gT1E', 'gT2', 't2g2', 'tcenter', 'gCon', 'shop'];
+    const id = keys[Math.floor(Math.random() * keys.length)], msgs = C.VOC_MSG[id];
+    const neg = Math.random() < 0.8;
+    return { id, t: this.fmt(sec), ch: C.CH[Math.floor(Math.random() * 4)], neg, msg: msgs[Math.floor(Math.random() * msgs.length)] };
+  }
+
+  stageOf(bill, loc) {
+    const b = bill.slice(0, 2), l = loc.slice(0, 2);
+    if (b === '00' && ['00', '01', '02'].includes(l)) return 0;
+    if (b === '02' && (l === '21' || l === '23')) return 2;
+    if (b === '02' && l === '31') return 3;
+    if (b === '04' && l === '41') return 4;
+    return 1;
+  }
+  fmt(s) { const p = v => String(v).padStart(2, '0'); return `${p(Math.floor(s / 3600) % 24)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; }
+  makeEvent(sec) {
+    const C = Component, r = Math.random;
+    const bill = `B${2412}-${String(Math.floor(r() * 9000) + 1000)}`;
+    const opts = [
+      () => ({ tag: '정체', c: C.LV.jam.tc, msg: `통물→T1 상차 대기 ${48 + Math.floor(r() * 10)}건 · 배차 간격 45분` }),
+      () => ({ tag: '이동', c: 'oklch(0.5 0.1 245)', msg: `${bill} 원패킹확정(13) → 면장등록(01)` }),
+      () => ({ tag: '이동', c: 'oklch(0.5 0.1 245)', msg: `${bill} 면장확정 · 23 통물→인도장 T1` }),
+      () => ({ tag: '도착', c: 'oklch(0.5 0.1 245)', msg: `${bill} T1 인도장 동 접수·Rack (31)` }),
+      () => ({ tag: '인도', c: C.LV.ok.tc, msg: `${bill} 고객인도 완료 (04/41) · T2 인도장` }),
+      () => ({ tag: '주의', c: C.LV.warn.tc, msg: `T1 인도장 동 체류 ${70 + Math.floor(r() * 12)}분 · SLA 60분 초과` }),
+      () => ({ tag: '미인도', c: C.LV.jam.tc, msg: `${bill} 미인도(05) 전환 · 탑승구 변경` }),
+    ];
+    const e = opts[Math.floor(r() * opts.length)]();
+    return { ...e, t: this.fmt(sec) };
+  }
+  componentDidMount() {
+    const seed = []; for (let i = 0; i < 8; i++) seed.push(this.makeEvent(this.state.sec - i * 23));
+    const vseed = []; for (let i = 0; i < 6; i++) vseed.push(this.makeVoc(this.state.sec - i * 41));
+    this.setState({ events: seed, vocFeed: vseed, voc: Object.fromEntries(Object.entries(Component.VOC).map(([k, v]) => [k, v[0]])) });
+    this.iv = setInterval(() => {
+      this.setState(s => {
+        const ns = { sec: s.sec + 1 };
+        if (this.props.liveUpdate ?? true) {
+          if (s.sec % 2 === 0) {
+            const live = { ...s.live };
+            Component.CL.forEach(cl => cl.rows.forEach((row, i) => {
+              const k = cl.id + i, cur = live[k] || [row[4], row[5]];
+              const n = Math.round(Math.min(row[4] * 1.25, Math.max(row[4] * 0.8, cur[0] + (Math.random() - 0.47) * Math.max(1.5, row[4] * 0.06))));
+              const d = row[5] ? Math.min(row[5] * 1.12, Math.max(row[5] * 0.9, cur[1] + (Math.random() - 0.48) * 1.6)) : 0;
+              live[k] = [n, d];
+            }));
+            ns.live = live;
+          }
+          if (s.sec % 3 === 0 && s.events) ns.events = [this.makeEvent(s.sec), ...s.events].slice(0, 8);
+          if (s.sec % 5 === 0 && s.vocFeed) {
+            const v = this.makeVoc(s.sec);
+            ns.vocFeed = [v, ...s.vocFeed].slice(0, 6);
+            ns.voc = { ...s.voc, [v.id]: (s.voc[v.id] || 0) + 1 };
+          }
+        }
+        return ns;
+      });
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.iv); window.removeEventListener('keydown', this.onKey); }
+  onKey = e => { if (e.key === 'Escape') this.setState({ sel: null }); };
+  componentDidUpdate() { if (!this.keyBound) { this.keyBound = true; window.addEventListener('keydown', this.onKey); } }
+
+  renderVals() {
+    const C = Component, LV = C.LV, live = this.state.live;
+    const lvOf = r => r > 1.4 ? 'jam' : r > 1.1 ? 'warn' : 'ok';
+    const clusters = C.CL.map(cl => {
+      const rows = cl.rows.map((row, i) => { const l = live[cl.id + i]; return { state: row[0], type: row[1], bill: row[2], loc: row[3], n: l ? l[0] : row[4], d: l ? l[1] : row[5] }; });
+      const active = rows.filter(r => !r.bill.startsWith('04'));
+      const count = active.reduce((a, r) => a + r.n, 0);
+      const wd = rows.filter(r => r.d > 0), wn = wd.reduce((a, r) => a + r.n, 0);
+      const dwell = wn ? wd.reduce((a, r) => a + r.n * r.d, 0) / wn : 0;
+      const ratio = dwell / cl.sla;
+      return { ...cl, rows, count, dwell, ratio, lv: lvOf(ratio) };
+    });
+    const byId = Object.fromEntries(clusters.map(c => [c.id, c]));
+    const selId = this.state.sel, sc = selId && byId[selId];
+    const select = id => () => this.setState({ sel: id });
+
+    const W = 960, H = 560, z = this.props.zoom ?? 2.4;
+    let zoomTf = 'translate(0px, 0px) scale(1)', inv = 1;
+    if (sc) {
+      const tx = Math.min(0, Math.max(W - W * z, W * 0.5 - sc.x * z)), ty = Math.min(0, Math.max(H - H * z, H * 0.52 - sc.y * z));
+      zoomTf = `translate(${tx}px, ${ty}px) scale(${z})`; inv = 1 / z;
+    }
+    const markers = clusters.map(c => {
+      const L = LV[c.lv];
+      return {
+        x: c.x, y: c.y, lt: c.lt, name: c.name, count: c.count, dwell: Math.round(c.dwell) + '분',
+        c: L.c, tc: L.tc, radius: c.diamond ? '6px' : '50%',
+        pulse: c.lv === 'jam' ? 'pulse 1.8s ease-out infinite' : 'none',
+        shadow: c.id === selId ? '0 0 0 4px oklch(0.6 0.13 245 / 0.35)' : '0 1px 4px oklch(0.3 0.02 250 / 0.15)',
+        op: sc && c.id !== selId ? 0.35 : 1, onSelect: select(c.id),
+      };
+    });
+    const rc = Object.fromEntries(clusters.map(c => [c.id, LV[c.lv].c]));
+    const vocNow = this.state.voc || Object.fromEntries(Object.entries(C.VOC).map(([k, v]) => [k, v[0]]));
+    markers.forEach((m, i) => { const c = clusters[i], n = vocNow[c.id] || 0, base = C.VOC[c.id][1]; m.voc = n; m.hasVoc = n >= 5; m.vocBg = n / base > 2.5 ? LV.jam.c : 'oklch(0.45 0.015 250)'; });
+    const vocList = clusters.map(c => ({ c, n: vocNow[c.id] || 0, base: C.VOC[c.id][1], kw: C.VOC[c.id][2] }));
+    const vocTotal = vocList.reduce((a, v) => a + v.n, 0), vocBase = vocList.reduce((a, v) => a + v.base, 0);
+    const vocJam = vocList.filter(v => v.c.lv !== 'ok').reduce((a, v) => a + v.n, 0);
+    const xs = vocList.map(v => v.c.ratio), ys = vocList.map(v => v.n / v.base);
+    const mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
+    const corr = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / Math.sqrt(xs.reduce((a, x) => a + (x - mx) ** 2, 0) * ys.reduce((a, y) => a + (y - my) ** 2, 0));
+    const vmax = Math.max(...vocList.map(v => v.n), 1);
+    const vocRows = [...vocList].sort((a, b) => b.n - a.n).slice(0, 8).map(v => {
+      const L = LV[v.c.lv];
+      return { name: v.c.name, lvT: L.t, tc: L.tc, c: v.n / v.base > 2.5 ? LV.jam.c : 'oklch(0.55 0.015 250)', n: v.n, pct: v.n / vmax * 100, basePct: v.base / vmax * 100, ratio: Math.round(v.c.ratio * 100) + '%', kw: v.kw, onSelect: select(v.c.id) };
+    });
+    const lagD = [0.8, 0.85, 0.95, 1.1, 1.3, 1.55, 1.75, 1.9, 1.95, 1.94, 1.95, byId.t2g1.ratio];
+    const lagV = [3, 3, 4, 3, 4, 5, 8, 11, 14, 16, 18, vocNow.t2g1 || 19];
+    const lagBars = lagD.map((d, i) => { const min = 12 * 60 + 40 + i * 10; return { dh: Math.min(100, d / 2.2 * 100), vh: Math.min(100, lagV[i] / 22 * 100), dc: d > 1.4 ? 'oklch(0.85 0.06 25)' : d > 1.1 ? 'oklch(0.9 0.06 80)' : 'oklch(0.9 0.04 160)', t: i % 3 === 0 ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}` : '' }; });
+    const vocFeed = (this.state.vocFeed || []).map(f => { const c = byId[f.id], L = LV[c.lv]; return { t: f.t, ch: f.ch, sent: f.neg ? '부정' : '문의', sc: f.neg ? LV.jam.tc : 'oklch(0.5 0.1 245)', where: c.name, lvT: L.t, lc: L.tc, msg: f.msg }; });
+    const insights = [
+      { title: '정체 발생 약 20분 후 VOC 급증', metric: `${vocNow.t2g1 || 19}건 · 평시 ${C.VOC.t2g1[1]}건`, body: '통물→T1 체류가 SLA 140%를 넘긴 13:30 이후 20분 뒤부터 "상품 미도착" VOC가 늘었습니다. 체류가 10분 늘 때마다 VOC는 약 2.4건 증가합니다.', bg: 'oklch(0.965 0.025 25)', tc: 'oklch(0.48 0.19 25)' },
+      { title: '인도장 동 VOC의 62%는 상류 지연 원인', metric: `${vocNow.gT1E || 24}건`, body: '"대기 줄·탑승 임박" VOC 빌을 추적하면 대부분 통물→T1 지연분입니다. 인도장 인력 증원보다 보세운송 추가 배차가 VOC 감소에 더 효과적입니다.', bg: 'oklch(0.97 0.035 85)', tc: 'oklch(0.5 0.13 65)' },
+      { title: '앱 상태 미갱신이 문의를 키움', metric: '문의 31%', body: '면장확정(02)·23 상태가 앱에서 "운송 중"으로만 보여 위치 문의가 몰립니다. 예상 도착 시각을 노출하면 문의성 VOC 감소가 예상됩니다.', bg: 'oklch(0.97 0.015 245)', tc: 'oklch(0.45 0.13 245)' },
+    ];
+
+    const jamCount = clusters.filter(c => c.lv === 'jam').length, warnCount = clusters.filter(c => c.lv === 'warn').length;
+    const allRows = clusters.flatMap(c => c.rows.map(r => ({ ...r, sla: c.sla, st: this.stageOf(r.bill, r.loc) })));
+    const stageAgg = C.STAGES.map((name, i) => {
+      const rs = allRows.filter(r => r.st === i), cnt = rs.reduce((a, r) => a + r.n, 0);
+      const wd = rs.filter(r => r.d > 0), wn = wd.reduce((a, r) => a + r.n, 0);
+      const ratio = wn ? wd.reduce((a, r) => a + r.n * r.d / r.sla, 0) / wn : 0;
+      const dwell = wn ? wd.reduce((a, r) => a + r.n * r.d, 0) / wn : 0;
+      return { name, cnt, ratio, dwell };
+    });
+    const maxCnt = Math.max(...stageAgg.slice(0, 4).map(s => s.cnt));
+    const stages = stageAgg.map((s, i) => {
+      const L = LV[lvOf(s.ratio)];
+      return { no: '0' + (i + 1), name: s.name, count: s.cnt.toLocaleString(), pct: i === 4 ? 100 : s.cnt / maxCnt * 100, c: i === 4 ? LV.ok.c : L.c, tc: i === 4 ? oklchMuted() : L.tc, dwell: i === 4 ? '1h' : Math.round(s.ratio * 100) + '%' };
+    });
+    function oklchMuted() { return 'oklch(0.55 0.012 250)'; }
+    const top5 = [...clusters].sort((a, b) => b.ratio - a.ratio).slice(0, 5).map((c, i) => ({
+      rank: i + 1, name: c.name, stage: C.STAGES[c.stage], count: c.count, dwell: Math.round(c.dwell), sla: c.sla,
+      pct: Math.min(100, c.dwell / 90 * 100), slaPct: c.sla / 90 * 100, c: LV[c.lv].c, tc: LV[c.lv].tc, onSelect: select(c.id),
+    }));
+
+    let sel = {};
+    if (sc) {
+      const L = LV[sc.lv], seed = sc.id.length;
+      sel = {
+        name: sc.name, place: sc.place, stage: C.STAGES[sc.stage], lvT: L.t, tc: L.tc, bg: L.bg,
+        count: sc.count.toLocaleString(), dwell: Math.round(sc.dwell) + '분', sla: sc.sla + '분', ratio: Math.round(sc.ratio * 100) + '%', note: sc.note,
+        trend: Array.from({ length: 8 }, (_, i) => { const v = 0.35 + 0.5 * Math.exp(-((i - 7) ** 2) / (4 + seed % 3)) * Math.min(1.4, sc.ratio) + 0.06 * Math.sin(i * 2 + seed); return { h: Math.min(100, v * 70), c: i === 7 ? L.c : 'oklch(0.88 0.006 250)' }; }),
+        rows: sc.rows.map(r => { const st = this.stageOf(r.bill, r.loc), rl = r.d ? LV[lvOf(r.d / sc.sla)] : null; return { state: r.state, type: r.type, bill: r.bill, loc: r.loc, n: r.n, d: r.d ? Math.round(r.d) : '—', tc: rl ? rl.tc : 'oklch(0.6 0.01 250)', stage: C.STAGES[st], stc: C.STAGE_C[st] }; }),
+      };
+    }
+
+    const NOW = 14, pIdx = r => r < 0.5 ? 0 : r < 0.75 ? 1 : r < 1 ? 2 : r < 1.15 ? 3 : r < 1.4 ? 4 : 5;
+    const hours = Array.from({ length: 15 }, (_, i) => { const h = 8 + i; return { t: String(h).padStart(2, '0'), c: h === NOW ? 'oklch(0.2 0.015 250)' : 'oklch(0.6 0.01 250)', w: h === NOW ? 700 : 500 }; });
+    const heat = C.STATES.map((name, ri) => {
+      const rs = allRows.filter(r => r.state === name && r.d > 0), wn = rs.reduce((a, r) => a + r.n, 0);
+      const cur = wn ? rs.reduce((a, r) => a + r.n * r.d / r.sla, 0) / wn : null;
+      return {
+        name, sc: C.STAGE_C[C.STATE_ST[ri]],
+        cells: hours.map((_, ci) => {
+          const h = 8 + ci; let r = 0.35 + 0.35 * Math.exp(-((h - 14) ** 2) / 16) + 0.07 * Math.sin(ri * 7.1 + h * 2.3);
+          const hot = C.HOT[name]; if (hot) r += hot[1] * Math.exp(-((h - hot[0]) ** 2) / 3.2);
+          if (h === NOW && cur != null) r = cur;
+          return { bg: C.PAL[pIdx(r)], op: h > NOW ? 0.5 : 1, ol: h === NOW ? '1.5px solid oklch(0.25 0.015 250)' : 'none', title: `${name} ${h}시 · SLA ${Math.round(r * 100)}%` };
+        }),
+      };
+    });
+
+    const agg = {};
+    allRows.forEach(r => { const k = r.bill.slice(0, 2) + '-' + r.loc.slice(0, 2); const a = agg[k] || (agg[k] = { n: 0, w: 0, wn: 0, st: r.st }); a.n += r.n; if (r.d) { a.w += r.n * r.d / r.sla; a.wn += r.n; } });
+    const STAG = ['주문', '창고', '보세', '대기', '수령'];
+    const matrix = C.BILLS.map(([code, name]) => ({
+      code, name,
+      cells: C.LOCS.map(([lc]) => {
+        const a = agg[code + '-' + lc];
+        if (!a) return { n: '', tag: '', bg: 'oklch(0.985 0.002 250)', bd: '1px solid oklch(0.96 0.003 250)', fg: 'transparent', tc: 'transparent' };
+        const L = a.wn ? LV[lvOf(a.w / a.wn)] : null;
+        return { n: a.n.toLocaleString(), tag: STAG[a.st], bg: L ? L.bg : 'oklch(0.97 0.004 250)', bd: L ? '1.5px solid ' + L.c : '1px solid oklch(0.88 0.005 250)', fg: 'oklch(0.22 0.015 250)', tc: C.STAGE_C[a.st] };
+      }),
+    }));
+
+    const total = allRows.filter(r => !r.bill.startsWith('04')).reduce((a, r) => a + r.n, 0);
+    const delivered = allRows.filter(r => r.bill.startsWith('04')).reduce((a, r) => a + r.n, 0);
+    const missRows = clusters.filter(c => c.stage === 3).map(c => ({ name: c.name, n: (c.rows.find(r => r.bill.startsWith('05')) || { n: 0 }).n }));
+    const missTotal = missRows.reduce((a, m) => a + m.n, 0), missMax = Math.max(...missRows.map(m => m.n), 1);
+    const t2 = byId.t2g1;
+    const cmp = [['주문', 8, 7], ['창고작업', Math.round(stageAgg[1].dwell), 26], ['보세운송신고', Math.round(stageAgg[2].dwell), 33], ['인도장 대기', Math.round(stageAgg[3].dwell), 58]];
+    const cmax = 90;
+
+    return {
+      clock: this.fmt(this.state.sec), totalBills: total.toLocaleString(), delivered: delivered.toLocaleString(),
+      avgLead: Math.round(stageAgg.slice(0, 4).reduce((a, s) => a + s.dwell, 0)),
+      zoomTf, inv, markers, rc, dashAnim: (this.props.animateFlow ?? true) ? 'dash 1.2s linear infinite' : 'none',
+      hasSel: !!sc, noSel: !sc, clearSel: () => this.setState({ sel: null }), sel,
+      segTotal: clusters.length, jamCount, warnCount, okCount: clusters.length - jamCount - warnCount,
+      stages, top5,
+      palette: C.PAL, hours, heat, stageKeys: C.STAGES.map((n, i) => ({ name: n, c: C.STAGE_C[i] })),
+      locCols: C.LOCS.map(([code, name]) => ({ code, name })), matrix,
+      compare: cmp.map(([name, now, base]) => { const L = LV[lvOf(now / base / 1.05)]; return { name, now: now / cmax * 100, base: base / cmax * 100, delta: (now - base >= 0 ? '+' : '') + (now - base) + '분', c: L.c, tc: now - base > 3 ? L.tc : 'oklch(0.55 0.012 250)' }; }),
+      factors: [
+        { name: '보세운송 배차 간격 확대', note: `통물→T1 20분 → 45분, 체류 ${Math.round(t2.dwell)}분`, pct: 41 },
+        { name: '원패킹 적체 후 일괄 면장확정', note: '14시대 확정 건 평시 2.1배', pct: 27 },
+        { name: 'T1 출발편 집중', note: '14–16시 58편, 4주 평균 +31%', pct: 19 },
+        { name: '세관 면장확정 대기', note: '01→02 평균 38분', pct: 13 },
+      ],
+      salesTypes: [
+        { name: '대면', cnt: 212, min: 52, pct: 52 / 1.3, c: LV.ok.c, tc: LV.ok.tc },
+        { name: '전시점', cnt: 168, min: 64, pct: 64 / 1.3, c: LV.warn.c, tc: LV.warn.tc },
+        { name: '전시통물', cnt: 241, min: 118, pct: 118 / 1.3, c: LV.jam.c, tc: LV.jam.tc },
+      ],
+      missTotal, missBy: missRows.map(m => ({ ...m, pct: m.n / missMax * 100 })),
+      riskTotal: 23,
+      flights: [
+        { no: 'KE081', time: '15:40', left: '68분', dest: '뉴욕', gate: 'T2 252', where: '통물→T2 보세운송', n: 4, tc: LV.jam.tc },
+        { no: 'OZ102', time: '15:55', left: '83분', dest: '도쿄', gate: 'T1 28', where: '통물센터 원패킹', n: 3, tc: LV.jam.tc },
+        { no: '7C1301', time: '16:05', left: '93분', dest: '오사카', gate: 'T1 113', where: '통물→T1 상차 대기', n: 5, tc: LV.warn.tc },
+        { no: 'TW213', time: '16:10', left: '98분', dest: '후쿠오카', gate: 'T1 120', where: '면장등록(통물)', n: 2, tc: LV.warn.tc },
+        { no: 'KE657', time: '16:25', left: '113분', dest: '방콕', gate: 'T2 236', where: '통물→T2 보세운송', n: 6, tc: LV.warn.tc },
+        { no: 'LJ201', time: '16:30', left: '118분', dest: '나리타', gate: 'T1 43', where: '점미래보세 Rack', n: 3, tc: LV.warn.tc },
+      ],
+      events: this.state.events || [],
+      vocTotal, vocDelta: '+' + Math.round((vocTotal / vocBase - 1) * 100) + '%', vocJamShare: Math.round(vocJam / vocTotal * 100) + '%', vocCorr: corr.toFixed(2),
+      vocRows, lagBars, vocFeed, insights,
+    };
+  }
+}
+</script>
+</body>
+</html>
