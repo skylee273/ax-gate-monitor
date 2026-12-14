@@ -11,7 +11,7 @@ export interface ClusterDef {
   name: string;
   place: string;
   stage: Stage;
-  /** 도면 좌표 (960×560 스키매틱 기준) */
+  /** 도면 좌표 (960×560 지도형 스키매틱 기준, 북쪽이 위: T2 북 · 탑승동 중앙 · T1 남 · 물류단지 동) */
   x: number;
   y: number;
   /** 라벨 칩 위치: 음수=마커 위, 양수=아래 */
@@ -22,16 +22,16 @@ export interface ClusterDef {
 }
 
 export const CLUSTERS: ClusterDef[] = [
-  { id: 'shop', name: 'T1 면세매장', place: '제1여객터미널 면세구역', stage: 0, x: 300, y: 235, labelOffset: -44, defaultSla: 15 },
-  { id: 'shopwh', name: 'T1 점창고·점보세', place: '제1여객터미널 후방', stage: 1, x: 223, y: 249, labelOffset: 22, defaultSla: 22 },
-  { id: 'tcenter', name: '통합물류센터', place: '공항물류단지', stage: 1, x: 585, y: 500, labelOffset: -44, defaultSla: 22 },
-  { id: 's2g', name: '점→인도장', place: '터미널 내부 보세운송', stage: 2, x: 395, y: 256, labelOffset: -44, defaultSla: 35, diamond: true },
-  { id: 't2g1', name: '통물→T1', place: '공항 내부도로 보세운송', stage: 2, x: 527, y: 400, labelOffset: 22, defaultSla: 35, diamond: true },
-  { id: 't2g2', name: '통물→T2', place: '공항 내부도로 보세운송', stage: 2, x: 690, y: 398, labelOffset: 22, defaultSla: 35, diamond: true },
-  { id: 'gT1E', name: 'T1 인도장 동', place: '제1여객터미널 동측', stage: 3, x: 472, y: 315, labelOffset: 22, defaultSla: 60, gate: 'T1E' },
-  { id: 'gT1W', name: 'T1 인도장 서', place: '제1여객터미널 서측', stage: 3, x: 128, y: 315, labelOffset: 22, defaultSla: 60, gate: 'T1W' },
-  { id: 'gCon', name: '탑승동 인도장', place: '탑승동', stage: 3, x: 380, y: 108, labelOffset: 22, defaultSla: 60, gate: 'CON' },
-  { id: 'gT2', name: 'T2 인도장', place: '제2여객터미널', stage: 3, x: 780, y: 325, labelOffset: 22, defaultSla: 60, gate: 'T2' },
+  { id: 'shop', name: 'T1 면세매장', place: '제1여객터미널 면세구역', stage: 0, x: 330, y: 353, labelOffset: -44, defaultSla: 15 },
+  { id: 'shopwh', name: 'T1 점창고·점보세', place: '제1여객터미널 후방', stage: 1, x: 258, y: 396, labelOffset: 22, defaultSla: 22 },
+  { id: 'tcenter', name: '통합물류센터', place: '공항물류단지', stage: 1, x: 780, y: 428, labelOffset: -44, defaultSla: 22 },
+  { id: 's2g', name: '점→인도장', place: '터미널 내부 보세운송', stage: 2, x: 402, y: 396, labelOffset: 22, defaultSla: 35, diamond: true },
+  { id: 't2g1', name: '통물→T1', place: '공항 내부도로 보세운송', stage: 2, x: 610, y: 479, labelOffset: 22, defaultSla: 35, diamond: true },
+  { id: 't2g2', name: '통물→T2', place: '공항 내부도로 보세운송', stage: 2, x: 705, y: 205, labelOffset: 22, defaultSla: 35, diamond: true },
+  { id: 'gT1E', name: 'T1 인도장 동', place: '제1여객터미널 동측', stage: 3, x: 488, y: 459, labelOffset: 22, defaultSla: 60, gate: 'T1E' },
+  { id: 'gT1W', name: 'T1 인도장 서', place: '제1여객터미널 서측', stage: 3, x: 172, y: 459, labelOffset: 22, defaultSla: 60, gate: 'T1W' },
+  { id: 'gCon', name: '탑승동 인도장', place: '탑승동', stage: 3, x: 420, y: 250, labelOffset: -44, defaultSla: 60, gate: 'CON' },
+  { id: 'gT2', name: 'T2 인도장', place: '제2여객터미널', stage: 3, x: 418, y: 108, labelOffset: 22, defaultSla: 60, gate: 'T2' },
 ];
 export const CLUSTER_BY_ID = Object.fromEntries(CLUSTERS.map((c) => [c.id, c])) as Record<ClusterId, ClusterDef>;
 export const GATE_CLUSTER: Record<GateCode, ClusterId> = { T1E: 'gT1E', T1W: 'gT1W', CON: 'gCon', T2: 'gT2' };

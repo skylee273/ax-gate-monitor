@@ -1,0 +1,239 @@
+import { useEffect, useState } from 'react';
+import type { DailySummary, Snapshot } from '@ax/shared';
+import { api } from '../api';
+import { cx, timeHm } from '../format';
+import { LV } from '../theme';
+import { nextDayDateText } from './forecastText';
+import { useRoute } from './route';
+import { BAND_HOURS, bandBars, bandNow, durationText, gapText, pickDay, summaryAccuracyText, summaryRows, worstText } from './summaryText';
+
+const num = (n: number) => n.toLocaleString('ko-KR');
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+type Loaded = { date: string; data: DailySummary | null; error: string | null };
+
+/**
+ * 일일 요약 화면 (본사 운영 · CS가 하루를 돌아볼 때 쓴다, 인쇄 가능).
+ * 수치는 서버(`GET /api/summary`)가 이력에서 집계한 값을 그대로 보여 주고 화면에서 다시 집계하지 않는다.
+ * 날짜는 해시 `#/summary?d=YYYYMMDD`, 없으면 기록이 있는 가장 최근 날짜.
+ */
+export function SummaryView({ snap }: { snap: Snapshot }) {
+  const { params, go } = useRoute();
+  const [days, setDays] = useState<string[] | null>(null);
+  const [daysError, setDaysError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+
+  useEffect(() => {
+    let closed = false;
+    api
+      .summaryDays()
+      .then((d) => !closed && setDays(d))
+      .catch((e: unknown) => !closed && setDaysError(errText(e)));
+    return () => {
+      closed = true;
+    };
+  }, []);
+
+  // 주소에 날짜가 있으면 목록을 기다리지 않고 바로 받는다
+  const date = pickDay(days ?? [], params.d);
+
+  useEffect(() => {
+    if (!date) return;
+    let closed = false;
+    api
+      .summary(date)
+      .then((data) => !closed && setLoaded({ date, data, error: null }))
+      .catch((e: unknown) => !closed && setLoaded({ date, data: null, error: errText(e) }));
+    return () => {
+      closed = true;
+    };
+  }, [date]);
+
+  const current = loaded && loaded.date === date ? loaded : null;
+  // 선택 상자: 기록이 있는 날짜(최근 것부터) + 주소로 직접 들어온 날짜
+  const options = [...(days ?? [])].reverse();
+  if (date && !options.includes(date)) options.unshift(date);
+
+  return (
+    <div className="full fc sm">
+      <div className="hd">
+        <div className="nd-head">
+          <h2 className="view-title">일일 요약{date ? ` · ${nextDayDateText(date)}` : ''}</h2>
+        </div>
+        <div className="sm-ctl">
+          <label className="sm-pick">
+            날짜
+            <select value={date ?? ''} disabled={options.length === 0} onChange={(e) => go('summary', { d: e.target.value })}>
+              {options.length === 0 && <option value="">기록 없음</option>}
+              {options.map((d) => (
+                <option key={d} value={d}>{nextDayDateText(d)}</option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="btn" disabled={!current?.data} onClick={() => window.print()}>인쇄</button>
+        </div>
+      </div>
+
+      {!date ? (
+        <section className="card view-ph">
+          <p className="empty">
+            {daysError ? `날짜 목록을 불러오지 못했습니다: ${daysError}` : days === null ? '날짜 목록을 불러오는 중…' : '아직 쌓인 기록이 없습니다. 기록은 수집이 시작된 뒤 10분 간격으로 쌓입니다.'}
+          </p>
+        </section>
+      ) : !current ? (
+        <section className="card view-ph"><p className="empty">요약을 불러오는 중…</p></section>
+      ) : !current.data ? (
+        <section className="card view-ph"><p className="empty">요약을 불러오지 못했습니다: {current.error}</p></section>
+      ) : (
+        <SummaryBody s={current.data} now={Date.parse(snap.asOf)} />
+      )}
+    </div>
+  );
+}
+
+/** now: 스냅샷 기준 시각 (오늘의 요약인지, 띠에서 지금이 어디인지 판단하는 데만 쓴다) */
+function SummaryBody({ s, now }: { s: DailySummary; now: number }) {
+  const rows = summaryRows(s.clusters);
+  const gap = gapText(s.gapMin);
+  const acc = summaryAccuracyText(s.accuracy);
+  const nowAt = bandNow(s.date, now, BAND_HOURS.from, BAND_HOURS.to);
+  const bands = rows.map((c) => ({ c, ...bandBars(s.date, c.jamSpans, BAND_HOURS.from, BAND_HOURS.to) }));
+  const anyBefore = bands.some((b) => b.before);
+  const jam = LV.jam;
+  const warn = LV.warn;
+  const hours: number[] = [];
+  for (let h = BAND_HOURS.from; h <= BAND_HOURS.to; h += 3) hours.push(h);
+  const hourX = (h: number) => (h - BAND_HOURS.from) / (BAND_HOURS.to - BAND_HOURS.from);
+
+  return (
+    <>
+      <p className="nd-note">
+        구간 상태를 10분 간격으로 남긴 기록에서 센 값이라 시간은 10분 단위입니다.
+        {nowAt !== null && ' 오늘은 아직 진행 중이라 지금까지의 기록만 들어 있습니다.'}
+      </p>
+      {gap && <p className="sm-gap" role="note">{gap}</p>}
+
+      <section className="card sm-kpis">
+        <div className="sm-kpi">
+          <span className="l">정체가 있었던 구간</span>
+          <span className="v mono" style={s.totals.jamClusters > 0 ? { color: jam.tc } : undefined}>
+            {s.totals.jamClusters}<small>개</small>
+          </span>
+          <span className="sub">전체 {s.clusters.length}개 구간 중</span>
+        </div>
+        <div className="sm-kpi">
+          <span className="l">총 정체 시간</span>
+          <span className="v mono">{durationText(s.totals.jamMin)}</span>
+          <span className="sub">구간별 정체 시간을 더한 값 (같은 시각의 정체는 구간마다 따로 셈)</span>
+        </div>
+        <div className="sm-kpi">
+          <span className="l">VOC 합계</span>
+          <span className="v mono"><small className="pre">약</small>{num(s.totals.vocTotal)}<small>건</small></span>
+          <span className="sub">구간에 연결된 건수를 1시간 간격으로 더한 근사값</span>
+        </div>
+        <div className="sm-kpi sm-acc">
+          <span className="l">예측 적중</span>
+          <span className="t">{acc.text}</span>
+          {acc.basis && <span className="sub">{acc.basis} · 비교 구간이 적으면 값이 크게 흔들립니다</span>}
+        </div>
+      </section>
+
+      <div className="fc-row sm-row">
+        <section className="card">
+          <span className="fc-ttl">구간별 요약</span>
+          <div className="scroll-x">
+            <table className="fc-tbl sm-tbl">
+              <thead>
+                <tr>
+                  <th scope="col">구간</th>
+                  <th scope="col">주의 시간</th>
+                  <th scope="col">정체 시간</th>
+                  <th scope="col">SLA 대비 가장 높았던 시각 <small>평균 체류 / SLA 대비</small></th>
+                  <th scope="col">VOC <small>약, 건</small></th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((c) => {
+                  const w = worstText(c.worst);
+                  return (
+                    <tr key={c.id}>
+                      <th scope="row">{c.name}</th>
+                      <td className={cx(c.warnMin === 0 && 'sm-zero')} style={c.warnMin > 0 ? { color: warn.tc } : undefined}>{durationText(c.warnMin)}</td>
+                      <td className={cx(c.jamMin === 0 ? 'sm-zero' : 'sm-jam')} style={c.jamMin > 0 ? { color: jam.tc } : undefined}>{durationText(c.jamMin)}</td>
+                      <td>{w ? <>{w.at}<span className="sm-w">{w.dwell}분 / {w.pct}%</span></> : <span className="sm-zero">기록 없음</span>}</td>
+                      <td>{num(c.vocTotal)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="sub fc-foot">
+            정체 시간이 긴 순입니다. 가장 높았던 시각은 정체가 아니었던 구간에도 그날의 최고값으로 나옵니다 (SLA 대비 100% 아래면 SLA 안).
+          </p>
+        </section>
+
+        <section className="card">
+          <div className="hd">
+            <span className="fc-ttl">정체 시간 띠</span>
+            <span className="sub nd-key">
+              <i className="nd-sw" style={{ background: jam.c }} />
+              정체 · {String(BAND_HOURS.from).padStart(2, '0')}~{BAND_HOURS.to}시
+            </span>
+          </div>
+          <div className="sm-bands">
+            {bands.map(({ c, bars, before }) => (
+              <div className="sm-band" key={c.id}>
+                <span className="nm">{c.name}{before && <sup>*</sup>}</span>
+                <svg viewBox="0 0 1000 14" preserveAspectRatio="none" role="img"
+                  aria-label={`${c.name} 정체 구간: ${bars.length === 0 ? '없음' : bars.map((b) => `${b.from}~${b.to}`).join(', ')}`}>
+                  <rect x={0} y={0} width={(nowAt ?? 1) * 1000} height={14} fill="var(--track)" />
+                  {hours.slice(1, -1).map((h) => (
+                    <line key={h} x1={hourX(h) * 1000} x2={hourX(h) * 1000} y1={0} y2={14} stroke="var(--panel)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                  ))}
+                  {bars.map((b) => (
+                    <rect key={b.from} x={b.x * 1000} y={0} width={b.w * 1000} height={14} fill={jam.c}>
+                      <title>{`${c.name} 정체 ${b.from}~${b.to}`}</title>
+                    </rect>
+                  ))}
+                </svg>
+              </div>
+            ))}
+            <div className="sm-band sm-axis" aria-hidden="true">
+              <span className="nm" />
+              <div className="ax">
+                {hours.map((h) => (
+                  <span key={h} className="mono" style={{ left: `${hourX(h) * 100}%` }}>{String(h).padStart(2, '0')}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+          <p className="sub fc-foot">
+            칠하지 않은 시간은 정체 기록이 없는 시간입니다 (원활 · 주의였거나 기록이 비어 있던 시간). 기록이 빈 칸을 사이에 둔 정체는 이어 그리지 않습니다.
+            {anyBefore && ` * 표시 구간은 ${String(BAND_HOURS.from).padStart(2, '0')}시 전에도 정체가 있었습니다 (띠에는 없고 구간별 요약 표의 정체 시간에는 들어 있음).`}
+            {nowAt !== null && ' 띠가 끊긴 뒤는 아직 오지 않은 시간입니다.'}
+          </p>
+        </section>
+      </div>
+
+      <section className="card sm-heads">
+        <div className="hd">
+          <span className="fc-ttl">그날의 헤드라인</span>
+          <span className="sub">그 시각에 만들어진 인사이트 제목 (개인정보를 가린 문장)</span>
+        </div>
+        {s.headlines.length === 0 ? (
+          <p className="empty">이 날 기록된 헤드라인이 없습니다</p>
+        ) : (
+          <ol>
+            {s.headlines.map((h) => (
+              <li key={h.at}>
+                <span className="mono at">{timeHm(h.at)}</span>
+                <span>{h.text}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </>
+  );
+}

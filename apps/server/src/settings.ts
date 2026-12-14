@@ -1,17 +1,39 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { z } from 'zod';
-import { CLUSTERS, DEFAULT_SETTINGS, type ClusterId, type Settings } from '@ax/shared';
+import { CLUSTERS, DEFAULT_SETTINGS, GATES, SETTINGS_RANGE, type ClusterId, type GateCode, type SettingRange, type Settings } from '@ax/shared';
+
+/** 범위는 화면과 함께 쓰는 SETTINGS_RANGE(packages/shared) 한 곳에서 온다 */
+const R = SETTINGS_RANGE;
+const num = (r: SettingRange) => (r.int ? z.number().int() : z.number()).min(r.min).max(r.max);
+
+const GateOpsSchema = z.object({ counters: num(R.counters), perCounterPerHour: num(R.perCounterPerHour) });
+const GATE_CODES = Object.keys(GATES) as GateCode[];
 
 const SettingsSchema = z
   .object({
-    sla: z.object(Object.fromEntries(CLUSTERS.map((c) => [c.id, z.number().min(1).max(600)])) as Record<ClusterId, z.ZodNumber>),
-    thresholds: z.object({ warn: z.number().min(0.5).max(5), jam: z.number().min(0.5).max(5) }),
-    vocBadgeMin: z.number().int().min(1).max(100),
-    vocSpikeRatio: z.number().min(1).max(20),
-    riskWindowMin: z.number().int().min(15).max(480),
+    sla: z.object(Object.fromEntries(CLUSTERS.map((c) => [c.id, num(R.sla)])) as Record<ClusterId, z.ZodNumber>),
+    thresholds: z.object({ warn: num(R.threshold), jam: num(R.threshold) }),
+    vocBadgeMin: num(R.vocBadgeMin),
+    vocSpikeRatio: num(R.vocSpikeRatio),
+    riskWindowMin: num(R.riskWindowMin),
+    gates: z.object(Object.fromEntries(GATE_CODES.map((g) => [g, GateOpsSchema])) as Record<GateCode, typeof GateOpsSchema>),
+    targetWaitMin: num(R.targetWaitMin),
+    pickupLead: z.object({ medianMin: num(R.leadMedianMin), spreadMin: num(R.leadSpreadMin) }),
   })
   .refine((s) => s.thresholds.warn < s.thresholds.jam, { message: '주의 경계는 정체 경계보다 작아야 합니다', path: ['thresholds'] });
+
+/** 파일에 없는 항목을 기본값으로 채운다. 이전 형식(예측 항목 없음)의 settings.json도 읽을 수 있게 한다 */
+function withDefaults(raw: Partial<Settings>): unknown {
+  const d = DEFAULT_SETTINGS;
+  return {
+    ...d,
+    ...raw,
+    sla: { ...d.sla, ...raw.sla },
+    gates: Object.fromEntries(GATE_CODES.map((g) => [g, { ...d.gates[g], ...raw.gates?.[g] }])),
+    pickupLead: { ...d.pickupLead, ...raw.pickupLead },
+  };
+}
 
 export class SettingsStore {
   private value: Settings = structuredClone(DEFAULT_SETTINGS);
@@ -20,7 +42,7 @@ export class SettingsStore {
   async load() {
     try {
       const raw = JSON.parse(await readFile(this.file, 'utf8'));
-      this.value = SettingsSchema.parse({ ...DEFAULT_SETTINGS, ...raw, sla: { ...DEFAULT_SETTINGS.sla, ...raw.sla } });
+      this.value = SettingsSchema.parse(withDefaults(raw));
     } catch {
       this.value = structuredClone(DEFAULT_SETTINGS);
     }

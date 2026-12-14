@@ -9,13 +9,20 @@ import {
   GOODS_LOC_SHORT,
   PROCESS_STATES,
   STAGES,
+  formatDbTime,
   levelOf,
   stageOf,
   toIsoKst,
   type ClusterId,
   type ClusterRow,
   type ClusterSnapshot,
+  type DailySummary,
   type EventItem,
+  type Forecast,
+  type ForecastBucket,
+  type GateCode,
+  GATE_CLUSTER,
+  type Insight,
   type Level,
   type SaleType,
   type Snapshot,
@@ -43,7 +50,118 @@ const VOC: Record<ClusterId, [number, number, string[]]> = {
 };
 const HOT: Record<string, [number, number]> = { '원패킹(통물)': [14, 1.1], '최초운송면장확정(통물)': [14.8, 1.25], '최초운송면장등록(통물)': [14.2, 0.8], '인도장접수및 Rack': [15.5, 0.6], '미인도': [16, 0.6], '최초운송면장등록(점)': [13.5, 0.4] };
 
-export function makeFixture(): Snapshot {
+/**
+ * 데모 예측 (실제 계산 결과가 아니다). 창구 수는 기본 설정, 목표 대기 10분 기준으로 맞춘 숫자다.
+ * 구간: [도착, 수령 수요, 구간 끝 대기 건수, 대기(분), 필요 창구]. T1 인도장 동에 주의 · 정체 구간이 하나씩 있다.
+ */
+type FB = [number, number, number, number, number];
+const FORECAST_DEMO: Record<GateCode, { backlogNow: number; today: FB[]; drivers: [string, number, boolean, number][]; dayScale: number }> = {
+  T1E: {
+    backlogNow: 64,
+    today: [[96, 90, 34, 8.5, 6], [132, 150, 64, 16, 7], [88, 170, 114, 28.5, 9], [61, 40, 34, 8.5, 6], [47, 70, 0, 0, 4], [39, 50, 0, 0, 2]],
+    drivers: [['OZ102', 113, false, 58], ['7C1301', 123, true, 44], ['KE623', 148, false, 37], ['LJ201', 158, false, 29]],
+    dayScale: 1,
+  },
+  T1W: {
+    backlogNow: 12,
+    today: [[38, 40, 0, 0, 2], [44, 55, 0, 0, 3], [41, 60, 0, 0, 3], [36, 45, 0, 0, 2], [28, 30, 0, 0, 2], [22, 25, 0, 0, 1]],
+    drivers: [['TW213', 98, false, 26], ['CX411', 141, false, 21], ['JL954', 167, false, 15]],
+    dayScale: 0.55,
+  },
+  CON: {
+    backlogNow: 8,
+    today: [[21, 25, 0, 0, 2], [26, 30, 0, 0, 2], [24, 35, 0, 0, 2], [19, 28, 0, 0, 2], [15, 20, 0, 0, 1], [12, 15, 0, 0, 1]],
+    drivers: [['VN417', 108, false, 17], ['5J189', 152, true, 12]],
+    dayScale: 0.35,
+  },
+  T2: {
+    backlogNow: 20,
+    today: [[52, 50, 0, 0, 3], [63, 70, 0, 0, 3], [58, 85, 0, 0, 4], [49, 60, 0, 0, 3], [37, 45, 0, 0, 2], [30, 30, 0, 0, 2]],
+    drivers: [['KE081', 68, false, 41], ['KE657', 113, false, 33], ['DL158', 174, false, 22]],
+    dayScale: 0.7,
+  },
+};
+/** 다음 날 시간대별 수령 물량 모양 (T1 인도장 동 기준 건수) */
+const TOMORROW_SHAPE = [0, 0, 0, 0, 0, 12, 68, 121, 146, 168, 154, 133, 141, 152, 177, 203, 188, 171, 160, 139, 118, 84, 46, 9];
+
+function makeForecast(asOfMs: number, s: Snapshot['settings']): Forecast {
+  const waitLevel = (w: number): Level => (w <= s.targetWaitMin ? 'ok' : w <= s.targetWaitMin * 2 ? 'warn' : 'jam');
+  return {
+    generatedAt: toIsoKst(asOfMs),
+    estimated: true,
+    bucketMin: 30,
+    horizonMin: 180,
+    targetWaitMin: s.targetWaitMin,
+    leadSource: 'history',
+    tomorrow: { date: '20261215', knownShare: 0.18 },
+    flightsMissing: false,
+    arrivalBasis: { unknownGate: 3, fallbackUsed: 0 },
+    caveats: [
+      '모든 건수 · 대기시간 · 필요 창구 수는 추정값이다',
+      '대기시간은 물건이 이미 도착해 있다고 보고 계산한다 (물건 미도착으로 인도하지 못하는 경우는 반영하지 않음)',
+    ],
+    gates: (Object.keys(FORECAST_DEMO) as GateCode[]).map((gate) => {
+      const d = FORECAST_DEMO[gate];
+      const ops = s.gates[gate];
+      const today: ForecastBucket[] = d.today.map(([arrivals, pickups, backlog, waitMin, requiredCounters], i) => ({
+        start: toIsoKst(asOfMs + i * 30 * 60_000), arrivals, pickups, backlog, waitMin, requiredCounters, level: waitLevel(waitMin),
+      }));
+      const top = today.reduce((a, b) => (b.waitMin > a.waitMin ? b : a));
+      return {
+        gate, clusterId: GATE_CLUSTER[gate], counters: ops.counters, perCounterPerHour: ops.perCounterPerHour,
+        backlogNow: d.backlogNow,
+        today,
+        peak: top.level === 'ok' ? null : { start: top.start, waitMin: top.waitMin, requiredCounters: top.requiredCounters, level: top.level },
+        drivers: d.drivers.map(([flightNo, afterMin, delayed, count]) => ({ flightNo, depTime: toIsoKst(asOfMs + afterMin * 60_000), delayed, count })),
+        tomorrow: TOMORROW_SHAPE.map((n, hour) => {
+          const pickups = Math.round(n * d.dayScale);
+          // 창구 하나가 한 시간 + 목표 대기시간 동안 처리하는 건수로 나눈 값
+          return { hour, pickups, requiredCounters: Math.max(1, Math.ceil(pickups / ((ops.perCounterPerHour * (60 + s.targetWaitMin)) / 60))), waitMin: 0 };
+        }),
+      };
+    }),
+    // 데모 값: 최근 24시간 비교 결과 (서버에서는 이력 파일에서 계산한다)
+    accuracy: {
+      n: 184, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75, jamForecast: 7, jamHit: 6,
+      from: toIsoKst(asOfMs - 24 * 3600_000), to: toIsoKst(asOfMs),
+    },
+  };
+}
+
+/**
+ * 에이전트 파이프라인이 보낸 분석의 표본 (?fixture=agents). 서버의 toInsight(apps/server/src/agentResult.ts)가 만드는 꼴을 손으로 채웠다.
+ * 기준 시각은 스냅샷 4분 전, 받은 시각은 2분 전
+ */
+function agentInsight(asOfMs: number): Insight {
+  const basis = asOfMs - 240_000;
+  return {
+    generatedAt: toIsoKst(basis), source: 'agents', model: null,
+    headline: { title: '통물→T1 정체, T1 인도장 동 대기 예고(추정)', clusterId: 't2g1' },
+    summary: 'T1 인도장 동 16:00 대기 24분 예상(추정). 15:30~16:30 창구 6개 운영을 권합니다.',
+    causes: [
+      { title: '보세운송 배차 간격 확대(추정)', detail: '통물→T1 · 현재 · 확신 0.7 · 배차 간격 평시 21분 → 최근 47분', sharePct: 0 },
+      { title: '출발편 집중으로 수령 수요 증가 예상', detail: 'T1 인도장 동 · 예고 · 확신 0.5 · 16:00 예상 대기 24분', sharePct: 0 },
+    ],
+    actions: [{ title: '15:30~16:30 창구 6개 운영', expectedEffect: '' }],
+    cards: [
+      { tone: 'warn', title: '보세운송 배차 간격 확대(추정)', metric: '통물→T1 · 확신 0.7', body: '배차 간격 평시 21분 → 최근 47분' },
+      { tone: 'info', title: '출발편 집중으로 수령 수요 증가 예상', metric: 'T1 인도장 동 · 확신 0.5', body: '16:00 예상 대기 24분' },
+    ],
+    clusterNotes: { t2g1: '보세운송 배차 간격 확대(추정)', gT1E: '출발편 집중으로 수령 수요 증가 예상' },
+    agentRun: {
+      runId: `${formatDbTime(basis, 8)}-${formatDbTime(basis, 14).slice(8)}`,
+      gate: ['T1 인도장 동 16:00 대기 24분 예상(추정).', '15:30~16:30 창구 6개 운영을 권합니다.'],
+      hq: ['통물→T1 보세운송 배차 간격 확대로 추정.', '배차 간격 평시 21분 → 최근 47분(추정).', '요청: 통물→T1 배차 간격 확인', '주의: 선행시간은 기본값 기준'],
+      receivedAt: toIsoKst(asOfMs - 120_000),
+    },
+  };
+}
+
+/**
+ * stale: 수집이 7분째 멈춘 상태의 화면을 본다 (?fixture=stale)
+ * agents: 원인 분석이 에이전트 파이프라인 결과인 화면을 본다 (?fixture=agents)
+ */
+export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): Snapshot {
   const s = DEFAULT_SETTINGS;
   const lv = (r: number): Level => levelOf(r, s.thresholds);
   const asOfMs = Date.parse('2026-12-14T14:32:07+09:00');
@@ -146,7 +264,9 @@ export function makeFixture(): Snapshot {
 
   return {
     asOf: toIsoKst(asOfMs),
-    collector: { lastPollAt: toIsoKst(asOfMs - 20_000), lagSec: 20, mode: 'mock', error: null, billsTracked: 1105 },
+    collector: opts.stale
+      ? { lastPollAt: toIsoKst(asOfMs - 420_000), lagSec: 420, stale: true, staleMin: 7, mode: 'mock', error: 'Gateway 503 /v1/bond/bill-loc-hist', billsTracked: 1105 }
+      : { lastPollAt: toIsoKst(asOfMs - 20_000), lagSec: 20, stale: false, staleMin: 0, mode: 'mock', error: null, billsTracked: 1105 },
     kpi: { inProcess: allRows.filter((r) => r.bill !== '04').reduce((a, r) => a + r.count, 0), avgLeadMin: Math.round(stages.slice(0, 4).reduce((a, x) => a + x.avgDwellMin, 0)), delivered1h: 182 },
     clusters,
     stages,
@@ -174,7 +294,7 @@ export function makeFixture(): Snapshot {
       ],
     },
     events: evMsgs.map(([tag, message], i) => ({ at: toIsoKst(asOfMs - i * 23_000), tag, message })),
-    insight: {
+    insight: opts.agents ? agentInsight(asOfMs) : {
       generatedAt: toIsoKst(asOfMs - 120_000), source: 'llm', model: 'claude-opus-5-5',
       headline: { title: `통물→T1 보세운송 체류 ${Math.round(byId.t2g1.avgDwellMin)}분 (SLA ${byId.t2g1.sla}분)`, clusterId: 't2g1' },
       summary: '원패킹(13) 적체분이 14시대에 일괄 면장확정되면서 인도장행 차량 대기가 누적되고 있습니다. T1 인도장 동으로 정체가 전이되는 중입니다.',
@@ -201,6 +321,91 @@ export function makeFixture(): Snapshot {
         gT1E: '통물→T1 지연분 도착이 15시 전후 집중 예상. 접수·Rack 인력 1명 추가 권고.',
       },
     },
+    forecast: ((f) => (opts.stale ? { ...f, gates: f.gates.map((g) => ({ ...g, stale: true })) } : f))(makeForecast(asOfMs, s)),
     settings: s,
+  };
+}
+
+/**
+ * 데모 일일 요약 (실제 집계가 아니다). 서버의 `GET /api/summary` 응답 꼴을 손으로 채운 표본이다.
+ * 13일: 하루 전체(기록 공백 42분, 06시 전 정체 포함) · 14일: 진행 중인 날(14:32까지, 비교 구간이 적다) · 12일: 정체 없는 날(예측 비교 기록 없음)
+ */
+type SD = [ClusterId, number, number, [string, number, number] | null, [string, string][], number];
+const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; accuracy: [number, number | null, number | null, number | null] | null; gapMin: number }> = {
+  '20261212': {
+    rows: [
+      ['shop', 0, 0, ['11:20', 9, 0.6], [], 4], ['shopwh', 20, 0, ['13:10', 34, 1.13], [], 2], ['tcenter', 0, 0, ['15:40', 21, 0.95], [], 3],
+      ['s2g', 0, 0, ['10:30', 24, 0.69], [], 1], ['t2g1', 30, 0, ['16:10', 42, 1.2], [], 6], ['t2g2', 0, 0, ['16:30', 30, 0.86], [], 2],
+      ['gT1E', 10, 0, ['17:00', 68, 1.13], [], 9], ['gT1W', 0, 0, ['12:40', 41, 0.68], [], 3], ['gCon', 0, 0, null, [], 0], ['gT2', 0, 0, ['18:20', 52, 0.87], [], 5],
+    ],
+    headlines: [],
+    accuracy: null,
+    gapMin: 230,
+  },
+  '20261213': {
+    rows: [
+      ['shop', 10, 0, ['12:10', 11, 0.73], [], 7], ['shopwh', 40, 0, ['13:20', 37, 1.23], [], 5],
+      ['tcenter', 80, 50, ['13:40', 38, 1.73], [['13:10', '14:00']], 14], ['s2g', 0, 0, ['14:10', 29, 0.83], [], 4],
+      ['t2g1', 60, 130, ['14:30', 71, 2.03], [['13:40', '15:10'], ['16:20', '17:00']], 31], ['t2g2', 30, 0, ['15:20', 40, 1.14], [], 9],
+      ['gT1E', 90, 110, ['14:50', 96, 1.6], [['14:10', '15:30'], ['17:00', '17:30']], 38], ['gT1W', 20, 0, ['15:10', 71, 1.18], [], 8],
+      ['gCon', 0, 0, ['16:40', 49, 0.82], [], 5], ['gT2', 40, 20, ['05:40', 89, 1.48], [['05:30', '05:50']], 12],
+    ],
+    headlines: [
+      ['13:22', '통합물류센터 원패킹 체류 38분 (SLA 22분)'],
+      ['13:52', '통물→T1 보세운송 체류 58분 (SLA 35분)'],
+      ['14:24', 'T1 인도장 동 대기 증가 · 통물→T1 정체 전이'],
+      ['16:31', '통물→T1 보세운송 체류 52분 (SLA 35분)'],
+      ['17:40', '주요 구간 정체 해소'],
+    ],
+    accuracy: [184, 0.12, 6 / 7, 0.75],
+    gapMin: 42,
+  },
+  '20261214': {
+    rows: [
+      ['shop', 0, 0, ['11:40', 10, 0.67], [], 3], ['shopwh', 30, 0, ['13:30', 36, 1.2], [], 2], ['tcenter', 50, 20, ['13:20', 33, 1.5], [['13:10', '13:30']], 6],
+      ['s2g', 0, 0, ['13:50', 31, 0.89], [], 2], ['t2g1', 30, 60, ['14:30', 67, 1.91], [['13:40', '14:40']], 19], ['t2g2', 20, 0, ['14:20', 40, 1.14], [], 7],
+      ['gT1E', 40, 30, ['14:30', 78, 1.3], [['14:10', '14:40']], 24], ['gT1W', 0, 0, ['13:00', 53, 0.88], [], 5], ['gCon', 0, 0, ['12:20', 48, 0.8], [], 6], ['gT2', 10, 0, ['14:00', 67, 1.12], [], 11],
+    ],
+    headlines: [
+      ['13:24', '통합물류센터 원패킹 체류 33분 (SLA 22분)'],
+      ['14:30', '통물→T1 보세운송 체류 67분 (SLA 35분)'],
+    ],
+    accuracy: [8, 0.31, null, 0],
+    gapMin: 0,
+  },
+};
+
+/** 데모 요약이 있는 날짜 (오래된 것부터) */
+export const fixtureSummaryDays = (): string[] => Object.keys(SUMMARY_DEMO).sort();
+
+/** 데모 일일 요약. date가 없으면 가장 최근 날짜, 표본에 없는 날짜면 null */
+export function fixtureSummary(date?: string): DailySummary | null {
+  const day = date ?? fixtureSummaryDays().at(-1)!;
+  const d = SUMMARY_DEMO[day];
+  if (!d) return null;
+  const ymd = `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
+  const iso = (hm: string) => `${ymd}T${hm}:00+09:00`;
+  const names = Object.fromEntries(CLUSTERS.map((c) => [c.id, c.name])) as Record<ClusterId, string>;
+  const clusters = d.rows.map(([id, warnMin, jamMin, w, spans, vocTotal]) => ({
+    id, name: names[id], warnMin, jamMin,
+    worst: w ? { at: iso(w[0]), avgDwellMin: w[1], ratio: w[2] } : null,
+    jamSpans: spans.map(([a, b]): [string, string] => [iso(a), iso(b)]),
+    vocTotal,
+  }));
+  return {
+    date: day,
+    clusters,
+    // 서버에서는 요약을 만들 때 함께 계산해 주는 합계다 (표본이라 여기서 맞춰 넣는다)
+    totals: {
+      jamClusters: clusters.filter((c) => c.jamMin > 0).length,
+      jamMin: clusters.reduce((n, c) => n + c.jamMin, 0),
+      vocTotal: clusters.reduce((n, c) => n + c.vocTotal, 0),
+    },
+    headlines: d.headlines.map(([hm, text]) => ({ at: iso(hm), text })),
+    accuracy: d.accuracy && {
+      n: d.accuracy[0], arrivalsWape: { h1: d.accuracy[1], h2: null }, jamPrecision: d.accuracy[2], jamRecall: d.accuracy[3],
+      from: iso('00:00'), to: `${ymd}T23:59:59+09:00`,
+    },
+    gapMin: d.gapMin,
   };
 }

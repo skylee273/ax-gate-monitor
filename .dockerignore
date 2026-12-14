@@ -1,0 +1,25 @@
+# 이미지에 넣지 않는 것 (Dockerfile의 COPY . . 대상에서 뺀다)
+.git
+.gitignore
+node_modules
+**/node_modules
+dist
+**/dist
+
+# 비밀값 · 운영 자료 — 실행할 때 환경변수와 볼륨으로 준다
+.env
+.env.*
+!.env.example
+apps/server/data
+
+# 서버 실행에 필요 없는 것
+runs
+phases
+harness-tests
+docs
+.claude
+**/__pycache__
+.pytest_cache
+*.log
+Dockerfile
+.dockerignore

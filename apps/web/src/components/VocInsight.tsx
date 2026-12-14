@@ -1,5 +1,5 @@
 import { CLUSTER_BY_ID, type ClusterId, type Insight, type Snapshot, type VocItem } from '@ax/shared';
-import { pct, signed, timeHms } from '../format';
+import { pct, signed, timeHm, timeHms } from '../format';
 import { C, CARD_TONE, LV } from '../theme';
 import { SourceTag } from './SidePanel';
 
@@ -107,7 +107,8 @@ export function VocInsight({ snap, insight, onSelect }: Props) {
                 );
               })}
               <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, color: C.text3 }}>
-                <SourceTag insight={insight} /> {timeHms(insight.generatedAt)} 생성
+                <SourceTag insight={insight} />{' '}
+                {insight.source === 'agents' ? (insight.agentRun ? `${timeHm(insight.agentRun.receivedAt)} 받음` : '') : `${timeHms(insight.generatedAt)} 생성`}
               </span>
             </>
           ) : (

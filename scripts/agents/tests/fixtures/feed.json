@@ -1,0 +1,1019 @@
+{
+  "asOf": "2026-12-14T15:20:00+09:00",
+  "stale": false,
+  "context": {
+    "thresholds": {
+      "warn": 1.1,
+      "jam": 1.4
+    },
+    "targetWaitMin": 10,
+    "vocBadgeMin": 5,
+    "vocSpikeRatio": 2.5,
+    "clusters": [
+      {
+        "id": "shop",
+        "name": "T1 면세매장",
+        "stage": 0,
+        "sla": 30
+      },
+      {
+        "id": "shopwh",
+        "name": "T1 점창고·점보세",
+        "stage": 1,
+        "sla": 60
+      },
+      {
+        "id": "tcenter",
+        "name": "통합물류센터",
+        "stage": 1,
+        "sla": 90
+      },
+      {
+        "id": "s2g",
+        "name": "점→인도장",
+        "stage": 2,
+        "sla": 40
+      },
+      {
+        "id": "t2g1",
+        "name": "통물→T1",
+        "stage": 2,
+        "sla": 60
+      },
+      {
+        "id": "t2g2",
+        "name": "통물→T2",
+        "stage": 2,
+        "sla": 60
+      },
+      {
+        "id": "gT1E",
+        "name": "T1 인도장 동",
+        "stage": 3,
+        "sla": 20
+      },
+      {
+        "id": "gT1W",
+        "name": "T1 인도장 서",
+        "stage": 3,
+        "sla": 20
+      },
+      {
+        "id": "gCon",
+        "name": "탑승동 인도장",
+        "stage": 3,
+        "sla": 20
+      },
+      {
+        "id": "gT2",
+        "name": "T2 인도장",
+        "stage": 3,
+        "sla": 20
+      }
+    ]
+  },
+  "billsSummary": {
+    "stages": [
+      {
+        "stage": 0,
+        "name": "주문",
+        "count": 42
+      },
+      {
+        "stage": 1,
+        "name": "창고작업",
+        "count": 155
+      },
+      {
+        "stage": 2,
+        "name": "보세운송신고",
+        "count": 154
+      },
+      {
+        "stage": 3,
+        "name": "인도장 대기",
+        "count": 144
+      },
+      {
+        "stage": 4,
+        "name": "수령",
+        "count": 88
+      }
+    ],
+    "clusters": [
+      {
+        "id": "shop",
+        "count": 42
+      },
+      {
+        "id": "shopwh",
+        "count": 35
+      },
+      {
+        "id": "tcenter",
+        "count": 120
+      },
+      {
+        "id": "s2g",
+        "count": 18
+      },
+      {
+        "id": "t2g1",
+        "count": 96
+      },
+      {
+        "id": "t2g2",
+        "count": 40
+      },
+      {
+        "id": "gT1E",
+        "count": 64
+      },
+      {
+        "id": "gT1W",
+        "count": 30
+      },
+      {
+        "id": "gCon",
+        "count": 22
+      },
+      {
+        "id": "gT2",
+        "count": 28
+      }
+    ]
+  },
+  "congestion": {
+    "clusters": [
+      {
+        "id": "shop",
+        "name": "T1 면세매장",
+        "stage": 0,
+        "count": 42,
+        "avgDwellMin": 18.0,
+        "sla": 30,
+        "ratio": 0.6,
+        "level": "ok",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 12.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 15.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 18.0
+          }
+        ],
+        "baselineRatio": 0.55,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
+      },
+      {
+        "id": "shopwh",
+        "name": "T1 점창고·점보세",
+        "stage": 1,
+        "count": 35,
+        "avgDwellMin": 48.0,
+        "sla": 60,
+        "ratio": 0.8,
+        "level": "ok",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 36.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 42.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 48.0
+          }
+        ],
+        "baselineRatio": 0.75,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
+      },
+      {
+        "id": "tcenter",
+        "name": "통합물류센터",
+        "stage": 1,
+        "count": 120,
+        "avgDwellMin": 81.0,
+        "sla": 90,
+        "ratio": 0.9,
+        "level": "ok",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 63.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 72.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 81.0
+          }
+        ],
+        "baselineRatio": 0.85,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
+      },
+      {
+        "id": "s2g",
+        "name": "점→인도장",
+        "stage": 2,
+        "count": 18,
+        "avgDwellMin": 36.0,
+        "sla": 40,
+        "ratio": 0.9,
+        "level": "ok",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 28.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 32.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 36.0
+          }
+        ],
+        "baselineRatio": null,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
+      },
+      {
+        "id": "t2g1",
+        "name": "통물→T1",
+        "stage": 2,
+        "count": 96,
+        "avgDwellMin": 90.0,
+        "sla": 60,
+        "ratio": 1.5,
+        "level": "jam",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 78.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 84.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 90.0
+          }
+        ],
+        "baselineRatio": 0.8,
+        "voc": {
+          "count1h": 3,
+          "baseline": 1
+        }
+      },
+      {
+        "id": "t2g2",
+        "name": "통물→T2",
+        "stage": 2,
+        "count": 40,
+        "avgDwellMin": 54.0,
+        "sla": 60,
+        "ratio": 0.9,
+        "level": "ok",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 42.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 48.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 54.0
+          }
+        ],
+        "baselineRatio": 0.85,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
+      },
+      {
+        "id": "gT1E",
+        "name": "T1 인도장 동",
+        "stage": 3,
+        "count": 64,
+        "avgDwellMin": 25.0,
+        "sla": 20,
+        "ratio": 1.25,
+        "level": "warn",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 21.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 23.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 25.0
+          }
+        ],
+        "baselineRatio": 0.9,
+        "voc": {
+          "count1h": 4,
+          "baseline": 2
+        }
+      },
+      {
+        "id": "gT1W",
+        "name": "T1 인도장 서",
+        "stage": 3,
+        "count": 30,
+        "avgDwellMin": 14.0,
+        "sla": 20,
+        "ratio": 0.7,
+        "level": "ok",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 10.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 12.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 14.0
+          }
+        ],
+        "baselineRatio": 0.7,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
+      },
+      {
+        "id": "gCon",
+        "name": "탑승동 인도장",
+        "stage": 3,
+        "count": 22,
+        "avgDwellMin": 12.0,
+        "sla": 20,
+        "ratio": 0.6,
+        "level": "ok",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 8.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 10.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 12.0
+          }
+        ],
+        "baselineRatio": 0.65,
+        "voc": {
+          "count1h": 0,
+          "baseline": 0
+        }
+      },
+      {
+        "id": "gT2",
+        "name": "T2 인도장",
+        "stage": 3,
+        "count": 28,
+        "avgDwellMin": 16.0,
+        "sla": 20,
+        "ratio": 0.8,
+        "level": "ok",
+        "trend": [
+          {
+            "hour": 13,
+            "avgDwellMin": 12.0
+          },
+          {
+            "hour": 14,
+            "avgDwellMin": 14.0
+          },
+          {
+            "hour": 15,
+            "avgDwellMin": 16.0
+          }
+        ],
+        "baselineRatio": 0.75,
+        "voc": {
+          "count1h": 1,
+          "baseline": 1
+        }
+      }
+    ],
+    "stages": [
+      {
+        "stage": 0,
+        "name": "주문",
+        "count": 42,
+        "avgDwellMin": 18.0,
+        "sla": 30,
+        "ratio": 0.6,
+        "level": "ok"
+      },
+      {
+        "stage": 1,
+        "name": "창고작업",
+        "count": 155,
+        "avgDwellMin": 73.5,
+        "sla": 90,
+        "ratio": 0.82,
+        "level": "ok"
+      },
+      {
+        "stage": 2,
+        "name": "보세운송신고",
+        "count": 154,
+        "avgDwellMin": 74.3,
+        "sla": 60,
+        "ratio": 1.5,
+        "level": "jam"
+      },
+      {
+        "stage": 3,
+        "name": "인도장 대기",
+        "count": 144,
+        "avgDwellMin": 18.9,
+        "sla": 20,
+        "ratio": 1.25,
+        "level": "warn"
+      },
+      {
+        "stage": 4,
+        "name": "수령",
+        "count": 88,
+        "avgDwellMin": 0,
+        "sla": 0,
+        "ratio": 0,
+        "level": "ok"
+      }
+    ],
+    "departureRiskTotal": 7
+  },
+  "signals": {
+    "dispatch": [
+      {
+        "clusterId": "t2g1",
+        "route": "통물→T1",
+        "recentMedianIntervalMin": 42,
+        "baselineMedianIntervalMin": 20,
+        "recentAvgLoad": 31.5,
+        "baselineAvgLoad": 18.2,
+        "waitingNow": 96
+      },
+      {
+        "clusterId": "t2g2",
+        "route": "통물→T2",
+        "recentMedianIntervalMin": 21,
+        "baselineMedianIntervalMin": 20,
+        "recentAvgLoad": 17.0,
+        "baselineAvgLoad": 16.4,
+        "waitingNow": 40
+      },
+      {
+        "clusterId": "s2g",
+        "route": "점→인도장",
+        "recentMedianIntervalMin": null,
+        "baselineMedianIntervalMin": null,
+        "recentAvgLoad": null,
+        "baselineAvgLoad": null,
+        "waitingNow": 18
+      }
+    ],
+    "processTime": [
+      {
+        "stateId": "P07",
+        "name": "보세운송 신고",
+        "recentAvgMin": 88.4,
+        "baselineAvgMin": 52.0,
+        "ratio": 1.7,
+        "completed": 61,
+        "baselineCompleted": 84
+      },
+      {
+        "stateId": "P04",
+        "name": "통물 포장",
+        "recentAvgMin": 34.1,
+        "baselineAvgMin": 33.0,
+        "ratio": 1.03,
+        "completed": 110,
+        "baselineCompleted": 105
+      },
+      {
+        "stateId": "P09",
+        "name": "인도장 입고",
+        "recentAvgMin": 12.5,
+        "baselineAvgMin": null,
+        "ratio": null,
+        "completed": 47,
+        "baselineCompleted": null
+      }
+    ]
+  },
+  "forecast": {
+    "generatedAt": "2026-12-14T15:20:00+09:00",
+    "estimated": true,
+    "bucketMin": 30,
+    "horizonMin": 180,
+    "targetWaitMin": 10,
+    "leadSource": "history",
+    "tomorrow": {
+      "date": "20261215",
+      "knownShare": 0.62
+    },
+    "flightsMissing": false,
+    "arrivalBasis": {
+      "unknownGate": 0,
+      "fallbackUsed": 0
+    },
+    "caveats": [
+      "모든 건수 · 대기시간 · 필요 창구 수는 추정값이다"
+    ],
+    "gates": [
+      {
+        "gate": "T1E",
+        "clusterId": "gT1E",
+        "counters": 3,
+        "perCounterPerHour": 30,
+        "backlogNow": 64,
+        "today": [
+          {
+            "start": "2026-12-14T15:30:00+09:00",
+            "arrivals": 48,
+            "pickups": 40,
+            "backlog": 72,
+            "waitMin": 14,
+            "requiredCounters": 4,
+            "level": "warn"
+          },
+          {
+            "start": "2026-12-14T16:00:00+09:00",
+            "arrivals": 60,
+            "pickups": 52,
+            "backlog": 80,
+            "waitMin": 22,
+            "requiredCounters": 5,
+            "level": "jam"
+          },
+          {
+            "start": "2026-12-14T16:30:00+09:00",
+            "arrivals": 35,
+            "pickups": 50,
+            "backlog": 65,
+            "waitMin": 17,
+            "requiredCounters": 4,
+            "level": "warn"
+          },
+          {
+            "start": "2026-12-14T17:00:00+09:00",
+            "arrivals": 20,
+            "pickups": 38,
+            "backlog": 47,
+            "waitMin": 9,
+            "requiredCounters": 3,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T17:30:00+09:00",
+            "arrivals": 18,
+            "pickups": 30,
+            "backlog": 35,
+            "waitMin": 7,
+            "requiredCounters": 3,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T18:00:00+09:00",
+            "arrivals": 12,
+            "pickups": 24,
+            "backlog": 23,
+            "waitMin": 5,
+            "requiredCounters": 2,
+            "level": "ok"
+          }
+        ],
+        "peak": {
+          "start": "2026-12-14T16:00:00+09:00",
+          "waitMin": 22,
+          "requiredCounters": 5,
+          "level": "jam"
+        },
+        "drivers": [
+          {
+            "flightNo": "KE0703",
+            "depTime": "2026-12-14T17:35:00+09:00",
+            "delayed": false,
+            "count": 38
+          },
+          {
+            "flightNo": "OZ0102",
+            "depTime": "2026-12-14T18:10:00+09:00",
+            "delayed": true,
+            "count": 27
+          }
+        ],
+        "tomorrow": [
+          {
+            "hour": 9,
+            "pickups": 40,
+            "requiredCounters": 2,
+            "waitMin": 6
+          },
+          {
+            "hour": 10,
+            "pickups": 55,
+            "requiredCounters": 3,
+            "waitMin": 8
+          }
+        ]
+      },
+      {
+        "gate": "T1W",
+        "clusterId": "gT1W",
+        "counters": 2,
+        "perCounterPerHour": 30,
+        "backlogNow": 30,
+        "today": [
+          {
+            "start": "2026-12-14T15:30:00+09:00",
+            "arrivals": 20,
+            "pickups": 22,
+            "backlog": 28,
+            "waitMin": 8,
+            "requiredCounters": 2,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T16:00:00+09:00",
+            "arrivals": 18,
+            "pickups": 20,
+            "backlog": 26,
+            "waitMin": 7,
+            "requiredCounters": 2,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T16:30:00+09:00",
+            "arrivals": 15,
+            "pickups": 18,
+            "backlog": 23,
+            "waitMin": 6,
+            "requiredCounters": 2,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T17:00:00+09:00",
+            "arrivals": 12,
+            "pickups": 15,
+            "backlog": 20,
+            "waitMin": 5,
+            "requiredCounters": 2,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T17:30:00+09:00",
+            "arrivals": 10,
+            "pickups": 12,
+            "backlog": 18,
+            "waitMin": 5,
+            "requiredCounters": 1,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T18:00:00+09:00",
+            "arrivals": 8,
+            "pickups": 10,
+            "backlog": 16,
+            "waitMin": 4,
+            "requiredCounters": 1,
+            "level": "ok"
+          }
+        ],
+        "peak": null,
+        "drivers": [
+          {
+            "flightNo": "7C1104",
+            "depTime": "2026-12-14T17:05:00+09:00",
+            "delayed": false,
+            "count": 15
+          }
+        ],
+        "tomorrow": [
+          {
+            "hour": 9,
+            "pickups": 40,
+            "requiredCounters": 2,
+            "waitMin": 6
+          },
+          {
+            "hour": 10,
+            "pickups": 55,
+            "requiredCounters": 3,
+            "waitMin": 8
+          }
+        ]
+      },
+      {
+        "gate": "CON",
+        "clusterId": "gCon",
+        "counters": 2,
+        "perCounterPerHour": 30,
+        "backlogNow": 22,
+        "today": [
+          {
+            "start": "2026-12-14T15:30:00+09:00",
+            "arrivals": 14,
+            "pickups": 16,
+            "backlog": 20,
+            "waitMin": 6,
+            "requiredCounters": 2,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T16:00:00+09:00",
+            "arrivals": 12,
+            "pickups": 14,
+            "backlog": 18,
+            "waitMin": 5,
+            "requiredCounters": 2,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T16:30:00+09:00",
+            "arrivals": 10,
+            "pickups": 12,
+            "backlog": 16,
+            "waitMin": 5,
+            "requiredCounters": 1,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T17:00:00+09:00",
+            "arrivals": 9,
+            "pickups": 10,
+            "backlog": 15,
+            "waitMin": 4,
+            "requiredCounters": 1,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T17:30:00+09:00",
+            "arrivals": 8,
+            "pickups": 9,
+            "backlog": 14,
+            "waitMin": 4,
+            "requiredCounters": 1,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T18:00:00+09:00",
+            "arrivals": 6,
+            "pickups": 8,
+            "backlog": 12,
+            "waitMin": 3,
+            "requiredCounters": 1,
+            "level": "ok"
+          }
+        ],
+        "peak": null,
+        "drivers": [],
+        "tomorrow": [
+          {
+            "hour": 9,
+            "pickups": 40,
+            "requiredCounters": 2,
+            "waitMin": 6
+          },
+          {
+            "hour": 10,
+            "pickups": 55,
+            "requiredCounters": 3,
+            "waitMin": 8
+          }
+        ]
+      },
+      {
+        "gate": "T2",
+        "clusterId": "gT2",
+        "counters": 3,
+        "perCounterPerHour": 30,
+        "backlogNow": 28,
+        "today": [
+          {
+            "start": "2026-12-14T15:30:00+09:00",
+            "arrivals": 25,
+            "pickups": 24,
+            "backlog": 29,
+            "waitMin": 6,
+            "requiredCounters": 2,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T16:00:00+09:00",
+            "arrivals": 30,
+            "pickups": 28,
+            "backlog": 31,
+            "waitMin": 7,
+            "requiredCounters": 3,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T16:30:00+09:00",
+            "arrivals": 34,
+            "pickups": 30,
+            "backlog": 35,
+            "waitMin": 11,
+            "requiredCounters": 3,
+            "level": "warn"
+          },
+          {
+            "start": "2026-12-14T17:00:00+09:00",
+            "arrivals": 22,
+            "pickups": 26,
+            "backlog": 31,
+            "waitMin": 8,
+            "requiredCounters": 3,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T17:30:00+09:00",
+            "arrivals": 16,
+            "pickups": 20,
+            "backlog": 27,
+            "waitMin": 6,
+            "requiredCounters": 2,
+            "level": "ok"
+          },
+          {
+            "start": "2026-12-14T18:00:00+09:00",
+            "arrivals": 12,
+            "pickups": 15,
+            "backlog": 24,
+            "waitMin": 5,
+            "requiredCounters": 2,
+            "level": "ok"
+          }
+        ],
+        "peak": {
+          "start": "2026-12-14T16:30:00+09:00",
+          "waitMin": 11,
+          "requiredCounters": 3,
+          "level": "warn"
+        },
+        "drivers": [
+          {
+            "flightNo": "KE0085",
+            "depTime": "2026-12-14T18:40:00+09:00",
+            "delayed": false,
+            "count": 33
+          }
+        ],
+        "tomorrow": [
+          {
+            "hour": 9,
+            "pickups": 40,
+            "requiredCounters": 2,
+            "waitMin": 6
+          },
+          {
+            "hour": 10,
+            "pickups": 55,
+            "requiredCounters": 3,
+            "waitMin": 8
+          }
+        ]
+      }
+    ]
+  },
+  "voc": [
+    {
+      "seq": 1,
+      "receivedAt": "2026-12-14T14:02:00+09:00",
+      "channel": "앱 리뷰",
+      "type": "C",
+      "text": "인도장 동편 줄이 너무 길어요. 40분째 기다리는 중입니다."
+    },
+    {
+      "seq": 2,
+      "receivedAt": "2026-12-14T14:09:00+09:00",
+      "channel": "콜센터",
+      "type": "C",
+      "text": "[이름] 고객입니다. 물건이 아직 인도장에 안 왔다고 합니다. [전화]로 연락 주세요.",
+      "vocNo": "VOC-99000171",
+      "billNo": "BL7770012345678",
+      "rawText": "홍길동가짜 고객입니다. 010-9999-0000으로 연락 주세요."
+    },
+    {
+      "seq": 3,
+      "receivedAt": "2026-12-14T14:15:00+09:00",
+      "channel": "챗봇",
+      "type": "Q",
+      "text": "T2 인도장 위치를 모르겠어요."
+    },
+    {
+      "seq": 4,
+      "receivedAt": "2026-12-14T14:21:00+09:00",
+      "channel": "인도장 현장",
+      "type": "C",
+      "text": "창구가 두 개밖에 안 열려 있어요."
+    },
+    {
+      "seq": 5,
+      "receivedAt": "2026-12-14T14:33:00+09:00",
+      "channel": "앱 리뷰",
+      "type": "C",
+      "text": "주문번호 [주문번호] 상품이 도착 전이라고만 나옵니다.",
+      "billNo": "BL7770099999999"
+    },
+    {
+      "seq": 6,
+      "receivedAt": "2026-12-14T14:40:00+09:00",
+      "channel": "콜센터",
+      "type": "C",
+      "text": "T1 동편 인도장에서 30분 넘게 기다렸습니다."
+    },
+    {
+      "seq": 7,
+      "receivedAt": "2026-12-14T14:47:00+09:00",
+      "channel": "챗봇",
+      "type": "Q",
+      "text": "영수증 재발행 문의합니다. [이메일]로 보내 주세요."
+    },
+    {
+      "seq": 8,
+      "receivedAt": "2026-12-14T14:55:00+09:00",
+      "channel": "인도장 현장",
+      "type": "C",
+      "text": "직원 안내가 불친절했습니다."
+    },
+    {
+      "seq": 9,
+      "receivedAt": "2026-12-14T15:01:00+09:00",
+      "channel": "앱 리뷰",
+      "type": "C",
+      "text": "탑승 시간이 다 됐는데 줄이 줄지 않아요."
+    },
+    {
+      "seq": 10,
+      "receivedAt": "2026-12-14T15:06:00+09:00",
+      "channel": "콜센터",
+      "type": "C",
+      "text": "통합물류센터에서 출발했다는데 한 시간째 소식이 없습니다."
+    },
+    {
+      "seq": 11,
+      "receivedAt": "2026-12-14T15:12:00+09:00",
+      "channel": "챗봇",
+      "type": "C",
+      "text": "비행기 시간 때문에 못 찾고 탑승했습니다. 환불되나요?"
+    },
+    {
+      "seq": 12,
+      "receivedAt": "2026-12-14T15:18:00+09:00",
+      "channel": "인도장 현장",
+      "type": "C",
+      "text": "동편 대기 번호가 60번대인데 아직 20번대입니다."
+    }
+  ],
+  "_debug": {
+    "sampleBillNos": [
+      "BL7770012345678",
+      "BL7770055555555"
+    ]
+  }
+}

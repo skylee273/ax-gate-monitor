@@ -1,4 +1,4 @@
-import type { B00101HRow, Page, SaleBillHeader, VocRow } from '@ax/shared';
+import type { B00101HRow, FlightRow, Page, SaleBillHeader, VocRow } from '@ax/shared';
 
 export interface GatewayOptions {
   baseUrl: string;
@@ -58,6 +58,11 @@ export class GatewayClient {
       out.push(...(await this.req<SaleBillHeader[]>('/v1/sales/bill-headers', { method: 'POST', body: JSON.stringify({ billNos: billNos.slice(i, i + 500) }) })));
     }
     return out;
+  }
+
+  /** 하루 운항 정보 (date: YYYYMMDD, KST). 페이지 없음 — ⚠ 가정 스키마 */
+  flights(date: string): Promise<FlightRow[]> {
+    return this.req<FlightRow[]>(`/v1/flights?${new URLSearchParams({ date })}`);
   }
 
   /** 커서가 끝날 때까지 페이지를 모두 읽는다 */

@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import type { AccuracySummary, DailySummary } from '@ax/shared';
+import { bandBars, bandNow, durationText, gapText, pickDay, summaryAccuracyText, summaryRows, worstText } from './summaryText';
+
+const iso = (hm: string, day = '2026-12-13') => `${day}T${hm}:00+09:00`;
+type Row = DailySummary['clusters'][number];
+const row = (id: Row['id'], jamMin: number, warnMin = 0): Row => ({ id, name: id, warnMin, jamMin, worst: null, jamSpans: [], vocTotal: 0 });
+
+describe('durationText', () => {
+  it('분을 "N시간 M분"으로 옮긴다 (60분 미만은 분만, 딱 떨어지면 시간만)', () => {
+    expect(durationText(0)).toBe('0분');
+    expect(durationText(40)).toBe('40분');
+    expect(durationText(60)).toBe('1시간');
+    // 200분 = 3 × 60 + 20
+    expect(durationText(200)).toBe('3시간 20분');
+  });
+});
+
+describe('summaryRows', () => {
+  it('정체 시간이 긴 순, 같으면 주의 시간이 긴 순, 그것도 같으면 받은 순서(도면 순서)', () => {
+    const clusters = [row('shop', 0, 10), row('tcenter', 40), row('s2g', 0, 30), row('gT1E', 90), row('gT1W', 40, 20), row('gT2', 0, 10)];
+    expect(summaryRows(clusters).map((c) => c.id)).toEqual(['gT1E', 'gT1W', 'tcenter', 's2g', 'shop', 'gT2']);
+  });
+
+  it('받은 배열은 바꾸지 않는다', () => {
+    const clusters = [row('shop', 0), row('gT1E', 90)];
+    summaryRows(clusters);
+    expect(clusters.map((c) => c.id)).toEqual(['shop', 'gT1E']);
+  });
+});
+
+describe('worstText', () => {
+  it('시각(KST HH:MM)과 그때의 평균 체류 · SLA 대비 비율을 그대로 옮긴다', () => {
+    // ratio 1.42 → 142%, 체류 63.6분 → 64분
+    expect(worstText({ at: iso('14:20'), avgDwellMin: 63.6, ratio: 1.42 })).toEqual({ at: '14:20', dwell: '64', pct: '142' });
+    // 정체가 아니었던 구간도 값이 있다 (SLA의 60%)
+    expect(worstText({ at: '2026-12-13T09:10:37+09:00', avgDwellMin: 12, ratio: 0.6 })).toEqual({ at: '09:10', dwell: '12', pct: '60' });
+  });
+
+  it('기록이 없으면 null', () => {
+    expect(worstText(null)).toBeNull();
+  });
+});
+
+describe('gapText', () => {
+  it('기록이 빈 시간을 알리되 원인(서버 꺼짐 · 수집 멈춤)은 단정하지 않는다', () => {
+    const t = gapText(42)!;
+    expect(t).toContain('이 날은 기록이 42분 비어 있습니다');
+    expect(t).not.toMatch(/서버가 꺼|수집이 멈/);
+    // 230분 = 3시간 50분
+    expect(gapText(230)).toContain('기록이 3시간 50분 비어 있습니다');
+  });
+
+  it('빈 시간이 없으면 안내도 없다', () => {
+    expect(gapText(0)).toBeNull();
+  });
+});
+
+describe('summaryAccuracyText', () => {
+  const acc = (over: Partial<AccuracySummary> = {}): AccuracySummary => ({
+    n: 184, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75, from: iso('00:00'), to: iso('23:59'), ...over,
+  });
+
+  it('서버 값을 그대로 옮기고 비교 구간 수를 함께 적는다', () => {
+    // 6 ÷ 7 = 0.857 → 86%
+    expect(summaryAccuracyText(acc())).toEqual({
+      text: '1시간 전 예측 오차 12% (도착 건수) · 정체 예고의 86% 적중 · 목표 대기를 넘은 구간의 75%를 미리 예고',
+      basis: '인도장 × 30분 구간 184개 비교',
+    });
+  });
+
+  it('비교한 구간이 없으면(null) 0%가 아니라 기록 없음으로 적는다', () => {
+    const t = summaryAccuracyText(null);
+    expect(t.text).toBe('비교할 예측 기록이 없습니다 (집계 중이거나 기록 없음)');
+    expect(t.basis).toBeNull();
+  });
+
+  it('낼 수 없는 부분은 0%가 아니라 그 사실을 적는다', () => {
+    const t = summaryAccuracyText(acc({ n: 3, arrivalsWape: { h1: null, h2: null }, jamPrecision: null, jamRecall: null }));
+    expect(t.text).toBe('1시간 전 예측 오차를 낼 수 없음 · 정체 예고 없음 · 목표 대기를 넘은 구간 없음');
+    expect(t.basis).toBe('인도장 × 30분 구간 3개 비교');
+    expect(t.text).not.toContain('0%');
+  });
+});
+
+describe('bandBars', () => {
+  // 띠는 06:00~24:00 = 18시간 = 1080분
+  it('정체 구간을 띠 너비에 대한 비율(0~1)로 옮긴다', () => {
+    // 06:00~07:30 → 시작 0, 너비 90 ÷ 1080 · 15:00~15:40 → 시작 540 ÷ 1080 = 0.5, 너비 40 ÷ 1080
+    const b = bandBars('20261213', [[iso('06:00'), iso('07:30')], [iso('15:00'), iso('15:40')]], 6, 24);
+    expect(b.before).toBe(false);
+    expect(b.bars).toHaveLength(2);
+    expect(b.bars[0]).toMatchObject({ x: 0, from: '06:00', to: '07:30' });
+    expect(b.bars[0]!.w).toBeCloseTo(90 / 1080, 10);
+    expect(b.bars[1]!.x).toBeCloseTo(0.5, 10);
+    expect(b.bars[1]!.w).toBeCloseTo(40 / 1080, 10);
+  });
+
+  it('띠 시작(06시) 전의 정체는 잘라 내고 있었다는 사실만 알린다. 표시 시각은 원래 값', () => {
+    // 05:40~06:20 → 띠에는 06:00~06:20(20분)만 · 03:00~03:30 → 띠에 없음
+    const b = bandBars('20261213', [[iso('03:00'), iso('03:30')], [iso('05:40'), iso('06:20')]], 6, 24);
+    expect(b.before).toBe(true);
+    expect(b.bars).toHaveLength(1);
+    expect(b.bars[0]).toMatchObject({ x: 0, from: '05:40', to: '06:20' });
+    expect(b.bars[0]!.w).toBeCloseTo(20 / 1080, 10);
+  });
+
+  it('자정까지 이어진 정체는 띠 끝에서 끝난다 (끝 시각은 24:00으로 적는다)', () => {
+    // 23:30~24:00 → 시작 1050 ÷ 1080, 너비 30 ÷ 1080
+    const b = bandBars('20261213', [[iso('23:30'), iso('00:00', '2026-12-14')]], 6, 24);
+    expect(b.bars[0]!.x + b.bars[0]!.w).toBeCloseTo(1, 10);
+    expect(b.bars[0]).toMatchObject({ from: '23:30', to: '24:00' });
+  });
+
+  it('정체가 없으면 빈 띠', () => {
+    expect(bandBars('20261213', [], 6, 24)).toEqual({ bars: [], before: false });
+  });
+});
+
+describe('bandNow', () => {
+  it('그날이 오늘이면 지금의 위치: 14:30 → (14.5 − 6) ÷ 18', () => {
+    expect(bandNow('20261213', Date.parse(iso('14:30')), 6, 24)).toBeCloseTo(8.5 / 18, 10);
+  });
+  it('띠 시작 전이면 0', () => {
+    expect(bandNow('20261213', Date.parse(iso('04:00')), 6, 24)).toBe(0);
+  });
+  it('지난 날짜 · 앞으로 올 날짜면 null (띠 전체를 그린다)', () => {
+    expect(bandNow('20261213', Date.parse(iso('00:00', '2026-12-14')), 6, 24)).toBeNull();
+    expect(bandNow('20261213', Date.parse(iso('23:59', '2026-12-12')), 6, 24)).toBeNull();
+  });
+});
+
+describe('pickDay', () => {
+  const days = ['20261212', '20261213', '20261214'];
+  it('주소에 날짜가 없으면 가장 최근 날짜', () => {
+    expect(pickDay(days, undefined)).toBe('20261214');
+  });
+  it('주소의 날짜가 YYYYMMDD 꼴이면 목록에 없어도 그대로 쓴다 (없는 날은 서버가 알려 준다)', () => {
+    expect(pickDay(days, '20261213')).toBe('20261213');
+    expect(pickDay(days, '20261101')).toBe('20261101');
+  });
+  it('꼴이 다르면 버리고 가장 최근 날짜', () => {
+    expect(pickDay(days, 'abc')).toBe('20261214');
+  });
+  it('기록이 있는 날이 하나도 없으면 null', () => {
+    expect(pickDay([], undefined)).toBeNull();
+  });
+});

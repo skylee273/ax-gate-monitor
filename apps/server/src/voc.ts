@@ -9,6 +9,8 @@ import { segmentAt, type BillStore } from './store.js';
 
 const CHANNEL: Record<VocRow['CHNL_CD'], VocItem['channel']> = { APP: '앱 리뷰', CALL: '콜센터', BOT: '챗봇', GATE: '인도장 현장' };
 const SENTIMENT: Record<VocRow['VOC_TYPE_CD'], VocItem['sentiment']> = { C: '부정', Q: '문의', P: '긍정' };
+/** 화면용 분류 → 원본 코드(VOC_TYPE_CD). 에이전트용 자료에는 원본 코드를 낸다 (모르는 코드는 받을 때 '문의'로 두었으므로 Q) */
+export const VOC_TYPE_CD_BY_SENTIMENT: Record<VocItem['sentiment'], VocRow['VOC_TYPE_CD']> = { 부정: 'C', 문의: 'Q', 긍정: 'P' };
 
 /** 표준 키워드 ← 본문 패턴 */
 const KEYWORDS: [string, RegExp][] = [

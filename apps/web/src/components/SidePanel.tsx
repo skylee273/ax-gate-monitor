@@ -1,6 +1,8 @@
-import { BILL_STATUS, GOODS_LOC, STAGES, type ClusterId, type ClusterSnapshot, type Insight, type Snapshot } from '@ax/shared';
+import { BILL_STATUS, GATE_CLUSTER, GOODS_LOC, STAGES, type ClusterId, type GateCode, type ClusterSnapshot, type Insight, type Snapshot } from '@ax/shared';
 import { num, pct } from '../format';
 import { C, LV, STAGE_C } from '../theme';
+import { toHash } from '../views/route';
+import { insightSource } from './insightSource';
 
 type Props = { snap: Snapshot; insight: Insight | null; selected: ClusterSnapshot | null; onSelect: (id: ClusterId) => void; onClear: () => void };
 
@@ -65,8 +67,12 @@ function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId
   );
 }
 
+/** 구간 → 인도장 코드. 인도장 구간이 아니면 null */
+const gateOf = (id: ClusterId): GateCode | null => (Object.keys(GATE_CLUSTER) as GateCode[]).find((g) => GATE_CLUSTER[g] === id) ?? null;
+
 function Detail({ c, insight, onClear }: { c: ClusterSnapshot; insight: Insight | null; onClear: () => void }) {
   const L = LV[c.level];
+  const gate = gateOf(c.id);
   const tmax = Math.max(1, c.sla * 1.5, ...c.trend.map((t) => t.avgDwellMin ?? 0));
   const note = insight?.clusterNotes?.[c.id] ?? c.note;
   const first = c.trend[0]?.hour;
@@ -81,7 +87,10 @@ function Detail({ c, insight, onClear }: { c: ClusterSnapshot; insight: Insight 
             <button className="btn" onClick={onClear}>전체 보기 ✕</button>
           </div>
         </div>
-        <div style={{ fontSize: 19, fontWeight: 700, letterSpacing: -0.3 }}>{c.name}</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+          <span style={{ fontSize: 19, fontWeight: 700, letterSpacing: -0.3 }}>{c.name}</span>
+          {gate && <a className="fc-go" href={toHash('gate', { g: gate })}>예측 보기 →</a>}
+        </div>
         <div className="kpi4">
           <div><span className="l">체류 빌</span><span className="v">{num(c.count)}</span></div>
           <div><span className="l">평균 체류</span><span className="v">{Math.round(c.avgDwellMin)}분</span></div>
@@ -144,13 +153,16 @@ function Detail({ c, insight, onClear }: { c: ClusterSnapshot; insight: Insight 
 }
 
 export function SourceTag({ insight }: { insight: Insight }) {
-  const llm = insight.source === 'llm';
+  const src = insightSource(insight);
+  // AI가 쓴 문구(직접 호출 · 에이전트 파이프라인)는 같은 색으로, 규칙 기반은 회색으로 밝힌다
+  const ai = src.kind !== 'rule';
   return (
     <span
       className="badge"
-      style={{ fontSize: 9.5, padding: '1px 6px', background: llm ? 'oklch(0.95 0.03 295)' : 'var(--chip)', color: llm ? 'oklch(0.45 0.12 295)' : C.muted }}
+      title={src.title ?? undefined}
+      style={{ fontSize: 9.5, padding: '1px 6px', whiteSpace: 'nowrap', background: ai ? 'oklch(0.95 0.03 295)' : 'var(--chip)', color: ai ? 'oklch(0.45 0.12 295)' : C.muted }}
     >
-      {llm ? `AI 분석${insight.model ? ` · ${insight.model}` : ''}` : '규칙 기반'}
+      {src.text}
     </span>
   );
 }

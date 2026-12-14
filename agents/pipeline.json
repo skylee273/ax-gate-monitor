@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "trigger": { "everyMin": 30, "onChange": ["cluster_level_changed", "voc_spike"], "minGapMin": 5 },
+  "stages": [
+    ["01-collect"],
+    ["02-congestion"],
+    ["03-forecast", "04-voc-classify"],
+    ["05-root-cause"],
+    ["06-verify-report"]
+  ],
+  "agents": {
+    "01-collect": {
+      "name": "수집·정제",
+      "impl": [{ "type": "script", "path": "scripts/agents/export_inputs.py" }],
+      "reads": [],
+      "source": ["server:/api/agents/feed"],
+      "writes": ["bills.summary.json", "voc.masked.json", "context.json"]
+    },
+    "02-congestion": {
+      "name": "정체 판정",
+      "impl": [{ "type": "script", "path": "scripts/agents/export_inputs.py" }],
+      "reads": [],
+      "source": ["server:/api/agents/feed"],
+      "writes": ["congestion.json", "signals.json"]
+    },
+    "03-forecast": {
+      "name": "예측",
+      "impl": [{ "type": "script", "path": "scripts/agents/export_inputs.py" }],
+      "reads": [],
+      "source": ["server:/api/agents/feed"],
+      "writes": ["forecast.json"]
+    },
+    "04-voc-classify": {
+      "name": "VOC 분류",
+      "impl": [{ "type": "skill", "path": ".claude/skills/voc-classify/SKILL.md" }, { "type": "script", "path": "scripts/agents/check_output.py" }],
+      "reads": ["01-collect/voc.masked.json"],
+      "writes": ["voc.classified.json"]
+    },
+    "05-root-cause": {
+      "name": "원인 분석",
+      "impl": [{ "type": "skill", "path": ".claude/skills/root-cause/SKILL.md" }, { "type": "script", "path": "scripts/agents/check_output.py" }],
+      "reads": ["02-congestion/congestion.json", "02-congestion/signals.json", "03-forecast/forecast.json", "04-voc-classify/voc.classified.json"],
+      "writes": ["analysis.json"]
+    },
+    "06-verify-report": {
+      "name": "검증·보고",
+      "impl": [
+        { "type": "script", "path": "scripts/agents/verify_numbers.py" },
+        { "type": "skill", "path": ".claude/skills/claim-verify/SKILL.md" },
+        { "type": "skill", "path": ".claude/skills/report-write/SKILL.md" },
+        { "type": "script", "path": "scripts/agents/publish.py" }
+      ],
+      "reads": ["05-root-cause/analysis.json", "02-congestion/congestion.json", "02-congestion/signals.json", "03-forecast/forecast.json", "04-voc-classify/voc.classified.json"],
+      "writes": ["facts.json", "verdict.json", "report.json"]
+    }
+  },
+  "shared": ["agents/shared/glossary.md", "agents/shared/clusters.json", "context.json"]
+}

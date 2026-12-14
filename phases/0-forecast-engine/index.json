@@ -1,0 +1,69 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "0-forecast-engine",
+  "steps": [
+    {
+      "step": 0,
+      "name": "flight-api",
+      "status": "completed",
+      "summary": "FlightRow(packages/shared/src/types.ts, ⚠ 가정 스키마) · GET /v1/flights?date=YYYYMMDD(docs/api/gateway-spec.md 4절, apps/mock-gateway/src/main.ts) · GatewayClient.flights(date)(apps/server/src/gateway.ts) · sim.ts에 SimResult.flights, scheduleFor(dayMs, seed?), flightsAsOf(rows, now, {noDelay}) 추가, 테스트 apps/mock-gateway/src/sim.test.ts. 결정: 편명은 하루 안에서 유일(겹치면 번호 +1, 난수 추가 소비 없음 → 빌·이벤트 수 불변)하므로 FLGT_NO로 조인 가능; scheduleFor(당일)은 SimResult.flights와 동일; 지연(~10%, 15~60분)은 별도 RNG로 정하고 하루 시작부터 알려진 것으로 단순화, CNL은 생성 안 함; 지연은 운항 정보에만 있고 빌의 수령·인도 시각(pickupAt)에는 아직 반영되지 않음; SimResult.flights의 상태는 SCH/DLY뿐이고 DEP는 flightsAsOf(조회 시각)가 계산; profile=normal은 ESTM_DPTR_DTTM이 모두 null.",
+      "completed_at": "2026-12-14T23:52:16+0900"
+    },
+    {
+      "step": 1,
+      "name": "sim-pickup",
+      "status": "completed",
+      "summary": "apps/mock-gateway/src/sim.ts 수정(GateOps · DEFAULT_GATE_OPS · simulateDay opts.gateOps(인도장 일부만 줘도 됨) · SimResult.truth{customerArrivals, goodsArrivals, gateOps}), 테스트 apps/mock-gateway/src/sim.test.ts. 결정: 고객이 오는 시각 = max(실제 출발시각(ESTM 있으면 그 시각) − 선행시간, 판매 + 15분), 선행시간은 삼각분포 40·100·165분(중앙값 약 100, 92%가 60~150; 이전 균등 45~95분에서 변경); P14 = 온 순서(max(고객, P13)) FIFO 창구 대기열의 처리 완료 시각(1건 60/perCounterPerHour분, 기본 1.5분); 미방문 1.2%와 '실제 출발 25분 전까지 물건 미도착 → P15' 규칙 유지; customerArrivals는 물건이 늦어 못 받은 고객 포함, 미방문 · 판매취소 제외; goodsArrivals는 P13 전부; truth.gateOps는 시나리오 적용 전 기준값; truth는 HTTP로 내보내지 않음. 인도장 단계는 별도 RNG라 창구 설정을 바꿔도 P13까지 이벤트는 불변이고, P13까지 이벤트는 이전 코드와 동일(해시 테스트). 이벤트 · VOC 수는 당일 24927 · 820, 평시 24565 · 393으로 변경(고객이 일찍 와서 '상품 미도착' VOC 증가). 주의: 기본 창구값에서는 이용률이 낮아 줄이 거의 생기지 않음(gateT1EStaff 시간대 T1E 대기 95% 약 3분, '대기 줄' VOC 0건); 평시 프로필(시드 7777777) 시뮬레이션도 고객은 지연된 출발시각을 따르는데 main.ts는 평시 운항 정보에서 지연을 지우므로 평시 이력으로 선행시간을 구하면 지연편(약 10%)만큼 어긋남.",
+      "completed_at": "2026-12-14T23:58:03+0900"
+    },
+    {
+      "step": 2,
+      "name": "forecast-settings",
+      "status": "completed",
+      "summary": "Settings에 gates(Record<GateCode,{counters, perCounterPerHour}>) · targetWaitMin · pickupLead{medianMin, spreadMin} 추가(packages/shared/src/types.ts), DEFAULT_SETTINGS 임시값 T1E 6·40, T1W 4·40, CON 3·40, T2 5·40 / 10분 / 100·30(packages/shared/src/levels.ts, 시뮬레이터 DEFAULT_GATE_OPS와 같은 수치이나 import하지 않음), zod 검증 counters 1~50 정수 · perCounterPerHour 1~300 · targetWaitMin 1~120 · medianMin 10~600 · spreadMin 1~300(apps/server/src/settings.ts), 테스트 apps/server/src/settings.test.ts(임시 디렉터리). 결정: load()는 파일에 없는 항목을 기본값으로 채움(gates는 인도장별 · 필드별, pickupLead는 필드별 병합)이라 이전 형식 settings.json도 읽힘, 파일 값이 범위를 벗어나면 이전과 같이 전체를 기본값으로 되돌림; save()(PUT /api/settings)는 채우지 않고 전체 Settings를 요구(새 항목 없으면 400); 화면 입력은 없음 — SettingsDrawer의 fromForm(form, base)가 서버에서 받은 현재 설정의 새 항목을 그대로 넘기기만 하고 '기본값으로' 버튼도 새 항목은 건드리지 않음; fixture는 DEFAULT_SETTINGS를 그대로 써서 변경 없음; targetWaitMin · perCounterPerHour · medianMin · spreadMin은 소수 허용.",
+      "completed_at": "2026-12-15T00:00:17+0900"
+    },
+    {
+      "step": 3,
+      "name": "arrival-forecast",
+      "status": "completed",
+      "summary": "apps/server/src/forecast/arrival.ts(buildRemainingModel · expectedArrival · forecastArrivals, 타입 RemainingModel · ArrivalForecast) + 테스트 arrival.test.ts(17건). engine.ts · aggregate.ts에는 연결하지 않음. 결정: 모델 표본 = baseline에서 end가 from~to(양끝 포함)인 닫힌 구간, 종료 상태(P14~P17) 제외(P13 체류는 포함), 5건 미만 null, 짝수 표본은 가운데 두 값 평균, medianMin(state, null)은 전체 판매형태(미상 포함) 중앙값이고 판매형태를 주면 그 판매형태 값만 돌려줌(전체 → SLA 기본값 순 대체는 expectedArrival 쪽에서 함); expectedArrival은 start ≤ now인 구간만 보므로 하루 치가 다 든 스토어에 지난 시각을 넣어도 그 시각 기준으로 계산됨(단 gate · saleType은 헤더의 최종값); 이력에 P13 · 종료 상태가 있거나 현재 구간 stateId가 null(판매취소 08, 판정 불가)이면 null; 경로 = 판매형태의 STANDARD_PATHS 중 현재 상태를 지나고 지나온 (처리상태, 빌/위치)와 가장 많이 맞는 것, 갈림길(P07) 전이라 동점이면 T2 인도장은 통물 경유 · 그 외는 직행(판매형태 미상이면 전체 경로에서 고름); SLA 기본값은 clusterOf(상태, 판매형태, 표준 경로의 위치, 인도장)의 defaultSla를 상태 하나의 체류시간으로 씀(인도장 미상 P12는 t2g1 35분); forecastArrivals 구간 수 = ceil(horizonMin / bucketMin), 구간 i = [now + i·bucketMin, +bucketMin), 예상 도착이 now + horizonMin과 같으면 마지막 구간 · 넘으면 버림; unknownGate는 대상 빌(미도착 · 미종료)만 세고 범위 밖이어도 셈; fallbackUsed는 구간에 들어간 빌 중 기본값을 한 번이라도 쓴 빌 수; '중앙값을 넘긴 빌은 첫 구간' 규칙은 공식대로 현재 상태 남은 시간을 0으로 본 것이라 남은 상태가 있으면 그 중앙값 합만큼 뒤 구간에 들어감(마지막 상태면 첫 구간). 건수는 모두 추정값이므로 화면 · API에 낼 때 추정 표기 필요.",
+      "completed_at": "2026-12-15T00:04:05+0900"
+    },
+    {
+      "step": 4,
+      "name": "pickup-forecast",
+      "status": "completed",
+      "summary": "apps/server/src/forecast/pickup.ts(buildLeadModel · forecastPickups, 타입 LeadModel · PickupDriver · PickupForecast) + 테스트 pickup.test.ts(19건). engine.ts · aggregate.ts에는 연결하지 않음. 결정: 구간 규칙은 forecastArrivals와 같음(구간 수 ceil(horizonMin/bucketMin), 구간 i = [now+i·bucketMin, +bucketMin), 오는 시각 = now+horizonMin이면 마지막 구간 · 넘으면 버림); 대상 = now까지 이력(start ≤ now)으로 보아 종료 상태(P14~P17) · 판매취소(08) 아니고 인도장 · 출국 시각을 알며 출국 시각 > now인 빌(이미 출발한 편의 빌은 backlog에도 넣지 않음); 편 찾기 = FLGT_NO가 같은 운항 행 중 계획 출발이 헤더 DPTR_DTTM과 가장 가까운 것(헤더에 출국 시각이 없으면 후보가 하나일 때만), 없으면 헤더 DPTR_DTTM, CNL 제외; bins[i] 몫은 선행시간 i·10분(구간 아래 끝)으로 보고 출국 − i·10분에 넣음(구간 안 평균보다 약 5분 늦게 잡힘) — 단 판매 + 15분(MIN_AFTER_SALE_MIN, 시뮬레이터와 같은 가정값 상수)보다 이르면 그 시각으로 올림; 오는 시각 < now인 몫은 backlog; buckets · backlog · drivers.count는 반환 직전 소수 첫째 자리 반올림(구간 합과 건수가 0.1 단위로 어긋날 수 있음); drivers.count = 그 편의 backlog + 범위 안 수요, depTime은 epoch ms(변경 출발 반영), delayed = DLY이거나 ESTM > SCHD, 편명 없는 빌은 drivers에서 빠짐, 정렬 count 내림차순 → depTime → 편명; buildLeadModel 표본 = baseline에서 P14 구간이 있고 헤더 출국 시각을 아는 빌의 (dep − P14 시작), 음수 제외, 30건 미만(또는 baseline null)이면 꼭짓점 medianMin · 한쪽 너비 2×spreadMin 대칭 삼각 분포(100 · 30 → 40~160분, 0분 아래는 잘라내고 합 1로), history의 medianMin은 원 표본 중앙값. 주의: buildLeadModel은 운항 정보를 받지 않아 헤더의 계획 출발 기준이라 지연편(약 10%) 고객의 선행시간이 지연만큼 짧게 잡힘(미해결); 인도 시각에는 줄 선 시간 · 물건 대기가 섞여 있어 평시 이력만 써야 함. 값은 모두 추정(기댓값)이므로 화면 · API에 낼 때 추정 표기 필요.",
+      "completed_at": "2026-12-15T00:07:32+0900"
+    },
+    {
+      "step": 5,
+      "name": "queue-model",
+      "status": "completed",
+      "summary": "apps/server/src/forecast/queue.ts(simulateQueue(inp: QueueInput): QueueBucket[], 타입 QueueInput{backlog, demand[], counters, perCounterPerHour, bucketMin, targetWaitMin} · QueueBucket{demand, served, backlogEnd, waitMin, requiredCounters}) + 테스트 queue.test.ts(12건). engine.ts · aggregate.ts에는 연결하지 않음. 결정: step 문서의 유체 근사식 그대로(cap = counters × perCounterPerHour × bucketMin/60, waitMin = backlogEnd ÷ 분당 처리량, requiredCounters = max(1, ceil((backlogStart + demand) ÷ (perCounterPerHour × (bucketMin + targetWaitMin)/60)))); 결과 구간 수 = demand 길이(빈 배열이면 []); 인도장 하나 단위라 호출하는 쪽이 인도장별로 forecastPickups의 backlog[gate] · buckets[gate]와 Settings.gates[gate] · targetWaitMin을 넣어 부름; 다음 구간으로 넘기는 잔량은 반올림하지 않은 값이고 served · backlogEnd · waitMin만 반환 때 소수 첫째 자리 반올림(demand는 입력값 그대로, 음수면 0); requiredCounters의 backlogStart는 현재 창구 수로 넘어온 잔량이라 뒤 구간 값은 '그 구간부터 늘렸을 때' 기준이며 구간별로 독립된 값(앞 구간부터 늘렸다면 더 적게 필요); counters · perCounterPerHour · bucketMin이 0 이하 · NaN이면 1로 올리고 음수 backlog · demand · targetWaitMin은 0으로 봄; ceil 전에 1e-9를 빼 부동소수 오차로 한 칸 더 올라가는 것을 막음; waitMin은 반올림 값이라 목표와 0.05분 안쪽으로 걸치면 목표와 같게 보일 수 있음; 물건이 아직 안 와서 못 주는 경우는 반영하지 않음(수요가 오면 창구 처리량만큼 바로 처리된다고 봄). 값은 모두 추정이므로 화면 · API에 낼 때 추정 표기 필요.",
+      "completed_at": "2026-12-15T00:09:32+0900"
+    },
+    {
+      "step": 6,
+      "name": "nextday-forecast",
+      "status": "completed",
+      "summary": "apps/server/src/forecast/nextday.ts(buildFlightLoadModel(baseline, baselineFlights) → FlightLoadModel{billsPerFlight, gateShare, flightsSampled} · forecastNextDay({date, flights, load, lead, store, settings: Pick<Settings,'gates'|'targetWaitMin'>}) → NextDayForecast{date, gates: Record<GateCode, NextDayHour{hour, pickups, requiredCounters, waitMin}[24]>, knownShare}) + 테스트 nextday.test.ts(21건). pickup.ts는 BIN_MIN · MIN_AFTER_SALE_MIN에 export만 붙임(동작 변경 없음). engine.ts · aggregate.ts에는 연결하지 않음. 결정: 빌 ↔ 편 조인 키 = 헤더 출국일(DPTR_DTTM의 KST 날짜) + FLGT_NO = 운항 행 DPTR_DT + FLGT_NO(출국 시각이나 편명을 모르는 빌은 못 붙임); 평시 모델은 결항 아닌 평시 편 수로 나눔(빌 없는 편 포함), 판매취소(08) 빌만 빼고 미인도 빌은 물량에 넣음, gateShare는 인도장 아는 빌만으로 내고 표본 없는 터미널은 {} · billsPerFlight 0; forecastNextDay는 DPTR_DT가 date인 편만 보고(다른 날 편은 무시) CNL 제외, 출국 = ESTM → SCHD; 이미 팔린 빌 = 스토어 현재 상태로 판매취소 · 종료 상태(P14~P17) 아니고 헤더 출국일이 date인 빌(now 인자 없음), 운항 정보에 없는 편이면 헤더 출국 시각으로 넣고 결항 편 빌은 뺌; 팔린 빌은 그 빌의 인도장에 넣고(인도장 모르면 gateShare대로, 편도 못 찾으면 버림) 나머지 max(0, billsPerFlight − 팔린 수)만 gateShare로 나눔 — 문서의 'gateShare로 나눈다'를 미판매분에만 적용한 것(billsPerFlight 0일 때 팔린 빌만으로 계산하려면 빌의 인도장이 필요); 시각 = 출국 − i·10분(pickup과 같은 규칙, 팔린 빌은 판매 + 15분 하한), 대상일 0~24시(KST) 밖 몫은 버림(00시대 출발편의 전날 밤 수요 · 다음 날 새벽편의 수요는 빠짐); pickups는 소수 첫째 자리 반올림값이고 그 값을 simulateQueue(구간 60분, 잔량 0, 인도장별 설정)에 넣음, 수요 없는 시간대의 requiredCounters는 1; knownShare = 대상일 시간대에 들어간 물량 중 팔린 빌 몫(소수 둘째 자리, 물량 0이면 0). 값은 모두 추정(특히 knownShare가 낮으면 평시 평균)이라 화면 · API에 낼 때 추정 표기 필요.",
+      "completed_at": "2026-12-15T00:13:12+0900"
+    },
+    {
+      "step": 7,
+      "name": "snapshot-integration",
+      "status": "completed",
+      "summary": "packages/shared/src/types.ts에 ForecastBucket · GateForecast · Forecast 추가, Snapshot.forecast: Forecast | null · apps/server/src/forecast/index.ts(buildForecast(ForecastInput{store, baseline|null, flightsToday|null, flightsTomorrow|null, baselineFlights|null, settings, now, models?}) → Forecast · buildForecastModels({store, baseline, baselineFlights, flightsToday, settings, now}) → ForecastModels{remaining, lead, load} · waitLevel(waitMin, target) · FORECAST_BUCKET_MIN 30 · FORECAST_HORIZON_MIN 180) + 테스트 forecast/index.test.ts(17건, 손계산 예제 + 시뮬레이터 15:20) · engine.ts 연결 + 테스트 engine.test.ts(4건, 가짜 Gateway) · main.ts GET /api/forecast(없으면 503) · aggregate.ts는 forecast: null 자리만 두고 engine.rebuild가 채움 · fixture에 데모 예측. 결정: step 문서의 Forecast에 추정 표기용 필드 3개를 더함 — estimated: true, arrivalBasis{unknownGate, fallbackUsed}, caveats: string[](한국어 문장); 구간 i = [now + i·30분, +30분)이고 start는 시계 정각에 맞추지 않음(15:20이면 15:20, 15:50 …); drivers.depTime은 ISO(KST, 변경 출발 반영); pickups · backlog · backlogNow · drivers.count는 소수 첫째 자리 기댓값; peak는 warn 이상 구간이 있을 때만(같은 대기면 앞 구간); 대기열은 물건 도착과 묶지 않음(arrivals는 나란히 낼 뿐, caveats에 명시) — backlogNow에는 물건을 기다리는 고객이 섞여 있음; flightsToday가 null이면 flightsMissing: true로 헤더 출국 시각만 사용, flightsTomorrow가 null이면 tomorrow: null · gates[].tomorrow는 []; 모델: 평시 스토어가 있으면 전체 구간으로 처리시간 · 선행시간을 만들고 편당 물량은 평시 운항편과 조인(평시 운항편이 없으면 현재 스토어 + 당일 운항편), 평시 스토어가 없으면 현재 스토어(now까지 끝난 구간)로 만들고 선행시간은 설정 기본값(leadSource 'default'); 엔진: 수집(poll) 뒤에 운항 정보를 받음(당일 5분 · 다음 날 30분, 실패하면 같은 날짜의 직전 값 유지 + 다음 수집 주기에 재시도, 날짜가 바뀌면 받아 둔 다음 날분을 당일분으로 넘김), 평시 운항편은 baselineGateway.flights(당일 날짜)로 한 번 받음, 모델은 평시 기준선이 있을 때만 캐시하고 평시 운항편 수신 · 설정 변경 때 다시 만듦, 예측 예외는 forecast: null + '[forecast]' 경고. 참고: 기본 창구값의 시뮬레이터 15:20에서는 전 구간 waitMin 0 · peak null(이용률이 낮음), 시뮬레이터에 다음 날 출국 빌이 없어 knownShare 0; 서버 테스트가 apps/mock-gateway/src/sim.ts를 상대 경로로 가져옴(테스트 전용).",
+      "completed_at": "2026-12-15T00:22:19+0900"
+    },
+    {
+      "step": 8,
+      "name": "backtest",
+      "status": "error",
+      "error_message": "npm run backtest가 종료 코드 1 (기준 초과). 측정값(2026-12-14, 기준 시각 11:00 · 13:00 · 15:20 · 17:00, 이후 3시간 30분 구간 × 인도장 4곳): 전체 WAPE 도착 27.6%(기준 20% 초과) · 수령 18.3%(기준 안). 기준 시각별 도착 21.7 · 31.4 · 31.6 · 26.5%, 수령 21.4 · 17.2 · 17.3 · 17.2%. npm run typecheck · npm test(189건)는 통과. 모델 결함 3회 수정(전체 WAPE 도착 · 수령): 처음 76.6 · 41.7% → ① 아직 팔리지 않은 물량 추가(apps/server/src/forecast/unsold.ts: buildSalesModel(baseline) · forecastUnsold(...), ForecastModels.sales 추가, 운항편 × 편당 평시 물량 × 평시 판매 시점 분포, 인도장은 그 편의 이미 팔린 빌 비율 → 없으면 gateShare) 42.7 · 27.8% → ② 선행시간 분포 보정(buildLeadModel(baseline, fallback, gates?): 물건 도착 뒤 2 × 창구 처리시간 안에 인도된 빌은 '선행시간 ≥ 출국 − 물건 도착' 절단 표본으로 Kaplan–Meier, 그 밖은 출국 − 인도 + 처리시간) + forecastPickups opts.gates(물건이 와 있는 미인도 빌은 지난 몫을 버리고 남은 몫을 1로) 42.7 · 18.3% → ③ 운송 정체 제한(forecastArrivals: 운송 대기 P12에서 평시 중앙값을 넘긴 빌 수 > 최근 60분 P12 경유 도착 속도(구간당)이면 운송 경유 빌은 구간마다 그 속도만큼만 도착, ArrivalForecast.throttled 추가, buckets는 소수 첫째 자리) 27.6 · 18.3%. 도착이 남는 원인: (a) 기준 시각 뒤에 시작 · 종료되는 정체(13:20 배차 정체 시작, 15:40 정상화)를 알 수 없음 — 13:00은 예측 536.7 대 실제 445, 15:20은 551.5 대 627; (b) 아직 팔리지 않은 물량은 평시 평균이라 30분 · 인도장 칸(평균 25건) 단위 변동을 못 맞춤 — 이미 팔린 빌의 도착 시각을 정답으로 바꿔 넣는 실험에서도 전체 16.3%가 남음; (c) 진행 중인 빌을 처리상태 중앙값 하나로 배치해 한 구간에 몰림(정체 없는 11:00도 21.7%; 남은 시간 분포로 나누는 실험은 ③ 전 기준 약 4%p 개선에 그쳐 넣지 않음). 20% 기준과 비교 구간은 바꾸지 않았고 truth는 비교에만 씀. 고치지 않은 치우침: 선행시간 구간 몫을 아래 끝으로 보는 것(실험상 수령 약 1.4%p), 평시 이력의 지연편을 계획 출발로 보는 것(약 0.4%p). 산출물: scripts/backtest.ts(runBacktest · wape · countByBucket · formatTable · overLimit, --json, 날짜 인자 YYYY-MM-DD 기본 2026-12-14), 루트 package.json에 backtest 스크립트, 테스트 apps/server/src/forecast/backtest.test.ts · unsold.test.ts, docs/plan.md '예측 방식'에 측정 결과 표, docs/ARCHITECTURE.md 예측 계산 갱신. 다음 step이 알아야 할 점: ForecastBucket.arrivals도 이제 소수 첫째 자리 기댓값(진행 중 + 아직 팔리지 않은 물량), drivers는 이미 팔린 빌 기준, caveats에 '아직 팔리지 않은 물량' · '운송이 밀린 인도장' 문장 추가, buildForecastModels의 settings는 pickupLead + gates 필요, 평시 스토어가 없으면 sales는 빈 분포(아직 팔리지 않은 물량 없음), backlogNow는 물건이 와 있는 빌을 넣지 않아 이전보다 작음(줄이 길 때는 실제보다 작게 나올 수 있음).",
+      "failed_at": "2026-12-15T00:38:04+0900"
+    }
+  ]
+}

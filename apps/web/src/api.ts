@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Insight, Settings, Snapshot } from '@ax/shared';
+import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type Settings, type Snapshot } from '@ax/shared';
+import { adminHeaders, readAdminToken } from './adminToken';
 
 export const isFixture = () => new URLSearchParams(location.search).has('fixture');
 
 export type Conn = 'connecting' | 'open' | 'error' | 'fixture';
+
+/** HTTP 오류. status로 401(관리 비밀번호 필요 · 틀림)을 구분한다 */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -11,11 +20,12 @@ async function json<T>(res: Response): Promise<T> {
     try {
       const b = await res.json();
       if (b?.message) msg = b.message;
+      else if (b?.error === ADMIN_TOKEN_REQUIRED) msg = '관리 비밀번호가 필요합니다. 설정 창에서 저장하면서 입력한 뒤 다시 시도하세요.';
       else if (b?.error) msg = b.error;
     } catch {
       /* noop */
     }
-    throw new Error(msg);
+    throw new ApiError(msg, res.status);
   }
   return res.json() as Promise<T>;
 }
@@ -23,16 +33,35 @@ async function json<T>(res: Response): Promise<T> {
 export const api = {
   snapshot: () => fetch('/api/snapshot').then((r) => json<Snapshot>(r)),
   getSettings: () => fetch('/api/settings').then((r) => json<Settings>(r)),
-  putSettings: (s: Settings) =>
-    fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(s) }).then((r) =>
+  /** token: 관리 비밀번호 (서버가 설정 변경을 보호할 때만 필요). 틀리거나 없으면 ApiError(status 401) */
+  putSettings: (s: Settings, token: string | null = null) =>
+    fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json', ...adminHeaders(token) }, body: JSON.stringify(s) }).then((r) =>
       json<Settings>(r),
     ),
-  refreshInsight: () => fetch('/api/insight/refresh', { method: 'POST' }).then((r) => json<Insight>(r)),
+  /** 이 탭에서 설정을 저장하며 입력한 관리 비밀번호가 있으면 함께 보낸다 */
+  refreshInsight: () => fetch('/api/insight/refresh', { method: 'POST', headers: adminHeaders(readAdminToken()) }).then((r) => json<Insight>(r)),
+  /**
+   * 일일 요약. date(YYYYMMDD)가 없으면 서버의 오늘. 그날 기록이 없으면 ApiError(status 404), 날짜가 잘못됐으면 400.
+   * 데모 모드(?fixture)에서는 서버를 부르지 않고 표본 요약을 돌려준다
+   */
+  summary: async (date?: string): Promise<DailySummary> => {
+    if (isFixture()) {
+      const s = (await import('./dev/fixture')).fixtureSummary(date);
+      if (!s) throw new ApiError(`${date} 기록이 없습니다`, 404);
+      return s;
+    }
+    return fetch(`/api/summary${date ? `?date=${encodeURIComponent(date)}` : ''}`).then((r) => json<DailySummary>(r));
+  },
+  /** 이력이 있는 날짜(YYYYMMDD) 목록, 오래된 것부터. 빈 파일만 있는 날짜도 들어 있을 수 있다 (그날 요약은 404) */
+  summaryDays: async (): Promise<string[]> => {
+    if (isFixture()) return (await import('./dev/fixture')).fixtureSummaryDays();
+    return fetch('/api/summary/days').then((r) => json<string[]>(r));
+  },
 };
 
 /**
  * 스냅샷 구독: 최초 GET /api/snapshot → SSE /api/stream (event: snapshot).
- * EventSource는 끊기면 스스로 재연결한다. 개발 모드에서 백엔드가 없으면 데모 데이터로 대체.
+ * EventSource는 끊기면 스스로 재연결한다 (다시 열리면 conn이 'open'으로 돌아온다). 개발 모드에서 백엔드가 없으면 데모 데이터로 대체.
  */
 export function useSnapshot() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
@@ -53,7 +82,8 @@ export function useSnapshot() {
       if (closed) return;
       setDemo(true);
       setConn('fixture');
-      accept(makeFixture());
+      const kind = new URLSearchParams(location.search).get('fixture');
+      accept(makeFixture({ stale: kind === 'stale', agents: kind === 'agents' }));
     };
 
     if (isFixture()) {
@@ -71,7 +101,10 @@ export function useSnapshot() {
       });
 
     const es = new EventSource('/api/stream');
+    /** 한 번이라도 연결됐었는가 */
+    let wasOpen = false;
     es.addEventListener('open', () => {
+      wasOpen = true;
       setConn('open');
       setDemo(false);
     });
@@ -83,7 +116,8 @@ export function useSnapshot() {
         /* 잘못된 페이로드 무시 */
       }
     });
-    es.addEventListener('error', () => setConn(es.readyState === EventSource.CLOSED ? 'error' : 'connecting'));
+    // 연결됐다가 끊긴 경우는 EventSource가 다시 연결을 시도하는 중이어도 끊긴 것으로 알린다: 그동안 화면의 수치는 갱신되지 않는다
+    es.addEventListener('error', () => setConn(wasOpen || es.readyState === EventSource.CLOSED ? 'error' : 'connecting'));
     return () => {
       closed = true;
       es.close();

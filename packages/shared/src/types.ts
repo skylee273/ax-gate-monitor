@@ -50,6 +50,25 @@ export interface VocRow {
   FLGT_NO: string | null;
 }
 
+/**
+ * 항공편 운항 정보 — ⚠ 가정 스키마 (실제 테이블 · 연계 수령 전).
+ * 하루 안에서 FLGT_NO는 겹치지 않는다고 가정한다 (키: DPTR_DT + FLGT_NO).
+ */
+export interface FlightRow {
+  FLGT_NO: string;
+  /** 출발 예정일 YYYYMMDD (KST) */
+  DPTR_DT: string;
+  /** 계획 출발시각 YYYYMMDDHH24MI */
+  SCHD_DPTR_DTTM: string;
+  /** 변경 출발시각. 변경이 없으면 null */
+  ESTM_DPTR_DTTM: string | null;
+  TMNL_CD: 'T1' | 'CON' | 'T2';
+  BRDG_GATE_NO: string | null;
+  /** SCH 예정 · DLY 지연 · DEP 출발 · CNL 결항 */
+  FLGT_STAT_CD: 'SCH' | 'DLY' | 'DEP' | 'CNL';
+  DEST_NM: string | null;
+}
+
 export interface Page<T> {
   items: T[];
   /** 다음 요청에 그대로 넘기는 불투명 커서 */
@@ -74,6 +93,12 @@ export interface Settings {
   vocSpikeRatio: number;
   /** 출국 임박 리스크 기준(분) */
   riskWindowMin: number;
+  /** 인도장별 창구 운영 */
+  gates: Record<GateCode, { counters: number; perCounterPerHour: number }>;
+  /** 고객 대기시간 목표(분) */
+  targetWaitMin: number;
+  /** 선행시간(출국 몇 분 전에 찾으러 오는가) 기본값. 평시 이력에서 분포를 못 구했을 때만 쓴다 */
+  pickupLead: { medianMin: number; spreadMin: number };
 }
 
 export interface ClusterRow {
@@ -150,8 +175,10 @@ export interface InsightCard {
 }
 
 export interface Insight {
+  /** 분석의 기준 시각 (ISO). 에이전트 분석이면 파이프라인이 자료를 받은 시각(asOf)이다 */
   generatedAt: string;
-  source: 'llm' | 'rule';
+  /** llm: 서버가 AI를 직접 불러 만든 문구 · rule: 규칙 기반 · agents: 에이전트 파이프라인이 검증해 보낸 문구 */
+  source: 'llm' | 'rule' | 'agents';
   model: string | null;
   headline: { title: string; clusterId: ClusterId | null };
   summary: string;
@@ -160,12 +187,113 @@ export interface Insight {
   cards: InsightCard[];
   clusterNotes: Partial<Record<ClusterId, string>>;
   error?: string;
+  /**
+   * 에이전트 분석(source = 'agents')일 때만 있다. gate = 인도장 관리자용 문장(3줄 이내), hq = 본사 운영용 문장(5줄 이내),
+   * receivedAt = 서버가 받은 시각 (ISO). 문장은 검증을 통과한 그대로이고 서버가 고치지 않는다
+   */
+  agentRun?: { runId: string; gate: string[]; hq: string[]; receivedAt: string };
+}
+
+/* ───────────── 예측 (모든 값은 추정값) ───────────── */
+
+export interface ForecastBucket {
+  /** 구간 시작 (ISO, KST). 구간 i = [generatedAt + i·bucketMin, +bucketMin) */
+  start: string;
+  /** 물건 도착 예상 (추정, 기댓값이라 소수 첫째 자리까지). 진행 중인 빌 + 아직 팔리지 않은 물량(평시 판매 패턴) */
+  arrivals: number;
+  /** 고객 수령 수요 예상 (추정, 기댓값이라 소수 첫째 자리까지). 진행 중인 빌 + 아직 팔리지 않은 물량(평시 판매 패턴) */
+  pickups: number;
+  /** 구간 끝 대기 건수 (추정) */
+  backlog: number;
+  /** 구간 끝에 줄 맨 뒤에 선 고객의 예상 대기시간(분, 추정) */
+  waitMin: number;
+  /** 목표 대기시간을 지키는 데 필요한 창구 수. 현재 창구 수로 넘어온 잔량 기준이라 구간마다 독립된 값이다 ("그 구간부터 늘렸을 때") */
+  requiredCounters: number;
+  /** waitMin ≤ 목표: ok · ≤ 목표×2: warn · 그 이상: jam */
+  level: Level;
+}
+
+export interface GateForecast {
+  gate: GateCode;
+  clusterId: ClusterId;
+  counters: number;
+  perCounterPerHour: number;
+  /** 지금 기다리는 건수 (추정). 올 시각이 지났는데 아직 인도되지 않은 건수라 물건을 기다리는 고객도 들어 있다. 물건이 와 있는 빌은 고객이 아직 안 온 것으로 보아 넣지 않는다 */
+  backlogNow: number;
+  today: ForecastBucket[]; // 30분 × 6
+  /** today 중 waitMin이 가장 큰 구간(같으면 앞 구간). 전부 ok면 null */
+  peak: { start: string; waitMin: number; requiredCounters: number; level: Level } | null;
+  /** 수요가 큰 편 (이미 팔린 빌 기준). depTime은 ISO(KST)이고 변경 출발시각을 반영한다. count = 지금 기다리는 건수 + 예측 범위 안 수요 (추정) */
+  drivers: { flightNo: string; depTime: string; delayed: boolean; count: number }[];
+  /** 다음 날 0~23시(KST). 다음 날 운항 정보를 받지 못했으면 빈 배열 */
+  tomorrow: { hour: number; pickups: number; requiredCounters: number; waitMin: number }[];
+  /** 수집 이상(`Snapshot.collector.stale`) 중에 오래된 자료로 낸 예측이면 true. 정상일 때는 없다 */
+  stale?: boolean;
+}
+
+/** 예측 정확도 요약: 저장해 둔 예측(1시간 전 · 2시간 전)과 구간이 끝난 뒤의 실제 값을 비교한 결과 */
+export interface AccuracySummary {
+  /** 비교한 구간 수 (인도장 × 30분 구간. 예측과 실제가 모두 있는 것) */
+  n: number;
+  /** 1시간 전 · 2시간 전 예측의 도착 건수 WAPE (0~1). 표본 없으면 null */
+  arrivalsWape: { h1: number | null; h2: number | null };
+  /** 정체(level jam) 예고의 적중: 예고한 구간 중 실제 평균 대기가 목표를 넘은 비율. 예고가 없으면 null */
+  jamPrecision: number | null;
+  /** 실제로 목표를 넘은 구간 중 미리 예고했던 비율. 넘은 구간이 없으면 null */
+  jamRecall: number | null;
+  /** 비교 범위 (ISO, KST) */
+  from: string;
+  to: string;
+}
+
+/** 스냅샷에 싣는 정확도: 요약에 정체 예고 건수를 더한 것 (화면의 "7건 중 6건 적중") */
+export interface ForecastAccuracy extends AccuracySummary {
+  /** 정체를 예고한 구간 수 (실제 대기시간을 잴 수 있었던 구간만) */
+  jamForecast: number;
+  /** 그중 실제 평균 대기가 목표를 넘은 구간 수 */
+  jamHit: number;
+}
+
+export interface Forecast {
+  generatedAt: string;
+  /** 이 객체의 건수 · 대기시간 · 창구 수는 모두 추정값이다 (항상 true) */
+  estimated: true;
+  bucketMin: number; // 30
+  horizonMin: number; // 180
+  targetWaitMin: number;
+  /** 선행시간 분포 출처 */
+  leadSource: 'history' | 'default';
+  /** 다음 날 날짜 YYYYMMDD와 확정 물량 비율 */
+  tomorrow: { date: string; knownShare: number } | null;
+  /** 운항 정보를 받지 못해 헤더의 출국 시각만 썼으면 true */
+  flightsMissing: boolean;
+  /** 도착 예측의 근거: 인도장을 몰라 뺀 빌 수, 평시 처리시간이 없어 SLA 기본값을 쓴 빌 수 */
+  arrivalBasis: { unknownGate: number; fallbackUsed: number };
+  /** 이 예측을 읽을 때 알아야 할 한계 (화면 · 보고에 그대로 쓸 수 있는 문장) */
+  caveats: string[];
+  gates: GateForecast[];
+  /**
+   * 최근 24시간의 예측 정확도. 비교한 구간이 모자라면(집계 중) null — 0%로 보이게 하지 않는다.
+   */
+  accuracy: ForecastAccuracy | null;
 }
 
 export interface Snapshot {
   asOf: string;
-  /** 마지막 수집 성공 시각과 수집 지연 */
-  collector: { lastPollAt: string | null; lagSec: number; mode: 'mock' | 'gateway'; error: string | null; billsTracked: number };
+  /** 수집 상태. 시각 · 지연은 서버 시계 기준이다 */
+  collector: {
+    /** 마지막 수집 성공 시각 (ISO). 한 번도 성공하지 못했으면 null */
+    lastPollAt: string | null;
+    /** 마지막 수집 성공 이후 지난 초. 한 번도 성공하지 못했으면 0 */
+    lagSec: number;
+    /** 수집 이상: 마지막 성공 수집이 수집 주기의 3배보다 오래됐거나 한 번도 성공하지 못했다. 이때 스냅샷의 수치는 마지막 성공 시각(asOf − lagSec)의 자료다 */
+    stale: boolean;
+    /** 마지막 성공 수집 이후 지난 분(내림). 한 번도 성공하지 못했으면 0 */
+    staleMin: number;
+    mode: 'mock' | 'gateway';
+    error: string | null;
+    billsTracked: number;
+  };
   kpi: { inProcess: number; avgLeadMin: number; delivered1h: number };
   clusters: ClusterSnapshot[];
   stages: StageSummary[];
@@ -209,5 +337,56 @@ export interface Snapshot {
   };
   events: EventItem[];
   insight: Insight | null;
+  /** 인도장 예측. 계산하지 못했으면 null */
+  forecast: Forecast | null;
   settings: Settings;
+}
+
+/**
+ * 일일 요약 (GET /api/summary). 서버가 이력 기록에서 만든 하루 집계이며 화면은 이 값을 그대로 보여 준다.
+ * 시간은 모두 10분 간격 기록에서 센 것이라 10분 단위다
+ */
+export interface DailySummary {
+  /** YYYYMMDD (KST) */
+  date: string;
+  /** 도면 순서대로 모든 구간. 기록이 없던 구간도 0 · null로 나온다 */
+  clusters: {
+    id: ClusterId; name: string;
+    /** 주의 · 정체였던 시간(분). 10분 간격 기록 수 × 10 (기록이 없던 시간은 세지 않으므로 실제보다 짧을 수 있다) */
+    warnMin: number; jamMin: number;
+    /** 가장 나빴던(SLA 대비 비율이 가장 높았던) 기록의 시각과 그때의 평균 체류 · 비율. 기록이 없거나 비율이 줄곧 0이면 null */
+    worst: { at: string; avgDwellMin: number; ratio: number } | null;
+    /** 정체 구간 [시작, 끝] 목록 (ISO). 10분 칸 경계 시각이고, 기록이 빈 칸을 사이에 둔 정체는 잇지 않는다 */
+    jamSpans: [string, string][];
+    /**
+     * 그날 이 구간에 연결된 VOC 건수 (근사값). 기록의 "최근 1시간 건수"를 1시간 간격으로 뽑아 더한 것이라
+     * 표본 사이가 1시간보다 벌어진 때(기록 공백, 하루의 마지막 몇 분)의 VOC는 빠지고, 첫 표본에는 전날 끝의 몇 분이 섞일 수 있다
+     */
+    vocTotal: number;
+  }[];
+  /**
+   * 구간 값을 더한 합계 (화면이 다시 더하지 않도록 서버가 함께 준다).
+   * jamClusters = 정체 시간이 있었던 구간 수, jamMin = 구간별 정체 시간의 합(여러 구간이 같은 시각에 정체였으면 겹쳐 더해진다),
+   * vocTotal = 구간별 VOC 건수의 합 (근사값: 위 설명 참고. 구간에 연결되지 않은 VOC는 들어 있지 않다)
+   */
+  totals: { jamClusters: number; jamMin: number; vocTotal: number };
+  /** 그날의 인사이트 헤드라인 (시간순, 연속 중복 제거). 개인정보 가리기를 거쳐 기록된 제목 */
+  headlines: { at: string; text: string }[];
+  /**
+   * 예측 정확도: 구간 시작이 그날인 (인도장 × 30분 구간)의 예측과 실제 비교. 비교한 구간이 하나도 없으면 null.
+   * 표본 수(`n`)가 적으면 값이 크게 흔들리므로 `n`과 함께 읽는다
+   */
+  accuracy: AccuracySummary | null;
+  /**
+   * 이력이 비어 있는 시간(분): 그날 첫 기록과 마지막 기록 사이에 구간 기록이 없는 10분 칸 수 × 10.
+   * 서버가 꺼져 있던 시간뿐 아니라 수집이 멈춰 있던 시간(오래된 자료라 기록하지 않음)도 포함한다.
+   * 첫 기록 이전 · 마지막 기록 이후는 세지 않는다
+   */
+  gapMin: number;
+}
+
+/** GET /api/meta 응답 */
+export interface ServerMeta {
+  /** 설정 변경에 관리 토큰(x-admin-token)이 필요한가 */
+  settingsProtected: boolean;
 }

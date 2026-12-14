@@ -5,16 +5,25 @@
 import { EventEmitter } from 'node:events';
 import {
   CLUSTER_BY_ID, formatDbTime, GATES, kstDayStart, kstHour, LEVEL_LABEL, toIsoKst,
-  type ClusterId, type EventItem, type Insight, type Level, type Snapshot,
+  type ClusterId, type EventItem, type FlightRow, type Forecast, type ForecastAccuracy, type Insight, type Level, type Snapshot,
 } from '@ax/shared';
+import { agentResultTiming, isFresh, toInsight, type AgentResult, type AgentResultOutcome } from './agentResult.js';
+import { AGENT_FEED_WINDOW_MIN, baselineRatiosAt, buildAgentFeed, type AgentFeed } from './agentFeed.js';
 import { aggregate, type Baseline } from './aggregate.js';
+import {
+  ACCURACY_REFRESH_MIN, ACCURACY_WINDOW_HOURS, actualHistoryRecords, bucketFloor, forecastAccuracy, forecastHistoryRecords,
+} from './forecast/accuracy.js';
+import { buildForecast, buildForecastModels, FORECAST_BUCKET_MIN, type ForecastModels } from './forecast/index.js';
 import type { GatewayClient } from './gateway.js';
+import { isStale } from './health.js';
+import { clustersSlot, type HistoryRecord, type HistoryStore } from './history.js';
 import type { InsightService } from './insight.js';
+import { maskPii } from './mask.js';
 import { computeProfile } from './profile.js';
 import type { SettingsStore } from './settings.js';
 import { computeSignals } from './signals.js';
 import { BillStore } from './store.js';
-import { mapVoc, type MappedVoc } from './voc.js';
+import { mapVoc, VOC_TYPE_CD_BY_SENTIMENT, type MappedVoc } from './voc.js';
 
 export interface EngineConfig {
   gateway: GatewayClient;
@@ -26,7 +35,30 @@ export interface EngineConfig {
   settings: SettingsStore;
   insight: InsightService;
   insightIntervalMs: number;
+  /** 이력 저장소 (HISTORY_DIR). 없으면 이력을 남기지 않는다 */
+  history?: (Pick<HistoryStore, 'append' | 'prune'> & Partial<Pick<HistoryStore, 'read'>>) | null;
+  /** 이력 보관 일수 (HISTORY_KEEP_DAYS). 기본 35일 */
+  historyKeepDays?: number;
 }
+
+/** 이력 보관 일수 기본값 */
+export const DEFAULT_HISTORY_KEEP_DAYS = 35;
+
+/** 운항 정보를 다시 받는 주기: 당일분 5분, 다음 날분 30분 (수집 주기마다 받지 않는다) */
+const FLIGHTS_TODAY_MS = 5 * 60_000;
+const FLIGHTS_TOMORROW_MS = 30 * 60_000;
+const DAY_MS = 24 * 3600_000;
+const MIN_MS = 60_000;
+/**
+ * 예측 기록은 30분 경계를 지난 첫 수집 때 남긴다. 그 수집이 경계보다 이만큼(분) 넘게 늦었으면 남기지 않는다:
+ * 예측 구간이 경계에서 그만큼 어긋나 실제 구간과 비교할 수 없다 (수집 중단 · 배속 시뮬레이터).
+ */
+export const FORECAST_RECORD_MAX_LATE_MIN = 5;
+/** 수집이 멈췄다 돌아왔을 때 한 번에 채워 쓰는 실제 기록의 구간 수 (3시간) */
+const ACTUAL_BACKFILL_BUCKETS = 6;
+
+/** 받아 둔 하루치 운항 정보 */
+interface FlightCache { date: string; rows: FlightRow[]; fetchedAt: number }
 
 interface RawEvent { t: number; tag: EventItem['tag']; billNo?: string; stateId?: string; loc?: string; text?: string }
 
@@ -45,10 +77,30 @@ export class Engine extends EventEmitter {
   private levels = new Map<ClusterId, Level>();
   private timer: NodeJS.Timeout | null = null;
   snapshot: Snapshot | null = null;
+  /** 서버가 직접 만든 인사이트 (AI 호출 또는 규칙 기반). 에이전트 결과가 없거나 오래됐을 때 쓴다 */
   private insight: Insight | null = null;
+  /** 에이전트 파이프라인이 보낸 결과. 받은 시각 · 기준 시각은 Gateway 시각(this.now())이고, 기한이 지나면 버린다 */
+  private agent: { insight: Insight; receivedAt: number; asOf: number } | null = null;
   private insightRunning: Promise<Insight> | null = null;
   private lastInsightAt = 0;
   private lastJamKey = '';
+  /** 운항 정보: 한 번도 못 받았으면 null (예측은 flightsMissing으로 계산) */
+  private flightsToday: FlightCache | null = null;
+  private flightsTomorrow: FlightCache | null = null;
+  /** 평시 기준선과 같은 날의 운항편 (편당 평시 물량 계산용) */
+  private baselineFlights: FlightRow[] | null = null;
+  /** 평시 기준선에서 만든 예측 모델. 평시 기준선이 없으면 만들지 않고 매번 현재 스토어에서 계산한다 */
+  private forecastModels: ForecastModels | null = null;
+  /** 마지막으로 구간 요약 이력을 쓴 10분 칸. 재시작하면 첫 수집 때 1건 쓴다 */
+  private historySlot: number | null = null;
+  /** 마지막으로 오래된 이력을 정리한 KST 날짜 (YYYYMMDD) */
+  private historyPrunedDay: string | null = null;
+  /** 마지막으로 본 30분 구간 번호 (예측 · 실제 기록용). 기동 뒤 첫 수집에서는 번호만 잡는다 */
+  private accuracyBucket: number | null = null;
+  /** 마지막으로 정확도를 다시 계산한 10분 칸 */
+  private accuracySlot: number | null = null;
+  /** 최근 24시간 예측 정확도. 비교한 구간이 모자라거나 이력을 읽을 수 없으면 null (집계 중) */
+  private accuracy: ForecastAccuracy | null = null;
 
   constructor(private cfg: EngineConfig) {
     super();
@@ -70,8 +122,20 @@ export class Engine extends EventEmitter {
     const from = this.cfg.backfillFrom ?? `${formatDbTime(kstDayStart(Date.now()), 8)}06000000`;
     this.billCursor = { from };
     this.vocCursor = { from: from.slice(0, 14) };
-    if (this.cfg.baselineGateway) await this.loadSimBaseline(from).catch((e) => console.warn('[baseline] 평시 기준선 로드 실패:', e.message));
+    this.baselineFrom = this.cfg.baselineGateway ? from : null;
     await this.tick();
+  }
+
+  /** 평시 기준선을 아직 못 받았으면 받는다. Gateway가 늦게 뜨는 경우가 있어 수집 주기마다 다시 시도 */
+  private baselineFrom: string | null = null;
+  private async ensureBaseline() {
+    if (!this.baselineFrom) return;
+    try {
+      await this.loadSimBaseline(this.baselineFrom);
+      this.baselineFrom = null;
+    } catch (e) {
+      console.warn('[baseline] 평시 기준선 로드 실패 (다음 주기에 재시도):', e instanceof Error ? e.message : e);
+    }
   }
 
   stop() {
@@ -79,6 +143,7 @@ export class Engine extends EventEmitter {
   }
 
   private async tick() {
+    await this.ensureBaseline();
     try {
       await this.poll();
       this.error = null;
@@ -86,7 +151,10 @@ export class Engine extends EventEmitter {
       this.error = e instanceof Error ? e.message : String(e);
       console.warn('[collector]', this.error);
     }
+    // 수집 뒤에 받는다: 시뮬레이터 날짜는 첫 수집의 asOf로 알게 되므로 그 전에는 날짜가 어긋날 수 있다
+    await this.refreshFlights();
     this.rebuild();
+    this.recordHistory();
     this.maybeInsight();
     this.timer = setTimeout(() => void this.tick(), this.cfg.pollMs);
   }
@@ -122,6 +190,8 @@ export class Engine extends EventEmitter {
     for (const h of await g.billHeaders(store.pendingHeaders())) store.applyHeader(h);
     await g.drain((c) => g.voc(c), { from: from.slice(0, 14) }, (items) => vocRows.push(...items));
     this.baselineStore = store;
+    this.baselineFlights = null;
+    this.forecastModels = null;
     const vocByHour: Baseline['vocByHour'] = new Map();
     for (const r of vocRows) {
       const v = mapVoc(r, store, () => 1);
@@ -136,6 +206,60 @@ export class Engine extends EventEmitter {
     console.log(`[baseline] 평시 기준선: bills=${store.bills.size} voc=${vocRows.length}`);
   }
 
+  /**
+   * 운항 정보를 주기가 됐을 때만 다시 받는다. 실패하면 직전 값(같은 날짜분)을 그대로 쓰고 다음 수집 주기에 다시 시도한다.
+   * 날짜가 바뀌면 어제 받아 둔 '다음 날'분을 당일분으로 넘겨 쓴다.
+   */
+  private async refreshFlights() {
+    const g = this.cfg.gateway;
+    const day0 = kstDayStart(this.now());
+    const today = formatDbTime(day0, 8);
+    const tomorrow = formatDbTime(day0 + DAY_MS, 8);
+    if (this.flightsToday && this.flightsToday.date !== today) {
+      // 넘겨받은 값은 오래된 것이므로 fetchedAt을 0으로 두어 바로 다시 받게 한다
+      this.flightsToday = this.flightsTomorrow?.date === today ? { ...this.flightsTomorrow, fetchedAt: 0 } : null;
+    }
+    if (this.flightsTomorrow && this.flightsTomorrow.date !== tomorrow) this.flightsTomorrow = null;
+    const due = (c: FlightCache | null, everyMs: number) => !c || Date.now() - c.fetchedAt >= everyMs;
+    const fetch = async (date: string, label: string): Promise<FlightCache | null> => {
+      try {
+        return { date, rows: await g.flights(date), fetchedAt: Date.now() };
+      } catch (e) {
+        console.warn(`[flights] ${label} 운항 정보 수신 실패 (직전 값 사용, 다음 주기에 재시도):`, e instanceof Error ? e.message : e);
+        return null;
+      }
+    };
+    if (due(this.flightsToday, FLIGHTS_TODAY_MS)) this.flightsToday = (await fetch(today, '당일')) ?? this.flightsToday;
+    if (due(this.flightsTomorrow, FLIGHTS_TOMORROW_MS)) this.flightsTomorrow = (await fetch(tomorrow, '다음 날')) ?? this.flightsTomorrow;
+    // 평시 운항편(편당 평시 물량 계산용)은 한 번만 받는다. 시뮬레이터의 평시 하루는 당일과 같은 날짜다 (recomputeBaselineProfile과 같은 전제)
+    if (this.baselineStore && !this.baselineFlights && this.cfg.baselineGateway) {
+      try {
+        this.baselineFlights = await this.cfg.baselineGateway.flights(today);
+        this.forecastModels = null;
+      } catch (e) {
+        console.warn('[flights] 평시 운항 정보 수신 실패 (다음 주기에 재시도):', e instanceof Error ? e.message : e);
+      }
+    }
+  }
+
+  /** 예측 계산. 예외가 나도 스냅샷은 나가야 하므로 null을 돌려주고 경고만 남긴다 */
+  private computeForecast(now: number): Forecast | null {
+    try {
+      const settings = this.cfg.settings.get();
+      const input = {
+        store: this.store, baseline: this.baselineStore,
+        flightsToday: this.flightsToday?.rows ?? null, flightsTomorrow: this.flightsTomorrow?.rows ?? null,
+        baselineFlights: this.baselineFlights, settings, now,
+      };
+      // 평시 모델은 평시 기준선을 받은 뒤 한 번 만들어 재사용한다. 기준선이 없으면 buildForecast가 현재 스토어에서 만든다
+      if (this.baselineStore && !this.forecastModels) this.forecastModels = buildForecastModels(input);
+      return buildForecast({ ...input, models: this.baselineStore ? this.forecastModels ?? undefined : undefined });
+    } catch (e) {
+      console.warn('[forecast] 예측 계산 실패 (forecast: null로 내보냄):', e instanceof Error ? e.message : e);
+      return null;
+    }
+  }
+
   recomputeBaselineProfile() {
     if (!this.baselineStore) return;
     const day0 = kstDayStart(this.now());
@@ -148,12 +272,16 @@ export class Engine extends EventEmitter {
     const settings = this.cfg.settings.get();
     const day0 = kstDayStart(now);
     const liveProfile = computeProfile(this.store, day0 + 6 * 3600_000, now, settings);
+    // 수집 상태는 서버 시계로 잰다 (lastPollAt이 서버 시계다). 수집이 실패해도 스냅샷은 계속 만들어 내보낸다
+    const wall = Date.now();
+    const health = isStale(this.lastPollAt, wall, this.cfg.pollMs);
     const snap = aggregate({
       store: this.store, vocs: this.vocs, liveProfile, baseline: this.baseline, settings, now,
-      events: [], insight: this.insight,
+      events: [], insight: this.currentInsight(now),
       collector: {
         lastPollAt: this.lastPollAt ? new Date(this.lastPollAt).toISOString() : null,
-        lagSec: this.lastPollAt ? Math.round((Date.now() - this.lastPollAt) / 1000) : 0,
+        lagSec: this.lastPollAt ? Math.round((wall - this.lastPollAt) / 1000) : 0,
+        stale: health.stale, staleMin: health.staleMin,
         mode: this.cfg.mode, error: this.error, billsTracked: this.store.bills.size,
       },
     });
@@ -169,8 +297,107 @@ export class Engine extends EventEmitter {
     this.trimEvents();
     snap.events = this.renderEvents(now);
     snap.asOf = toIsoKst(now);
+    snap.forecast = this.computeForecast(now);
+    if (snap.forecast) {
+      snap.forecast.accuracy = this.accuracy;
+      // 오래된 자료로 낸 예측은 인도장마다 표시한다 (화면 · 보고가 사실처럼 쓰지 않게)
+      if (health.stale) for (const g of snap.forecast.gates) g.stale = true;
+    }
     this.snapshot = snap;
     this.emit('snapshot', snap);
+  }
+
+  /* ───────── 이력 ───────── */
+  /** 이력 쓰기. 실패해도 수집은 계속해야 하므로 기다리지 않고 경고만 남긴다 (기록 내용은 로그에 남기지 않는다) */
+  private writeHistory(rec: HistoryRecord) {
+    const h = this.cfg.history;
+    if (!h) return;
+    // append가 동기적으로 던지는 구현이어도 잡히도록 Promise 안에서 부른다
+    void Promise.resolve().then(() => h.append(rec)).catch((e) => {
+      console.warn(`[history] ${rec.kind} 기록 쓰기 실패 (수집은 계속):`, e instanceof Error ? e.message : e);
+    });
+  }
+
+  /**
+   * 수집 주기마다 불리지만 구간 요약은 시뮬레이터/Gateway 시각으로 10분 칸이 바뀔 때만 1건 쓰고,
+   * 오래된 파일 정리는 그 시각의 날짜가 바뀔 때 한 번 한다.
+   * Gateway 시각을 아직 모르면(첫 수집 실패) 서버 시계로 쓰거나 지우지 않는다: 시뮬레이터 날짜와 달라 엉뚱한 파일을 건드릴 수 있다.
+   *
+   * 수집 이상(`collector.stale`)인 동안은 구간 요약을 쓰지 않는다: 직전 자료로 만든 수치라 그 시각의 현황이 아니다.
+   * 이력에는 그 시간이 빈 칸으로 남고, 수집이 돌아온 첫 주기에 바로 1건 쓴다.
+   * 직전 수집이 실패했으면 예측 · 실제 기록도 미룬다: 끝난 구간의 실제 값이 덜 세어진 채 굳지 않게, 수집이 돌아온 뒤 채워 쓴다.
+   */
+  private recordHistory() {
+    const h = this.cfg.history;
+    const snap = this.snapshot;
+    if (!h || !snap || !this.asOfMs) return;
+    const now = Date.parse(snap.asOf);
+    const slot = clustersSlot(now);
+    if (slot !== this.historySlot && !snap.collector.stale) {
+      this.historySlot = slot;
+      // 스냅샷 전체가 아니라 구간별 요약 수치만 남긴다
+      this.writeHistory({
+        kind: 'clusters', t: now,
+        items: snap.clusters.map((c) => ({ id: c.id, count: c.count, avgDwellMin: c.avgDwellMin, ratio: c.ratio, level: c.level, voc1h: c.voc.count1h })),
+      });
+    }
+    if (this.error === null) this.recordForecastAndActual(now, snap.forecast);
+    const accuracySlot = Math.floor(now / (ACCURACY_REFRESH_MIN * MIN_MS));
+    if (accuracySlot !== this.accuracySlot) {
+      this.accuracySlot = accuracySlot;
+      void this.refreshAccuracy(now);
+    }
+    const day = formatDbTime(now, 8);
+    if (day !== this.historyPrunedDay) {
+      this.historyPrunedDay = day;
+      const keepDays = this.cfg.historyKeepDays ?? DEFAULT_HISTORY_KEEP_DAYS;
+      void Promise.resolve().then(() => h.prune(now, keepDays)).then((n) => {
+        if (n > 0) console.log(`[history] ${keepDays}일보다 오래된 이력 파일 ${n}개 삭제`);
+      }).catch((e) => {
+        console.warn('[history] 오래된 이력 정리 실패 (수집은 계속):', e instanceof Error ? e.message : e);
+      });
+    }
+  }
+
+  /**
+   * 30분 경계(시뮬레이터/Gateway 시각)를 지난 첫 수집 때:
+   * - 방금 끝난 구간의 실제 값(도착 · 인도 건수, 도착→인도 평균 시간)을 인도장별로 남긴다.
+   *   수집이 멈췄다 돌아와 여러 구간을 건너뛰었으면 최근 3시간분까지 채워 쓴다.
+   * - 그때의 예측에서 60분 뒤 · 120분 뒤에 시작하는 구간만 남긴다 (추정값).
+   * 기동 뒤 첫 수집에서는 쓰지 않는다 (경계가 아니다). 재시작으로 같은 구간이 두 번 쓰이면 정확도 계산이 뒤의 것을 쓴다.
+   */
+  private recordForecastAndActual(now: number, forecast: Forecast | null) {
+    const bucketMs = FORECAST_BUCKET_MIN * MIN_MS;
+    const boundary = bucketFloor(now, FORECAST_BUCKET_MIN);
+    const bucket = boundary / bucketMs;
+    const prev = this.accuracyBucket;
+    if (bucket === prev) return;
+    this.accuracyBucket = bucket;
+    if (prev === null || bucket < prev) return;
+    for (let b = Math.max(prev, bucket - ACTUAL_BACKFILL_BUCKETS); b < bucket; b++) {
+      for (const rec of actualHistoryRecords(this.store, b * bucketMs, FORECAST_BUCKET_MIN, now)) this.writeHistory(rec);
+    }
+    if (forecast && now - boundary <= FORECAST_RECORD_MAX_LATE_MIN * MIN_MS) {
+      for (const rec of forecastHistoryRecords(forecast, now)) this.writeHistory(rec);
+    }
+  }
+
+  /**
+   * 최근 24시간의 예측 · 실제 기록을 읽어 정확도를 다시 계산한다 (10분마다, 설정이 바뀌었을 때).
+   * 결과는 다음 스냅샷부터 `forecast.accuracy`에 실린다. 읽지 못하면 직전 값을 그대로 둔다.
+   */
+  async refreshAccuracy(now: number): Promise<void> {
+    const h = this.cfg.history;
+    if (!h?.read) return;
+    const from = now - ACCURACY_WINDOW_HOURS * 3600_000;
+    try {
+      const [fromDay, toDay] = [formatDbTime(from - 2 * 3600_000, 8), formatDbTime(now, 8)];
+      // 2시간 전 예측은 범위 시작보다 2시간 앞서 쓰였으므로 그 날짜 파일부터 읽는다
+      const [forecasts, actuals] = await Promise.all([h.read(fromDay, toDay, 'forecast'), h.read(fromDay, toDay, 'actual')]);
+      this.accuracy = forecastAccuracy([...forecasts, ...actuals], this.cfg.settings.get().targetWaitMin, from, now);
+    } catch (e) {
+      console.warn('[history] 예측 정확도 계산 실패 (직전 값 유지):', e instanceof Error ? e.message : e);
+    }
   }
 
   private trimEvents() {
@@ -200,9 +427,46 @@ export class Engine extends EventEmitter {
   }
 
   /* ───────── 인사이트 ───────── */
+  /**
+   * 스냅샷에 실을 인사이트: 신선한 에이전트 결과가 있으면 그것을, 없거나 오래됐으면 서버가 직접 만든 것을 쓴다.
+   * 받은 지 45분이 넘었거나 기준 시각이 45분보다 오래된 결과는 버린다 (최신 분석처럼 보이지 않게).
+   */
+  private currentInsight(now: number): Insight | null {
+    const a = this.agent;
+    if (a && !(isFresh(a.receivedAt, now) && isFresh(a.asOf, now))) {
+      this.agent = null;
+      this.lastInsightAt = 0; // 갖고 있던 인사이트는 에이전트 결과보다 오래됐으므로 다음 주기에 바로 새로 만든다
+      console.log(`[agents] 결과 ${a.insight.agentRun?.runId ?? ''} 기한이 지나 기존 방식 인사이트로 돌아갑니다`);
+    }
+    return this.agent?.insight ?? this.insight;
+  }
+
+  /**
+   * 에이전트 결과(형식 검사를 통과한 것)를 받아 바로 스냅샷을 다시 만들어 내보낸다 (POST /api/agents/result).
+   * 문장은 고치지 않는다. 이력에는 기존 인사이트와 같이 머리 문장만(가리기를 거쳐) 남긴다.
+   * 아직 수집 전이거나 기준 시각이 오래됐거나 어긋나면 받지 않는다.
+   */
+  acceptAgentResult(r: AgentResult): AgentResultOutcome {
+    if (!this.asOfMs || !this.snapshot) return { ok: false, reason: 'not_ready', message: '초기 수집 중입니다' };
+    const now = this.now();
+    const problem = agentResultTiming(r, now, this.agent?.asOf ?? null);
+    if (problem) {
+      console.warn(`[agents] 결과 ${r.runId} 받지 않음: ${problem}`);
+      return { ok: false, reason: 'timing', message: problem };
+    }
+    const insight = toInsight(r, now);
+    this.agent = { insight, receivedAt: now, asOf: Date.parse(r.asOf) };
+    this.writeHistory({ kind: 'insight', t: now, headline: maskPii(insight.headline.title).text, source: insight.source });
+    console.log(`[agents] 결과 ${r.runId} 받음 (기준 ${insight.generatedAt})`); // 문장은 로그에 남기지 않는다
+    this.rebuild();
+    return { ok: true, insight };
+  }
+
   private maybeInsight() {
     const snap = this.snapshot;
     if (!snap || this.insightRunning) return;
+    // 신선한 에이전트 결과를 내보내는 동안에는 따로 만들지 않는다. 기한이 지나면 다음 주기에 바로 만든다
+    if (this.agent) return;
     const jamKey = snap.clusters.filter((c) => c.level === 'jam').map((c) => c.id).join(',');
     const since = Date.now() - this.lastInsightAt;
     const due = !this.insight || since >= this.cfg.insightIntervalMs || (jamKey !== this.lastJamKey && since >= 3 * 60_000);
@@ -221,6 +485,8 @@ export class Engine extends EventEmitter {
         const signals = computeSignals(this.store, this.baselineStore, this.now());
         const ins = await this.cfg.insight.generate(snap, signals);
         this.insight = ins;
+        // 이력은 장기 보관되므로 머리 문장도 가리기를 거친다 (AI 문구에 번호 · 이름이 섞였을 때 대비)
+        this.writeHistory({ kind: 'insight', t: this.now(), headline: maskPii(ins.headline.title).text, source: ins.source });
         console.log(`[insight] ${ins.source}${ins.model ? ` (${ins.model})` : ''}: ${ins.headline.title}`);
         this.rebuild();
         return ins;
@@ -234,11 +500,32 @@ export class Engine extends EventEmitter {
   /** 설정 변경 시 기준선·스냅샷 재계산 */
   onSettingsChanged() {
     this.recomputeBaselineProfile();
+    // 선행시간 기본값(pickupLead)이 모델에 들어가므로 모델도 다시 만든다
+    this.forecastModels = null;
     this.rebuild();
+    // 목표 대기시간이 바뀌면 정체 예고 적중 판정도 달라진다
+    if (this.asOfMs && this.snapshot) void this.refreshAccuracy(Date.parse(this.snapshot.asOf));
   }
 
   signals() {
     return computeSignals(this.store, this.baselineStore, this.now());
+  }
+
+  /**
+   * 에이전트 파이프라인용 자료 (GET /api/agents/feed). 스냅샷이 아직 없으면 null.
+   * 기준 시각은 지금이 아니라 마지막 스냅샷의 시각이다: 신호 · VOC 범위 · 평시 비율을 스냅샷과 같은 시점으로 맞춘다.
+   * VOC 본문은 buildAgentFeed 안에서 가린 뒤에만 나간다.
+   */
+  agentFeed(windowMin: number = AGENT_FEED_WINDOW_MIN): AgentFeed | null {
+    const snapshot = this.snapshot;
+    if (!snapshot) return null;
+    const now = Date.parse(snapshot.asOf);
+    return buildAgentFeed({
+      snapshot, now, windowMin,
+      signals: computeSignals(this.store, this.baselineStore, now),
+      vocs: this.vocs.map((v) => ({ t: v.t, channel: v.channel, type: VOC_TYPE_CD_BY_SENTIMENT[v.sentiment], text: v.text })),
+      baselineRatio: baselineRatiosAt(this.baseline.profile, now),
+    });
   }
 
   clusterName(id: ClusterId) {

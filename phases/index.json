@@ -1,0 +1,20 @@
+{
+  "phases": [
+    {
+      "dir": "0-forecast-engine",
+      "status": "error"
+    },
+    {
+      "dir": "1-forecast-ui",
+      "status": "completed"
+    },
+    {
+      "dir": "2-reliability",
+      "status": "completed"
+    },
+    {
+      "dir": "3-agent-pipeline",
+      "status": "completed"
+    }
+  ]
+}

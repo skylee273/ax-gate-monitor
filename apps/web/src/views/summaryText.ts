@@ -1,0 +1,111 @@
+import { kstHm, parseDbTime, type AccuracySummary, type DailySummary } from '@ax/shared';
+
+/**
+ * 일일 요약 화면의 표시용 순수 함수. 수치는 서버(`GET /api/summary`)가 준 값을 문장 · 좌표로 옮기기만 하고 다시 집계하지 않는다.
+ */
+
+type ClusterSummary = DailySummary['clusters'][number];
+
+/** 시간 띠가 보여 주는 범위 (KST 시). 인도장 운영 시간대 */
+export const BAND_HOURS = { from: 6, to: 24 } as const;
+
+const HOUR_MS = 3_600_000;
+const pct = (r: number) => String(Math.round(r * 100));
+
+/** 분 → '40분' · '1시간' · '3시간 20분' */
+export function durationText(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = Math.round(min - h * 60);
+  if (h <= 0) return `${m}분`;
+  return m === 0 ? `${h}시간` : `${h}시간 ${m}분`;
+}
+
+/** 구간 표의 줄 순서: 정체 시간이 긴 순 → 주의 시간이 긴 순 → 받은 순서(도면 순서) */
+export function summaryRows(clusters: ClusterSummary[]): ClusterSummary[] {
+  return clusters
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => b.c.jamMin - a.c.jamMin || b.c.warnMin - a.c.warnMin || a.i - b.i)
+    .map((x) => x.c);
+}
+
+/** 가장 나빴던 기록: 시각(HH:MM) · 평균 체류(분, 반올림) · SLA 대비(%, 반올림). 정체가 아니었던 구간에도 값이 있다 */
+export function worstText(w: ClusterSummary['worst']): { at: string; dwell: string; pct: string } | null {
+  if (!w) return null;
+  const t = Date.parse(w.at);
+  return { at: Number.isNaN(t) ? w.at : kstHm(t), dwell: String(Math.round(w.avgDwellMin)), pct: pct(w.ratio) };
+}
+
+/**
+ * 기록 공백 안내. 공백에는 서버가 꺼져 있던 시간과 수집이 멈춰 있던 시간이 모두 들어 있어 원인은 적지 않는다.
+ * 공백이 없으면 null
+ */
+export function gapText(gapMin: number): string | null {
+  if (!(gapMin > 0)) return null;
+  return `이 날은 기록이 ${durationText(gapMin)} 비어 있습니다. 그 시간의 주의 · 정체 · VOC는 아래 수치에 들어 있지 않습니다.`;
+}
+
+/**
+ * 예측 적중 한 줄. 서버 값을 그대로 옮기고, 표본이 적어도 값이 나오므로 비교 구간 수(basis)를 항상 함께 보여 준다.
+ * 비교한 구간이 없으면(null) 0%가 아니라 기록 없음으로 적는다.
+ */
+export function summaryAccuracyText(a: AccuracySummary | null): { text: string; basis: string | null } {
+  if (!a) return { text: '비교할 예측 기록이 없습니다 (집계 중이거나 기록 없음)', basis: null };
+  const h1 = a.arrivalsWape.h1;
+  const parts = [
+    h1 === null ? '1시간 전 예측 오차를 낼 수 없음' : `1시간 전 예측 오차 ${pct(h1)}% (도착 건수)`,
+    a.jamPrecision === null ? '정체 예고 없음' : `정체 예고의 ${pct(a.jamPrecision)}% 적중`,
+    a.jamRecall === null ? '목표 대기를 넘은 구간 없음' : `목표 대기를 넘은 구간의 ${pct(a.jamRecall)}%를 미리 예고`,
+  ];
+  return { text: parts.join(' · '), basis: `인도장 × 30분 구간 ${a.n}개 비교` };
+}
+
+export interface BandBar {
+  /** 띠 왼쪽 끝에서의 시작 위치와 너비 (띠 전체 = 1) */
+  x: number;
+  w: number;
+  /** 정체 구간의 원래 시각 (HH:MM, 자정에 끝나면 24:00). 띠 밖으로 잘린 부분도 포함한 값 */
+  from: string;
+  to: string;
+}
+
+/**
+ * 정체 구간(`jamSpans`)을 fromHour~toHour 띠 위의 막대로 옮긴다. 띠 밖은 잘라 내고,
+ * 띠 시작 전에 정체가 있었으면 `before`로 알린다 (띠만 보고 "새벽엔 정체가 없었다"고 읽지 않게).
+ */
+export function bandBars(date: string, spans: [string, string][], fromHour: number, toHour: number): { bars: BandBar[]; before: boolean } {
+  const day = parseDbTime(date);
+  const lo = day + fromHour * HOUR_MS;
+  const hi = day + toHour * HOUR_MS;
+  const dayEnd = day + 24 * HOUR_MS;
+  const bars: BandBar[] = [];
+  let before = false;
+  for (const [s, e] of spans) {
+    const a = Date.parse(s);
+    const b = Date.parse(e);
+    if (Number.isNaN(a) || Number.isNaN(b) || b <= a) continue;
+    if (a < lo) before = true;
+    const x0 = Math.max(a, lo);
+    const x1 = Math.min(b, hi);
+    if (x1 <= x0) continue;
+    bars.push({ x: (x0 - lo) / (hi - lo), w: (x1 - x0) / (hi - lo), from: kstHm(a), to: b === dayEnd ? '24:00' : kstHm(b) });
+  }
+  return { bars, before };
+}
+
+/**
+ * 오늘(진행 중인 날)의 요약일 때 띠에서 "지금"의 위치 (0~1). 그 뒤는 아직 오지 않은 시간이라 빈 띠로 그리지 않는다.
+ * 지난 날짜면 null, 지금이 띠 시작 전이면 0
+ */
+export function bandNow(date: string, now: number, fromHour: number, toHour: number): number | null {
+  const day = parseDbTime(date);
+  if (!(now >= day && now < day + 24 * HOUR_MS)) return null;
+  const lo = day + fromHour * HOUR_MS;
+  const hi = day + toHour * HOUR_MS;
+  return Math.min(1, Math.max(0, (now - lo) / (hi - lo)));
+}
+
+/** 보여 줄 날짜: 주소의 값(YYYYMMDD 꼴일 때) → 기록이 있는 가장 최근 날짜 → 없으면 null */
+export function pickDay(days: string[], d: string | undefined): string | null {
+  if (d && /^\d{8}$/.test(d)) return d;
+  return days[days.length - 1] ?? null;
+}

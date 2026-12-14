@@ -1,0 +1,62 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "2-reliability",
+  "steps": [
+    {
+      "step": 0,
+      "name": "history-store",
+      "status": "completed",
+      "summary": "apps/server/src/history.ts(HistoryRecord 4종 · HistoryStore(dir){append, read(fromDay, toDay, kind?), prune(now, keepDays)} · HISTORY_CLUSTERS_EVERY_MIN 10 · clustersSlot(t)) + 테스트 history.test.ts(11건, 임시 폴더) · engine.ts 연결(EngineConfig.history?: Pick<HistoryStore,'append'|'prune'> | null · historyKeepDays?, DEFAULT_HISTORY_KEEP_DAYS 35, private writeHistory(rec) · recordHistory()) + engine.test.ts 8건 · main.ts가 HISTORY_DIR(기본 apps/server/data/history) · HISTORY_KEEP_DAYS(1 미만 · 숫자 아님이면 35) 읽음 · .env.example. 결정: 파일은 t의 KST 날짜 YYYYMMDD.jsonl, 날짜 인자는 'YYYYMMDD' 문자열(양끝 포함); read는 t 오름차순(같은 t는 쓴 순서), kind가 4종이 아니거나 t가 숫자가 아닌 줄은 건너뜀(그 밖의 필드는 검사하지 않음), 폴더 없으면 []; append는 저장소 안에서 줄 세워 부른 순서대로 쓰고 t가 NaN이면 거부; prune은 오늘(now의 KST 날짜)과 그 앞 keepDays일을 남김(14일 · 3이면 11~14일 유지); 엔진은 tick에서 rebuild 뒤 recordHistory를 부르고 쓰기는 기다리지 않음(실패는 '[history]' 경고만) — 다른 기록(forecast · actual)도 writeHistory(rec)로 쓰면 됨; clusters는 스냅샷 asOf(초 단위로 잘린 Gateway 시각)의 10분 칸이 바뀔 때 1건(t = 그 asOf, 칸 경계 시각이 아님), 재시작하면 같은 칸에 1건 더 쓰일 수 있음; insight는 refreshInsight에서 새로 만들어질 때 1건(t = engine.now(), headline은 maskPii를 거친 title, source는 'llm' | 'rule'); prune은 Gateway 시각의 KST 날짜가 바뀔 때(와 기동 뒤 첫 수집 때) 1회; 수집에 한 번도 성공하지 못해 Gateway 시각을 모르면 쓰지도 지우지도 않음; 수집이 실패 중이어도(직전 자료) clusters는 계속 쓰임 — 오래된 자료 표시는 stale-data step 몫.",
+      "completed_at": "2026-12-15T03:44:02+0900"
+    },
+    {
+      "step": 1,
+      "name": "forecast-accuracy",
+      "status": "completed",
+      "summary": "apps/server/src/forecast/accuracy.ts(순수 함수: summarizeAccuracy(records, targetWaitMin, from, to) → AccuracySummary · forecastAccuracy(같은 인자) → ForecastAccuracy | null(비교 구간 6개 미만이면 null) · forecastHistoryRecords(forecast, now) · bucketActuals(store, bucketStart, bucketMin) · actualHistoryRecords · 상수 ACCURACY_MIN_BUCKETS 6 / ACCURACY_WINDOW_HOURS 24 / ACCURACY_REFRESH_MIN 10) + accuracy.test.ts(20건) · engine.ts 연결 + engine.test.ts 4건 · packages/shared types.ts에 AccuracySummary · ForecastAccuracy(= 요약 + jamForecast · jamHit 건수) · Forecast.accuracy?: ForecastAccuracy | null 추가 · 웹 forecastText.ts accuracyText(a) + GateForecastView Notes 한 줄 + fixture. 결정: 엔진은 Gateway 시각의 30분 경계를 지난 첫 수집 때 (1) 끝난 구간의 actual을 인도장 4곳마다 1건(arrivals = P13 진입, delivered = P14 진입, avgWaitMin = 그 구간에 인도된 빌의 P13→P14 평균 분 · 도착 기록 있는 빌만 · 없으면 null; 수집이 멈췄다 돌아오면 최근 6구간까지 채움), (2) 그때 스냅샷 예측의 today[2] · today[4]를 forecast 기록으로 남긴다(t = 예측 시각, bucketStart = 경계 + 60 · 120분; 경계보다 5분 넘게 늦으면 남기지 않음). 기동 뒤 첫 수집에서는 둘 다 쓰지 않는다. 비교 단위는 (인도장 × bucketStart)이고 구간 시작이 [from, to]인 것만, 같은 자리 기록은 뒤의 것 사용, 1시간 전 · 2시간 전은 (bucketStart − t)를 30분 단위로 반올림해 구분. WAPE = Σ|예측 − 실제| ÷ Σ실제 도착(합 0이면 null). 정체 예고 = 예측 waitMin > 목표 × 2(h1 · h2 중 하나라도), 실제 초과 = avgWaitMin > 목표, avgWaitMin이 null인 구간은 판정에서 제외. 정확도는 10분 칸이 바뀔 때(와 기동 뒤 첫 수집 · 설정 변경 때) history.read로 최근 24시간을 다시 계산해 다음 스냅샷부터 forecast.accuracy에 싣는다(EngineConfig.history에 read가 없으면 null 유지; buildForecast 자체는 항상 accuracy: null). Forecast.accuracy는 동시 작업 중인 다른 파일의 Forecast 리터럴 때문에 선택 필드로 두었다(없으면 null로 읽음). 수령 수요의 실제 값은 기록하지 않는다.",
+      "completed_at": "2026-12-15T03:50:57+0900"
+    },
+    {
+      "step": 2,
+      "name": "voc-masking",
+      "status": "completed",
+      "summary": "apps/server/src/mask.ts: maskPii(text) → { text, counts{phone,email,passport,rrn,card,bill,name} } 순수 함수 ([전화]·[이메일]·[여권]·[주민번호]·[카드]·[번호]·[이름], 편명·시각·인도장·금액 유지), emptyMaskCounts/addMaskCounts/MASK_LABEL 제공. insight.ts: buildAiInput(snap, signals, {sendVocText?}) → { context, vocTextSent, maskCounts } 한 곳에서 가림 (buildContext는 그 context), formatMaskLog로 건수만 로그. AI_SEND_VOC_TEXT=false면 context.recentVoc=null, recentVocStats={count, keywords[]}만 전송. 화면용 snapshot.voc.feed는 그대로(가리지 않음).",
+      "completed_at": "2026-12-15T03:34:08+0900"
+    },
+    {
+      "step": 3,
+      "name": "stale-data",
+      "status": "completed",
+      "summary": "apps/server/src/health.ts(순수 함수 isStale(lastOkAt, now, pollMs) → { stale, staleMin } · STALE_POLL_MULTIPLE 3: 마지막 성공 수집이 주기×3보다 오래되면 stale(딱 3배는 정상), 한 번도 성공 못했으면 stale · staleMin 0, staleMin은 내림) + health.test.ts(8건) · engine.ts 연결 + engine.test.ts 3건 · shared types: Snapshot.collector에 stale: boolean · staleMin: number(필수) 추가, GateForecast.stale?: boolean, Forecast.accuracy는 필수 필드(ForecastAccuracy | null)로 바꿈 · 웹 components/staleBanner.ts(staleBanner(snap, conn) → 문구 | null · STALE_FORECAST_NOTE) + 테스트 7건 · App.tsx 상단 띠(.banner.stale, LV.jam 색, 인쇄물에도 남음) · GateForecastView 권고 흐림 + 문구 · fixture ?fixture=stale. 결정: 수집 상태는 서버 시계(Date.now)로 engine.rebuild에서 재고, 수집이 실패해도 스냅샷은 매 주기 나간다(asOf는 마지막 성공 Gateway 시각 + 흐른 시간). 스냅샷 수치의 기준 시각 = asOf − lagSec(마지막 성공 수집)이고 화면 띠가 이 값을 쓴다. stale이면 forecast.gates[*].stale = true(정상일 때는 필드 없음), 예측 값 자체는 그대로 둔다. 수집 지연 기준은 health.ts 한 곳: Header의 STALE_SEC와 agentFeed의 AGENT_FEED_STALE_LAG_SEC · staleLagSec 입력을 없애고 둘 다 collector.stale을 쓴다(Settings에는 넣지 않음 — 기준이 환경변수 POLL_INTERVAL_SEC의 배수라서). AgentFeed.stale = collector.error !== null || collector.stale (한 번 실패해도 true인 것은 그대로). 이력: collector.stale인 동안 clusters 기록을 쓰지 않는다(그 시간은 이력의 빈 칸 = 일일 요약의 gapMin에 잡힘, 수집이 돌아온 첫 주기에 바로 1건) · 직전 수집이 실패했으면(collector.error) forecast · actual 기록을 미뤘다가 돌아온 뒤 최근 6구간까지 채워 쓴다. insight 기록 · prune · 정확도 재계산은 그대로. 웹 api.ts: 한 번 연결됐다 끊기면 EventSource가 재연결 중이어도 conn = 'error'(다시 열리면 'open'), 이때 띠는 '서버와 연결이 끊겼습니다. 아래 수치는 HH:MM 기준입니다.'",
+      "completed_at": "2026-12-15T03:57:29+0900"
+    },
+    {
+      "step": 4,
+      "name": "settings-guard",
+      "status": "completed",
+      "summary": "apps/server/src/guard.ts(readAdminToken(env) → string | null(앞뒤 공백 뗌, 빈 값은 null) · tokenMatches(expected, given)(길이 다르면 거절, 같으면 crypto.timingSafeEqual) · registerSettingsRoutes(app, { settings, engine, adminToken }): GET · PUT /api/settings, POST /api/insight/refresh, GET /api/meta → { settingsProtected }) + guard.test.ts(17건, fastify.inject) · main.ts는 이 함수로 라우트를 등록하고 SETTINGS_ADMIN_TOKEN이 없으면 시작 때 경고 1줄 · .env.example · packages/shared levels.ts에 ADMIN_TOKEN_HEADER('x-admin-token') · ADMIN_TOKEN_REQUIRED('admin_token_required') · SETTINGS_RANGE(항목별 { min, max, int }, 서버 zod 스키마와 설정 화면이 함께 씀) · types.ts에 ServerMeta, SettingRange · 웹 adminToken.ts(sessionStorage 키 'ax.adminToken': readAdminToken · writeAdminToken · clearAdminToken · adminHeaders(token) · isSendableToken · tokenErrorText) + 테스트 5건 · api.ts ApiError(status) · putSettings(s, token?) · refreshInsight는 보관된 토큰을 함께 보냄 · SettingsDrawer: 401이면 '관리 비밀번호' 칸(.field.admin-pw)을 보여 주고 다시 저장, 틀리면 '관리 비밀번호가 맞지 않습니다'. 결정: 토큰이 설정되면 PUT /api/settings와 POST /api/insight/refresh는 x-admin-token이 같을 때만 통과, 아니면 401 { error: 'admin_token_required' }(message 필드 없음); 조회(GET)와 /api/meta는 항상 열려 있고 /api/meta는 화면에서 아직 쓰지 않는다(화면은 401을 받은 뒤에만 비밀번호를 묻는다). 다른 변경 API(예: POST /api/agents/result)를 보호하려면 guard.ts의 tokenMatches · ADMIN_TOKEN_HEADER를 쓰면 된다(scripts/agents/publish.py가 이미 같은 환경변수 · 머리말로 보낸다). 비밀번호는 저장에 성공했을 때만 sessionStorage에 두고 401이면 지운다; 머리말로 보낼 수 없는 글자(한글 등)는 보내지 않고 바로 '맞지 않습니다'(토큰은 ASCII로 정한다). 보호된 서버에서 비밀번호 없이 인사이트 새로 만들기를 누르면 '관리 비밀번호가 필요합니다. 설정 창에서 저장하면서 입력한 뒤 다시 시도하세요.'가 뜬다(그 자리에서 묻는 칸은 만들지 않음). 설정 화면의 기존 항목 범위를 서버와 같게 맞춤: SLA 1~600분, 경계 50~500%, VOC 배지 1~100건(정수), 급증 배수 1~20배, 출국 임박 15~480분(정수).",
+      "completed_at": "2026-12-15T04:03:17+0900"
+    },
+    {
+      "step": 5,
+      "name": "daily-summary-api",
+      "status": "completed",
+      "summary": "apps/server/src/summary.ts(순수 함수 buildDailySummary(date, records, names, targetWaitMin) → DailySummary · isHistoryDay(s) · registerSummaryRoutes(app, { history: {read, days}, now, targetWaitMin })) + summary.test.ts(18건, 손계산 예제 · fastify.inject) · history.ts의 HistoryStore.days()를 공개(이력 파일이 있는 날짜 YYYYMMDD[], 오래된 것부터) + 테스트 1건 · main.ts가 HistoryStore를 엔진과 요약 라우트에 함께 넘김 · ARCHITECTURE.md. 라우트: GET /api/summary?date=YYYYMMDD(없으면 engine.now()의 KST 날짜; 형식 · 없는 날짜면 400 { message }, 그날(t 기준) 기록이 한 건도 없으면 404 { message }) · GET /api/summary/days → string[](빈 파일만 있는 날짜도 나올 수 있고 그 날짜의 요약은 404). 결정: DailySummary 타입은 아직 summary.ts에 있다(shared로 옮기는 것은 다음 step). clusters는 도면 순서(CLUSTERS)로 10개 모두 나오고 기록이 없으면 0 · null. 같은 10분 칸의 기록은 뒤의 것만 쓴다. warnMin · jamMin = 그 등급(기록된 level)이었던 칸 수 × 10. jamSpans는 10분 칸 경계 시각([첫 칸 시작, 마지막 칸 시작 + 10분], 길이 합 = jamMin; 오늘이면 끝이 현재보다 최대 10분 뒤일 수 있음)이고 기록이 빈 칸을 사이에 둔 정체는 잇지 않는다. worst = ratio가 가장 높은 기록(같으면 먼저 온 것, at은 기록 시각 그대로; ratio가 줄곧 0이면 null) — 정체가 아니었던 구간도 값이 있다. vocTotal은 근사값: KST 시(時)마다 마지막 기록의 voc1h를 표본으로, 직전 표본과 6칸(1시간) 이상 떨어진 것만 더한다. headlines는 insight 기록의 headline(가린 제목) 그대로, 바로 앞과 같으면 뺌. accuracy = summarizeAccuracy(구간 시작이 그날 00:00~23:59:59.999인 것; 라우트가 앞뒤 하루 파일을 함께 읽어 짝을 맞춤), 비교 구간이 0개면 null(6개 미만이어도 값이 나오니 n과 함께 보여 줄 것; jamForecast · jamHit 건수는 없음), 목표 대기시간은 지금 설정값. gapMin = 그날 첫 clusters 기록과 마지막 기록 사이에 기록이 없는 칸 수 × 10(서버가 꺼진 시간 + 수집이 멈춘 시간; 첫 기록 전 · 마지막 기록 뒤는 세지 않음) — 화면 문구는 '기록이 N분 비어 있습니다' 정도로 쓰고 '서버가 꺼져 있었다'고 단정하지 말 것. ISO 시각은 모두 +09:00.",
+      "completed_at": "2026-12-15T04:07:23+0900"
+    },
+    {
+      "step": 6,
+      "name": "daily-summary-view",
+      "status": "completed",
+      "summary": "apps/web/src/views/SummaryView.tsx(제목 '일일 요약 · 2026-12-13 (일)' + 날짜 선택 상자 + '인쇄' → 기록 공백 안내 → 요약 줄 카드(정체가 있었던 구간 수 · 총 정체 시간 · VOC 합계 '약 N건' · 예측 적중 한 줄 + 비교 구간 수) → 구간 표 | 정체 시간 띠(SVG, 06~24시) → 그날의 헤드라인) + 표시용 순수 함수 views/summaryText.ts(durationText · summaryRows(정체 → 주의 → 받은 순서) · worstText · gapText · summaryAccuracyText(a) → { text, basis } · bandBars(date, spans, fromHour, toHour) → { bars[{x, w(0~1), from, to}], before } · bandNow(date, now, from, to) · pickDay(days, d) · BAND_HOURS)와 테스트 summaryText.test.ts(21건) · api.ts에 api.summary(date?) · api.summaryDays()(데모 모드면 서버를 부르지 않고 dev/fixture.ts의 fixtureSummary(date?) · fixtureSummaryDays() — 표본 3일: 20261212 정체 없음 · 공백 230분 · 정확도 null, 20261213 하루 전체 · 공백 42분, 20261214 진행 중) · styles.css에 `.sm*` 묶음과 인쇄 규칙. 결정: DailySummary 타입을 packages/shared/src/types.ts로 옮겼고(서버 summary.ts는 @ax/shared에서 import), 화면이 합계를 다시 더하지 않도록 서버 buildDailySummary가 totals: { jamClusters, jamMin, vocTotal }(구간 값의 합; jamMin은 같은 시각의 정체도 구간마다 따로 더함)을 함께 준다(summary.test.ts 1건 추가 — /api/summary 응답에 필드 하나가 늘었다); 화면 props는 그대로 { snap }(snap.asOf는 그날이 오늘인지 · 띠에서 지금 위치를 정하는 데만 씀), 날짜는 해시 `#/summary?d=YYYYMMDD`(선택 상자는 go('summary', { d }), d가 없으면 summaryDays()의 마지막 날짜, d가 8자리 숫자면 목록에 없어도 그대로 요청해 서버의 400 · 404 문구를 '요약을 불러오지 못했습니다: …'로 보여 줌); 최상위 `<div class=\"full fc sm\">`; 인쇄는 일일 요약만 A4 세로(`@page summary` + `.app:has(.sm) { page: summary }`, Chromium PDF로 1장 확인 · 전역 `@page`는 가로 그대로), 띠는 배경색이 아니라 SVG 채움이라 배경 인쇄를 꺼도 찍힘; 띠 범위 밖(06시 전) 정체는 구간 이름에 * 와 각주로 알리고, 오늘이면 지금 이후는 띠 바탕을 그리지 않음; accuracy는 jamPrecision · jamRecall을 %로만 옮기고(건수 없음) null이면 '비교할 예측 기록이 없습니다 (집계 중이거나 기록 없음)'. 요약은 날짜를 바꿀 때만 다시 받는다(자동 갱신 없음).",
+      "completed_at": "2026-12-15T04:14:12+0900"
+    },
+    {
+      "step": 7,
+      "name": "deploy-bundle",
+      "status": "completed",
+      "summary": "apps/server/src/static.ts(contentTypeFor(path) · resolveStaticPath(root, url) → 절대 경로 | null(순수 함수, `..` · NUL · 잘못된 인코딩이면 null) · hasWebDist(dir) · registerStaticRoutes(app, { dir }) — Fastify notFound 처리기 하나, node:fs만 사용) + static.test.ts(14건) · main.ts가 WEB_DIST(기본 apps/web/dist)에 index.html이 있으면 화면을 함께 서빙(없으면 API만, 시작 로그에 표시) · 루트 package.json `start` · Dockerfile · .dockerignore · docs/deploy.md · scripts/smoke.sh · ADR-010 · README · CLAUDE.md 명령어 · .env.example. 결정: `/api`(와 `/api/*`)가 아닌 GET · HEAD만 다루고, 파일이 있으면 그 파일, 없으면 index.html — 단 확장자가 있는 없는 파일(지난 빌드의 assets/*.js 등)은 404 { message }; 없는 /api 경로 · 경로 탈출 · 다른 메서드도 404 JSON. assets/는 1년 immutable 캐시, 그 밖은 no-cache; 압축 · 304 · 범위 요청 없음. 앱의 notFound 처리기는 이것 하나여야 한다. 웹폰트: index.html의 Pretendard(jsdelivr)와 JetBrains Mono(Google Fonts) 링크를 모두 지우고 글꼴 파일도 넣지 않음 — styles.css의 --sans · --mono가 설치된 글꼴 → OS 기본 글꼴 순서로 대체(ADR-010). smoke.sh: 기본 포트 서버 4099 · Mock Gateway 4199(SMOKE_PORT · SMOKE_GATEWAY_PORT · SMOKE_TIMEOUT_SEC), 설정 · 이력은 임시 폴더, INSIGHT_MODE=rule, trap으로 프로세스 · 임시 폴더 정리; step이 정한 3가지에 더해 snapshot.collector(lastPollAt 있음 · error 없음 · stale 아님 · billsTracked > 0)를 확인한다 — 서버는 수집에 실패해도 /api/health snapshot: true와 null 아닌 forecast를 내므로 그 3가지만으로는 빈 스냅샷도 통과한다(4190은 fetch 차단 포트라 쓸 수 없음). main.ts는 빈 BACKFILL_FROM을 없는 것으로 본다(다른 변수의 빈 값은 그대로 잘못 읽히니 deploy.md에 주의로 적음). 미확인: Docker 데몬이 없어 docker build · run은 한 번도 실행하지 못했다(Dockerfile은 node 사용자로 실행, 데이터 폴더 볼륨) — deploy.md · README에 미확인으로 적어 둠. 확인한 것은 npm run build → npm start(Node 직접 기동)와 smoke.sh.",
+      "completed_at": "2026-12-15T04:38:12+0900"
+    }
+  ]
+}
