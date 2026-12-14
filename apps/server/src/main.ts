@@ -17,7 +17,10 @@
  *   HISTORY_KEEP_DAYS=35               이력 보관 일수 (하루 한 번 오래된 파일 삭제)
  *   SETTINGS_ADMIN_TOKEN=...           변경 요청(PUT /api/settings, POST /api/insight/refresh, POST /api/agents/result) 보호용 관리 토큰. 없으면 누구나 변경
  *   ANTHROPIC_API_KEY=...              (또는 ant auth login 프로필)
+ *   WEB_DIST=apps/web/dist             웹 빌드 결과 폴더. index.html이 있으면 `/`에서 화면을 함께 내려 준다 (없으면 API만)
  */
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
 import { z } from 'zod';
@@ -30,6 +33,7 @@ import { ADMIN_TOKEN_ENV, readAdminToken, registerSettingsRoutes } from './guard
 import { HistoryStore } from './history.js';
 import { InsightService } from './insight.js';
 import { SettingsStore } from './settings.js';
+import { hasWebDist, registerStaticRoutes } from './static.js';
 import { registerSummaryRoutes } from './summary.js';
 
 const env = process.env;
@@ -52,7 +56,7 @@ const engine = new Engine({
   baselineGateway: MODE === 'mock' ? new GatewayClient({ baseUrl: BASE, profile: 'normal' }) : null,
   mode: MODE,
   pollMs: Number(env.POLL_INTERVAL_SEC ?? 60) * 1000,
-  backfillFrom: env.BACKFILL_FROM ?? null,
+  backfillFrom: env.BACKFILL_FROM || null, // 빈 값(env 파일의 `BACKFILL_FROM=`)은 없는 것으로 본다
   settings,
   insight: new InsightService({
     mode: (env.INSIGHT_MODE ?? 'auto') as 'auto' | 'llm' | 'rule',
@@ -125,7 +129,16 @@ app.get('/api/agents/feed', async (req, reply) => {
  */
 registerAgentResultRoute(app, { engine, adminToken: ADMIN_TOKEN });
 
+/**
+ * 웹 빌드 결과를 함께 서빙 (배포용: 서버 하나로 화면 + API). `/api` 외의 경로는 index.html로 돌린다.
+ * 빌드 결과가 없으면(개발 중) API만 연다 — 화면은 Vite 개발 서버(5173)가 맡는다.
+ */
+const WEB_DIST = env.WEB_DIST ? resolve(env.WEB_DIST) : fileURLToPath(new URL('../../web/dist', import.meta.url));
+const serveWeb = await hasWebDist(WEB_DIST);
+if (serveWeb) registerStaticRoutes(app, { dir: WEB_DIST });
+
 await app.listen({ port: PORT, host: '0.0.0.0' });
 console.log(`[server] http://localhost:${PORT} · gateway=${MODE} ${BASE}`);
+console.log(serveWeb ? `[server] 화면: ${WEB_DIST}` : `[server] 웹 빌드 결과가 없어 API만 엽니다 (${WEB_DIST}/index.html 없음 — npm run build)`);
 if (ADMIN_TOKEN === null) console.warn(`[server] ${ADMIN_TOKEN_ENV}이 설정되지 않아 누구나 설정을 바꿀 수 있습니다 (사내망 전용).`);
 await engine.start();

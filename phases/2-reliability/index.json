@@ -54,7 +54,9 @@
     {
       "step": 7,
       "name": "deploy-bundle",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/static.ts(contentTypeFor(path) · resolveStaticPath(root, url) → 절대 경로 | null(순수 함수, `..` · NUL · 잘못된 인코딩이면 null) · hasWebDist(dir) · registerStaticRoutes(app, { dir }) — Fastify notFound 처리기 하나, node:fs만 사용) + static.test.ts(14건) · main.ts가 WEB_DIST(기본 apps/web/dist)에 index.html이 있으면 화면을 함께 서빙(없으면 API만, 시작 로그에 표시) · 루트 package.json `start` · Dockerfile · .dockerignore · docs/deploy.md · scripts/smoke.sh · ADR-010 · README · CLAUDE.md 명령어 · .env.example. 결정: `/api`(와 `/api/*`)가 아닌 GET · HEAD만 다루고, 파일이 있으면 그 파일, 없으면 index.html — 단 확장자가 있는 없는 파일(지난 빌드의 assets/*.js 등)은 404 { message }; 없는 /api 경로 · 경로 탈출 · 다른 메서드도 404 JSON. assets/는 1년 immutable 캐시, 그 밖은 no-cache; 압축 · 304 · 범위 요청 없음. 앱의 notFound 처리기는 이것 하나여야 한다. 웹폰트: index.html의 Pretendard(jsdelivr)와 JetBrains Mono(Google Fonts) 링크를 모두 지우고 글꼴 파일도 넣지 않음 — styles.css의 --sans · --mono가 설치된 글꼴 → OS 기본 글꼴 순서로 대체(ADR-010). smoke.sh: 기본 포트 서버 4099 · Mock Gateway 4199(SMOKE_PORT · SMOKE_GATEWAY_PORT · SMOKE_TIMEOUT_SEC), 설정 · 이력은 임시 폴더, INSIGHT_MODE=rule, trap으로 프로세스 · 임시 폴더 정리; step이 정한 3가지에 더해 snapshot.collector(lastPollAt 있음 · error 없음 · stale 아님 · billsTracked > 0)를 확인한다 — 서버는 수집에 실패해도 /api/health snapshot: true와 null 아닌 forecast를 내므로 그 3가지만으로는 빈 스냅샷도 통과한다(4190은 fetch 차단 포트라 쓸 수 없음). main.ts는 빈 BACKFILL_FROM을 없는 것으로 본다(다른 변수의 빈 값은 그대로 잘못 읽히니 deploy.md에 주의로 적음). 미확인: Docker 데몬이 없어 docker build · run은 한 번도 실행하지 못했다(Dockerfile은 node 사용자로 실행, 데이터 폴더 볼륨) — deploy.md · README에 미확인으로 적어 둠. 확인한 것은 npm run build → npm start(Node 직접 기동)와 smoke.sh.",
+      "completed_at": "2026-12-15T04:38:12+0900"
     }
   ]
 }

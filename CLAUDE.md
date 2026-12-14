@@ -31,6 +31,8 @@ npm run dev         # Mock Gateway(4100) + 분석 서버(4000) + 웹(5173)
 npm run typecheck   # 전 워크스페이스 타입 검사
 npm run test        # Vitest
 npm run build       # 웹 프로덕션 빌드
+npm start           # 웹 빌드 후 분석 서버 기동 (4000에서 화면 + API, 배포용 — docs/deploy.md)
+bash scripts/smoke.sh   # 배포 묶음 확인: Mock Gateway(4199) + 서버(4099)를 띄워 화면 · 예측 · 수집 확인 (먼저 npm run build)
 python3 -m pytest scripts/test_execute.py   # 하네스 실행기 테스트
 python3 -m pytest scripts/agents -q          # 에이전트 스크립트 테스트
 

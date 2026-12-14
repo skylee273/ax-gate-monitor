@@ -9,6 +9,7 @@
     "dev:server": "npm run dev -w @ax/server",
     "dev:web": "npm run dev -w @ax/web",
     "build": "npm run build -w @ax/web",
+    "start": "npm run build && tsx apps/server/src/main.ts",
     "typecheck": "tsc -p packages/shared && tsc -p apps/mock-gateway && tsc -p apps/server && tsc -p apps/web",
     "test": "vitest run",
     "backtest": "tsx scripts/backtest.ts"

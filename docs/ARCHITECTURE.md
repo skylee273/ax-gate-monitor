@@ -20,6 +20,7 @@ apps/server/src/          # 분석 서버
 ├── agentFeed.ts          #   에이전트 파이프라인용 자료 (순수 함수), GET /api/agents/feed
 ├── agentResult.ts        #   에이전트 결과 받기: 형식 검사 · 화면용 변환 · 신선도 (순수 함수), POST /api/agents/result 라우트
 ├── summary.ts            #   일일 요약: 이력 → 하루 집계 (순수 함수), /api/summary 라우트
+├── static.ts             #   웹 빌드 결과 서빙 (배포용): 경로 탈출 차단 · Content-Type, `/api` 외에는 index.html
 └── main.ts               #   Fastify 라우트
 apps/web/src/             # 대시보드
 ├── App.tsx api.ts        #   화면 전환, 스냅샷 구독(SSE)
@@ -34,10 +35,11 @@ agents/                   # 운영 분석 에이전트 파이프라인 정의
 └── 0N-*/GUIDE.md         #   에이전트별 지침서
 .claude/skills/           # 판단이 필요한 에이전트 기능 (voc-classify, root-cause, claim-verify, report-write)
 phases/                   # 하네스 작업 단위
-scripts/                  # 하네스 실행기, 검증 스크립트
+scripts/                  # 하네스 실행기, 검증 스크립트 (backtest.ts 예측 검증, smoke.sh 배포 묶음 확인)
 └── agents/               #   정답이 정해진 에이전트 기능과 실행기 (Python 표준 라이브러리)
 runs/                     # 에이전트 실행 폴더 (커밋하지 않음)
-docs/                     # 기획 · 규칙 · API 규격
+docs/                     # 기획 · 규칙 · API 규격 · 배포(deploy.md)
+Dockerfile .dockerignore  # 사내망 배포 이미지 (서버 + 웹 빌드 결과)
 ```
 
 ## 패턴
