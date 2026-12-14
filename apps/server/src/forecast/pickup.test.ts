@@ -1,0 +1,251 @@
+import { describe, expect, it } from 'vitest';
+import { formatDbTime, type B00101HRow, type FlightRow, type GateCode, type SaleBillHeader } from '@ax/shared';
+import { BillStore } from '../store.js';
+import { buildLeadModel, forecastPickups, type LeadModel } from './pickup.js';
+
+const NOW = Date.parse('2026-12-14T09:00:00+09:00');
+const MIN = 60_000;
+const OPTS = { horizonMin: 180, bucketMin: 30 };
+const FALLBACK = { medianMin: 100, spreadMin: 30 };
+
+const row = (bill: string, t: number, b: string, l: string): B00101HRow => ({
+  COMP_CD: '01', STOR_CD: '11', BILL_NO: bill, CHG_HIST_TM: formatDbTime(t), REG_PGM_ID: null, FINA_REGR_ID: null,
+  DATA_CHG_CLS_CD: 'U', BILL_BRCD: null, BILL_PROC_CLS_CD: b, GOOS_LOC_CLS_CD: l, BOND_RCEP_DT: null,
+});
+
+interface BillOpts {
+  gate?: GateCode | null;
+  flightNo?: string | null;
+  /** 헤더의 출국 시각 (계획). null이면 모름 */
+  dep?: number | null;
+  /** 판매 시각. 기본은 5시간 전 */
+  saleAt?: number;
+  /** 인도(04/41) 시각 */
+  deliveredAt?: number;
+  /** 미인도(05/31) 시각 */
+  undeliveredAt?: number;
+  /** 판매취소(08) 시각 */
+  canceledAt?: number;
+}
+
+/** 대면 빌 하나를 판매 상태로 넣고 헤더를 붙인다 */
+function addBill(store: BillStore, billNo: string, o: BillOpts = {}) {
+  const saleAt = o.saleAt ?? NOW - 300 * MIN;
+  store.apply(row(billNo, saleAt, '00', '11'));
+  const h: SaleBillHeader = {
+    COMP_CD: '01', STOR_CD: '11', BILL_NO: billNo, SALE_TYPE_CD: '1', SALE_DTTM: formatDbTime(saleAt, 14),
+    DPTR_DTTM: o.dep == null ? null : formatDbTime(o.dep, 12), FLGT_NO: o.flightNo === undefined ? 'KE001' : o.flightNo,
+    DEST_NM: null, DLV_GATE_CD: o.gate === undefined ? 'T1E' : o.gate, BRDG_GATE_NO: null,
+  };
+  store.applyHeader(h);
+  if (o.deliveredAt !== undefined) store.apply(row(billNo, o.deliveredAt, '04', '41'));
+  if (o.undeliveredAt !== undefined) store.apply(row(billNo, o.undeliveredAt, '05', '31'));
+  if (o.canceledAt !== undefined) store.apply(row(billNo, o.canceledAt, '08', '11'));
+}
+
+const flight = (no: string, schd: number, o: { estm?: number; stat?: FlightRow['FLGT_STAT_CD'] } = {}): FlightRow => ({
+  FLGT_NO: no, DPTR_DT: formatDbTime(schd, 8), SCHD_DPTR_DTTM: formatDbTime(schd, 12),
+  ESTM_DPTR_DTTM: o.estm === undefined ? null : formatDbTime(o.estm, 12),
+  TMNL_CD: 'T1', BRDG_GATE_NO: null, FLGT_STAT_CD: o.stat ?? (o.estm === undefined ? 'SCH' : 'DLY'), DEST_NM: null,
+});
+
+/** 선행시간(분) → 비율로 분포를 만든다. 예: { 60: 1 } = 전부 60분 */
+function leadOf(shares: Record<number, number>): LeadModel {
+  const bins = new Array<number>(30).fill(0);
+  for (const [min, share] of Object.entries(shares)) bins[+min / 10] = share;
+  return { bins, medianMin: 0, source: 'history' };
+}
+const ALL_60 = leadOf({ 60: 1 });
+
+describe('forecastPickups', () => {
+  it('선행시간이 전부 60분이면, 90분 뒤 출발 편의 빌 10건은 30분 뒤 구간에 10', () => {
+    const s = new BillStore();
+    for (let i = 0; i < 10; i++) addBill(s, `B${i}`, { dep: NOW + 90 * MIN });
+    const f = forecastPickups(s, [flight('KE001', NOW + 90 * MIN)], ALL_60, NOW, OPTS);
+    // 구간 수 = 180 / 30 = 6. 오는 시각 = 90 − 60 = 30분 뒤 → 구간 1 [30, 60)
+    expect(f.buckets.T1E).toEqual([0, 10, 0, 0, 0, 0]);
+    expect(f.buckets.T2).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(f.backlog).toEqual({ T1E: 0, T1W: 0, CON: 0, T2: 0 });
+  });
+
+  it('빌 하나를 선행시간 분포대로 나누어 넣는다', () => {
+    const s = new BillStore();
+    for (let i = 0; i < 4; i++) addBill(s, `B${i}`, { dep: NOW + 100 * MIN, gate: 'T2' });
+    // 30분 전에 오는 비율 0.5 → 70분 뒤(구간 2)에 4 × 0.5 = 2, 90분 전에 오는 비율 0.5 → 10분 뒤(구간 0)에 2
+    const f = forecastPickups(s, [flight('KE001', NOW + 100 * MIN)], leadOf({ 30: 0.5, 90: 0.5 }), NOW, OPTS);
+    expect(f.buckets.T2).toEqual([2, 0, 2, 0, 0, 0]);
+  });
+
+  it('구간 값은 소수 첫째 자리로 반올림한다', () => {
+    const s = new BillStore();
+    addBill(s, 'B0', { dep: NOW + 130 * MIN });
+    // 1건을 1/3씩: 100분 뒤(구간 3) · 70분 뒤(구간 2) · 40분 뒤(구간 1) → 0.333… → 0.3
+    const f = forecastPickups(s, [], leadOf({ 30: 1 / 3, 60: 1 / 3, 90: 1 / 3 }), NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([0, 0.3, 0.3, 0.3, 0, 0]);
+  });
+
+  it('지연 편(변경 출발시각이 30분 뒤로 밀림)은 수요도 30분 밀린다', () => {
+    const s = new BillStore();
+    for (let i = 0; i < 10; i++) addBill(s, `B${i}`, { dep: NOW + 90 * MIN });
+    const delayed = flight('KE001', NOW + 90 * MIN, { estm: NOW + 120 * MIN });
+    const f = forecastPickups(s, [delayed], ALL_60, NOW, OPTS);
+    // 오는 시각 = 120 − 60 = 60분 뒤 → 구간 2 [60, 90)
+    expect(f.buckets.T1E).toEqual([0, 0, 10, 0, 0, 0]);
+    expect(f.drivers.T1E).toEqual([{ flightNo: 'KE001', depTime: NOW + 120 * MIN, delayed: true, count: 10 }]);
+  });
+
+  it('운항 정보가 없으면 헤더의 출국 시각을 쓴다', () => {
+    const s = new BillStore();
+    addBill(s, 'B0', { dep: NOW + 150 * MIN, flightNo: 'OZ777' });
+    const f = forecastPickups(s, [flight('KE001', NOW + 90 * MIN)], ALL_60, NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([0, 0, 0, 1, 0, 0]); // 150 − 60 = 90분 뒤 → 구간 3
+    expect(f.drivers.T1E).toEqual([{ flightNo: 'OZ777', depTime: NOW + 150 * MIN, delayed: false, count: 1 }]);
+  });
+
+  it('헤더에 출국 시각이 없어도 편명으로 운항 정보를 찾아 쓴다', () => {
+    const s = new BillStore();
+    addBill(s, 'B0', { dep: null });
+    const f = forecastPickups(s, [flight('KE001', NOW + 90 * MIN)], ALL_60, NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([0, 1, 0, 0, 0, 0]);
+  });
+
+  it('결항 편 · 이미 인도된 빌 · 미인도 · 판매취소 · 인도장이나 출국 시각을 모르는 빌은 제외한다', () => {
+    const s = new BillStore();
+    const dep = NOW + 90 * MIN;
+    addBill(s, 'OK', { dep });
+    addBill(s, 'CNL', { dep, flightNo: 'KE999' });
+    addBill(s, 'DONE', { dep, deliveredAt: NOW - 10 * MIN });
+    addBill(s, 'UNDELIVERED', { dep, undeliveredAt: NOW - 10 * MIN });
+    addBill(s, 'CANCELED', { dep, canceledAt: NOW - 10 * MIN });
+    addBill(s, 'NOGATE', { dep, gate: null });
+    addBill(s, 'NODEP', { dep: null, flightNo: null });
+    const flights = [flight('KE001', dep), flight('KE999', dep, { stat: 'CNL' })];
+    const f = forecastPickups(s, flights, ALL_60, NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([0, 1, 0, 0, 0, 0]);
+    expect(f.backlog.T1E).toBe(0);
+    expect(f.drivers.T1E.map((d) => d.flightNo)).toEqual(['KE001']);
+  });
+
+  it('올 시각이 지난 미인도 빌은 backlog에 들어간다', () => {
+    const s = new BillStore();
+    for (let i = 0; i < 3; i++) addBill(s, `B${i}`, { dep: NOW + 40 * MIN });
+    const f = forecastPickups(s, [flight('KE001', NOW + 40 * MIN)], ALL_60, NOW, OPTS);
+    // 오는 시각 = 40 − 60 = 20분 전 → 이미 지남
+    expect(f.backlog.T1E).toBe(3);
+    expect(f.buckets.T1E).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('분포의 일부만 지났으면 그 몫만 backlog에 더한다', () => {
+    const s = new BillStore();
+    for (let i = 0; i < 4; i++) addBill(s, `B${i}`, { dep: NOW + 50 * MIN });
+    // 30분 전에 오는 몫(0.25) → 20분 뒤 구간 0에 1, 90분 전에 오는 몫(0.75) → 40분 전 → backlog 3
+    const f = forecastPickups(s, [], leadOf({ 30: 0.25, 90: 0.75 }), NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(f.backlog.T1E).toBe(3);
+  });
+
+  it('방금 팔린 빌은 판매 15분 뒤보다 일찍 오지 않는 것으로 본다', () => {
+    const s = new BillStore();
+    // 5분 전 판매, 40분 뒤 출발: 분포로는 20분 전이지만 판매 + 15분 = 10분 뒤 → 구간 0
+    addBill(s, 'B0', { dep: NOW + 40 * MIN, saleAt: NOW - 5 * MIN });
+    const f = forecastPickups(s, [], ALL_60, NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(f.backlog.T1E).toBe(0);
+  });
+
+  it('예측 범위(now + horizonMin) 뒤의 몫은 버리고, 이미 출발한 편의 빌은 세지 않는다', () => {
+    const s = new BillStore();
+    addBill(s, 'FAR', { dep: NOW + 300 * MIN, flightNo: 'KE300' }); // 240분 뒤 → 범위 밖
+    addBill(s, 'EDGE', { dep: NOW + 240 * MIN, flightNo: 'KE240' }); // 정확히 180분 뒤 → 마지막 구간
+    addBill(s, 'GONE', { dep: NOW - 10 * MIN, flightNo: 'KE000' }); // 이미 출발
+    const f = forecastPickups(s, [], ALL_60, NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([0, 0, 0, 0, 0, 1]);
+    expect(f.backlog.T1E).toBe(0);
+    expect(f.drivers.T1E.map((d) => d.flightNo)).toEqual(['KE240']);
+  });
+
+  it('지난 시각으로 계산하면 그 시각까지의 이력만 본다', () => {
+    const s = new BillStore();
+    addBill(s, 'B0', { dep: NOW + 90 * MIN, deliveredAt: NOW + 35 * MIN }); // NOW에는 아직 인도 전
+    addBill(s, 'B1', { dep: NOW + 90 * MIN, saleAt: NOW + 5 * MIN }); // NOW에는 아직 팔리지 않음
+    const f = forecastPickups(s, [], ALL_60, NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([0, 1, 0, 0, 0, 0]);
+  });
+
+  it('drivers는 인도장별로 수요가 큰 편 5개를 건수 순으로 준다', () => {
+    const s = new BillStore();
+    const counts: Record<string, number> = { F1: 3, F2: 6, F3: 1, F4: 5, F5: 2, F6: 4 };
+    const flights: FlightRow[] = [];
+    let n = 0;
+    for (const [no, c] of Object.entries(counts)) {
+      flights.push(flight(no, NOW + 90 * MIN));
+      for (let i = 0; i < c; i++) addBill(s, `B${n++}`, { dep: NOW + 90 * MIN, flightNo: no });
+    }
+    addBill(s, 'OTHER', { dep: NOW + 90 * MIN, flightNo: 'F3', gate: 'CON' });
+    const f = forecastPickups(s, flights, ALL_60, NOW, OPTS);
+    expect(f.drivers.T1E.map((d) => [d.flightNo, d.count])).toEqual([['F2', 6], ['F4', 5], ['F6', 4], ['F1', 3], ['F5', 2]]);
+    expect(f.drivers.CON).toEqual([{ flightNo: 'F3', depTime: NOW + 90 * MIN, delayed: false, count: 1 }]);
+    expect(f.drivers.T2).toEqual([]);
+  });
+
+  it('구간 수는 ceil(horizonMin / bucketMin)', () => {
+    const f = forecastPickups(new BillStore(), [], ALL_60, NOW, { horizonMin: 100, bucketMin: 30 });
+    expect(f.buckets.T1W).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('buildLeadModel', () => {
+  /** 출국 leads[i]분 전에 인도된 빌들 */
+  const delivered = (leads: number[]) => {
+    const s = new BillStore();
+    const dep = NOW + 200 * MIN;
+    leads.forEach((lead, i) => addBill(s, `B${i}`, { dep, deliveredAt: dep - lead * MIN }));
+    return s;
+  };
+  const rep = (lead: number, n: number) => new Array<number>(n).fill(lead);
+
+  it('평시 이력의 출국 시각 − 인도 시각으로 10분 간격 분포를 만든다', () => {
+    // 65분 12건 · 95분 9건 · 125분 9건 = 30건
+    const m = buildLeadModel(delivered([...rep(65, 12), ...rep(95, 9), ...rep(125, 9)]), FALLBACK);
+    expect(m.source).toBe('history');
+    expect(m.bins[6]).toBeCloseTo(0.4, 10); // [60, 70) 12/30
+    expect(m.bins[9]).toBeCloseTo(0.3, 10); // [90, 100) 9/30
+    expect(m.bins[12]).toBeCloseTo(0.3, 10); // [120, 130) 9/30
+    expect(m.bins.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+    expect(m.medianMin).toBe(95); // 정렬하면 15 · 16번째가 모두 95
+  });
+
+  it('인도되지 않은 빌과 출국 뒤에 인도된 빌은 표본에서 뺀다', () => {
+    const s = delivered([...rep(65, 29), -20]);
+    addBill(s, 'OPEN', { dep: NOW + 200 * MIN });
+    const m = buildLeadModel(s, FALLBACK); // 쓸 수 있는 표본 29건
+    expect(m.source).toBe('default');
+  });
+
+  it('표본이 30건 미만이면 설정 기본값으로 삼각 분포를 만든다', () => {
+    const m = buildLeadModel(delivered(rep(65, 29)), FALLBACK);
+    expect(m.source).toBe('default');
+    expect(m.medianMin).toBe(100);
+    // 꼭짓점 100분, 양쪽 2 × 30 = 60분 → 40~160분. 누적 F(x) = (x − 40)² / 7200 (x ≤ 100)
+    expect(m.bins[3]).toBe(0);
+    expect(m.bins[4]).toBeCloseTo(100 / 7200, 10); // [40, 50)
+    expect(m.bins[9]).toBeCloseTo(0.5 - 2500 / 7200, 10); // [90, 100)
+    expect(m.bins[10]).toBeCloseTo(0.5 - 2500 / 7200, 10); // 좌우 대칭
+    expect(m.bins[15]).toBeCloseTo(100 / 7200, 10); // [150, 160)
+    expect(m.bins[16] ?? 0).toBe(0);
+    expect(m.bins.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+  });
+
+  it('평시 이력이 없으면 기본값', () => {
+    const m = buildLeadModel(null, FALLBACK);
+    expect(m.source).toBe('default');
+    expect(m.medianMin).toBe(100);
+  });
+
+  it('기본 분포가 0분 아래로 내려가면 잘라내고 합을 1로 맞춘다', () => {
+    const m = buildLeadModel(null, { medianMin: 20, spreadMin: 30 }); // −40~80분
+    expect(m.bins.every((v) => v >= 0)).toBe(true);
+    expect(m.bins.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+    expect(m.bins.length).toBe(8);
+  });
+});

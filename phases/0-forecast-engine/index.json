@@ -33,7 +33,9 @@
     {
       "step": 4,
       "name": "pickup-forecast",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/forecast/pickup.ts(buildLeadModel · forecastPickups, 타입 LeadModel · PickupDriver · PickupForecast) + 테스트 pickup.test.ts(19건). engine.ts · aggregate.ts에는 연결하지 않음. 결정: 구간 규칙은 forecastArrivals와 같음(구간 수 ceil(horizonMin/bucketMin), 구간 i = [now+i·bucketMin, +bucketMin), 오는 시각 = now+horizonMin이면 마지막 구간 · 넘으면 버림); 대상 = now까지 이력(start ≤ now)으로 보아 종료 상태(P14~P17) · 판매취소(08) 아니고 인도장 · 출국 시각을 알며 출국 시각 > now인 빌(이미 출발한 편의 빌은 backlog에도 넣지 않음); 편 찾기 = FLGT_NO가 같은 운항 행 중 계획 출발이 헤더 DPTR_DTTM과 가장 가까운 것(헤더에 출국 시각이 없으면 후보가 하나일 때만), 없으면 헤더 DPTR_DTTM, CNL 제외; bins[i] 몫은 선행시간 i·10분(구간 아래 끝)으로 보고 출국 − i·10분에 넣음(구간 안 평균보다 약 5분 늦게 잡힘) — 단 판매 + 15분(MIN_AFTER_SALE_MIN, 시뮬레이터와 같은 가정값 상수)보다 이르면 그 시각으로 올림; 오는 시각 < now인 몫은 backlog; buckets · backlog · drivers.count는 반환 직전 소수 첫째 자리 반올림(구간 합과 건수가 0.1 단위로 어긋날 수 있음); drivers.count = 그 편의 backlog + 범위 안 수요, depTime은 epoch ms(변경 출발 반영), delayed = DLY이거나 ESTM > SCHD, 편명 없는 빌은 drivers에서 빠짐, 정렬 count 내림차순 → depTime → 편명; buildLeadModel 표본 = baseline에서 P14 구간이 있고 헤더 출국 시각을 아는 빌의 (dep − P14 시작), 음수 제외, 30건 미만(또는 baseline null)이면 꼭짓점 medianMin · 한쪽 너비 2×spreadMin 대칭 삼각 분포(100 · 30 → 40~160분, 0분 아래는 잘라내고 합 1로), history의 medianMin은 원 표본 중앙값. 주의: buildLeadModel은 운항 정보를 받지 않아 헤더의 계획 출발 기준이라 지연편(약 10%) 고객의 선행시간이 지연만큼 짧게 잡힘(미해결); 인도 시각에는 줄 선 시간 · 물건 대기가 섞여 있어 평시 이력만 써야 함. 값은 모두 추정(기댓값)이므로 화면 · API에 낼 때 추정 표기 필요.",
+      "completed_at": "2026-12-15T00:07:32+0900"
     },
     {
       "step": 5,
