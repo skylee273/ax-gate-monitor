@@ -19,7 +19,9 @@
     {
       "step": 2,
       "name": "gate-forecast-view",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/web/src/views/GateForecastView.tsx(인도장 카드 4개 → 권고 한 줄 → 30분 표 | 수령 막대 SVG → 안내 문구) + 표시용 순수 함수 views/forecastText.ts와 테스트 forecastText.test.ts(15건), styles.css에 `.fc*` 추가. 결정: 화면 props는 그대로 { snap: Snapshot }이고 인도장 선택은 화면이 useRoute().params.g를 직접 읽음(App 변경 없음, 카드는 `<a href={toHash('gate', { g })}>`); 최상위는 `<div class=\"full fc\">`(세로 flex, 간격 12px)이고 표와 막대는 `.fc-row`(2단, 1100px 이하 1단) 안의 `.card` — 근거 영역은 `.fc-row` 뒤, Notes(`.fc-notes`: forecast.caveats + leadSource default · flightsMissing 문구) 앞이나 뒤에 `.card`로 넣으면 됨. forecastText.ts 공개 함수: recommendation(g, targetWaitMin) → { tone, text, emphasis, shortBy }(peak 값만 옮김, emphasis는 굵게 할 '6개' 또는 null), horizonText(g)('앞으로 3시간' · 구간 1개 이하면 '예측 범위 안'), longestWait(g)(peak 없으면 today 최댓값), firstOverStart(g)(level이 ok가 아닌 첫 구간), pickGate(gates, g?)(해시 → peak.waitMin 최대 → 첫 인도장), counterGap(required, counters)('+2' 또는 ''). 표시 규칙: 대기시간은 분 단위 반올림, 건수는 소수 첫째 자리까지, 카드 제목 옆 `.chip` '추정', 표의 예상 대기 칸은 `td.fc-wait > span`(LV 바탕색 — title 속성은 이 td에 붙이면 됨), 처리 가능량은 counters × perCounterPerHour × bucketMin/60을 PickupBars 안에서 계산(막대 범례에 식 표시 — capacityText를 만들면 범례 문구와 겹치지 않게 정리할 것). 권고 문장의 시각은 peak.start(가장 긴 구간)이며 목표를 넘기 시작하는 구간이 더 이르면 문장 아래 보조 줄에 따로 밝힘.",
+      "completed_at": "2026-12-15T00:47:40+0900"
     },
     {
       "step": 3,

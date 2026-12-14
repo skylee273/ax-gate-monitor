@@ -1,11 +1,217 @@
-import type { Snapshot } from '@ax/shared';
+import { GATES, type Forecast, type GateForecast, type Snapshot } from '@ax/shared';
+import { cx, timeHm } from '../format';
+import { C, LV } from '../theme';
+import { counterGap, firstOverStart, horizonText, longestWait, pickGate, recommendation } from './forecastText';
+import { toHash, useRoute } from './route';
 
-/** 자리 표시: 내용은 다음 step에서 채운다 */
-export function GateForecastView(_props: { snap: Snapshot }) {
+/** 건수 기댓값: 소수 첫째 자리까지 */
+const cnt = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
+/** 대기시간: 분 단위 반올림 (권고 문장과 같은 자릿수) */
+const wait = (n: number) => Math.round(n);
+
+/** ① 인도장 선택 카드 */
+function GateCard({ g, on }: { g: GateForecast; on: boolean }) {
+  const top = longestWait(g);
+  const lv = LV[top?.level ?? 'ok'];
   return (
-    <section className="card full view-ph">
-      <h2 className="view-title">인도장 예측</h2>
-      <p className="empty">준비 중</p>
+    <a className={cx('fc-gate', on && 'on')} href={toHash('gate', { g: g.gate })} aria-current={on ? 'true' : undefined}>
+      <span className="fc-gate-hd">
+        <span className="fc-gate-nm">{GATES[g.gate]}</span>
+        <span className="badge" style={{ background: lv.bg, color: lv.tc }}>{lv.t} 예상</span>
+      </span>
+      <span className="fc-gate-kv">
+        <span className="l">지금 대기 (추정)</span>
+        <span className="v mono">{cnt(g.backlogNow)}<small>건</small></span>
+      </span>
+      <span className="fc-gate-kv">
+        <span className="l">{horizonText(g)} 최대 대기 (추정)</span>
+        {top ? (
+          <span className="v mono" style={{ color: lv.tc }}>
+            {wait(top.waitMin)}<small>분</small>
+            {top.waitMin > 0 && <small className="at">{timeHm(top.start)}</small>}
+          </span>
+        ) : (
+          <span className="v mono">–</span>
+        )}
+      </span>
+    </a>
+  );
+}
+
+/** ② 권고 한 줄 */
+function Recommend({ g, targetWaitMin }: { g: GateForecast; targetWaitMin: number }) {
+  const r = recommendation(g, targetWaitMin);
+  const lv = LV[r.tone];
+  const at = r.emphasis ? r.text.indexOf(r.emphasis) : -1;
+  const over = firstOverStart(g);
+  return (
+    <section className="card fc-rec" style={{ borderLeftColor: lv.c }}>
+      <div className="fc-rec-hd">
+        <span className="ttl">{GATES[g.gate]}</span>
+        <span className="badge" style={{ background: lv.bg, color: lv.tc }}>{lv.t} 예상</span>
+        <span className="chip">추정</span>
+      </div>
+      <p className="fc-rec-text">
+        {at < 0 || !r.emphasis ? r.text : (
+          <>
+            {r.text.slice(0, at)}
+            <b style={{ color: lv.tc }}>{r.emphasis}</b>
+            {r.text.slice(at + r.emphasis.length)}
+          </>
+        )}
+      </p>
+      <p className="sub">
+        목표 대기 {targetWaitMin}분 기준 예측값입니다.
+        {g.peak && over && over !== g.peak.start && ` 대기는 ${timeHm(over)} 구간부터 목표를 넘고 ${timeHm(g.peak.start)} 구간에서 가장 깁니다.`}
+        {g.peak && ' 필요 창구 수는 그 구간부터 창구를 늘렸을 때 기준이며, 구간마다 따로 계산한 값입니다.'}
+      </p>
     </section>
+  );
+}
+
+/** ③ 30분 단위 타임라인 표 */
+function Timeline({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
+  return (
+    <section className="card">
+      <div className="hd">
+        <span className="fc-ttl">{bucketMin}분 단위 예측 <span className="chip">추정</span></span>
+        <span className="sub">열 = 구간 시작 시각 · 현재 창구 {g.counters}개</span>
+      </div>
+      <div className="scroll-x">
+        <table className="fc-tbl">
+          <thead>
+            <tr>
+              <th scope="col">구간 시작</th>
+              {g.today.map((b) => <th key={b.start} scope="col" className="mono">{timeHm(b.start)}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">물건 도착 <small>건</small></th>
+              {g.today.map((b) => <td key={b.start}>{cnt(b.arrivals)}</td>)}
+            </tr>
+            <tr>
+              <th scope="row">고객 수령 <small>건</small></th>
+              {g.today.map((b) => <td key={b.start}>{cnt(b.pickups)}</td>)}
+            </tr>
+            <tr>
+              <th scope="row">대기 건수 <small>건 · 구간 끝</small></th>
+              {g.today.map((b) => <td key={b.start}>{cnt(b.backlog)}</td>)}
+            </tr>
+            <tr>
+              <th scope="row">예상 대기 <small>분</small></th>
+              {g.today.map((b) => (
+                <td key={b.start} className="fc-wait">
+                  <span style={{ background: LV[b.level].bg, color: LV[b.level].tc }}>{wait(b.waitMin)}</span>
+                </td>
+              ))}
+            </tr>
+            <tr>
+              <th scope="row">필요 창구 수 <small>개</small></th>
+              {g.today.map((b) => {
+                const gap = counterGap(b.requiredCounters, g.counters);
+                return (
+                  <td key={b.start} className={cx(gap && 'fc-short')}>
+                    {b.requiredCounters}
+                    {gap && <small>{gap}</small>}
+                  </td>
+                );
+              })}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="sub fc-foot">필요 창구 수는 그 구간부터 늘렸을 때의 값입니다 (구간마다 따로 계산). 건수는 기댓값이라 소수로 나올 수 있습니다.</p>
+    </section>
+  );
+}
+
+/** ④ 구간별 고객 수령(막대)과 처리 가능량(점선). 예측이라 막대는 옅은 채움 + 점선 테두리 */
+function PickupBars({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
+  // 처리 가능량 = 창구 수 × 창구당 시간당 처리 건수 × 구간 길이(시간). 설정값의 단위 환산일 뿐 예측 계산이 아니다
+  const capacity = g.counters * g.perCounterPerHour * (bucketMin / 60);
+  const W = 460, H = 210, L = 8, R = 8, T = 22, B = 24;
+  const n = Math.max(1, g.today.length);
+  const max = Math.max(capacity, ...g.today.map((b) => b.pickups), 1) * 1.12;
+  const slot = (W - L - R) / n;
+  const bw = Math.min(46, slot * 0.6);
+  const y = (v: number) => T + (H - T - B) * (1 - v / max);
+  const capY = y(capacity);
+  return (
+    <section className="card">
+      <div className="hd">
+        <span className="fc-ttl">고객 수령과 처리 가능량 <span className="chip">추정</span></span>
+        <span className="sub">{bucketMin}분당 건수</span>
+      </div>
+      <svg className="fc-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`구간별 고객 수령 예상과 처리 가능량 ${cnt(capacity)}건`}>
+        <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke={C.text3} strokeWidth="1" />
+        {g.today.map((b, i) => {
+          const cxm = L + slot * (i + 0.5);
+          const top = y(b.pickups);
+          return (
+            <g key={b.start}>
+              <rect x={cxm - bw / 2} y={top} width={bw} height={Math.max(0, H - B - top)} rx="2" fill={C.track} stroke={C.text2} strokeWidth="1.2" strokeDasharray="4 3" />
+              <text x={cxm} y={top - 5} textAnchor="middle" fontSize="11" fontWeight="600" fontFamily="var(--mono)" fill={C.text}>{cnt(b.pickups)}</text>
+              <text x={cxm} y={H - 8} textAnchor="middle" fontSize="10.5" fontFamily="var(--mono)" fill={C.text2}>{timeHm(b.start)}</text>
+            </g>
+          );
+        })}
+        <line x1={L} x2={W - R} y1={capY} y2={capY} stroke={C.dark} strokeWidth="1.4" strokeDasharray="1.5 4" strokeLinecap="round" />
+      </svg>
+      <div className="fc-legend">
+        <span><i className="sw-bar" />고객 수령 예상 (추정)</span>
+        <span><i className="sw-line" />처리 가능량 <b className="mono">{cnt(capacity)}</b>건 = 창구 {g.counters}개 × 시간당 {g.perCounterPerHour}건 × {bucketMin}분</span>
+      </div>
+    </section>
+  );
+}
+
+/** ⑤ 안내 문구: 예측의 한계(caveats)와 입력 자료 상태 */
+function Notes({ f }: { f: Forecast }) {
+  const lines = [
+    ...f.caveats,
+    ...(f.leadSource === 'default' ? ['선행시간은 기본값 기준(추정)'] : []),
+    ...(f.flightsMissing ? ['운항 변경 정보 없음 — 판매 시 출국 시각 기준'] : []),
+  ];
+  if (lines.length === 0) return null;
+  return (
+    <section className="card fc-notes">
+      <span className="fc-ttl">예측을 읽을 때</span>
+      <ul>
+        {lines.map((s) => <li key={s}>{s}</li>)}
+      </ul>
+    </section>
+  );
+}
+
+/** 인도장 예측 화면. 입력은 스냅샷의 forecast뿐이며 화면에서 예측을 다시 계산하지 않는다 */
+export function GateForecastView({ snap }: { snap: Snapshot }) {
+  const { params } = useRoute();
+  const f = snap.forecast;
+  const sel = f ? pickGate(f.gates, params.g) : null;
+  if (!f || !sel) {
+    return (
+      <section className="card full view-ph">
+        <h2 className="view-title">인도장 예측</h2>
+        <p className="empty">예측을 계산하지 못했습니다</p>
+      </section>
+    );
+  }
+  return (
+    <div className="full fc">
+      <div className="hd">
+        <h2 className="view-title">인도장 예측</h2>
+        <span className="sub">{timeHm(f.generatedAt)} 기준 · {horizonText(sel)} · 화면의 건수 · 대기시간 · 창구 수는 모두 추정값입니다</span>
+      </div>
+      <nav className="fc-gates" aria-label="인도장 선택">
+        {f.gates.map((g) => <GateCard key={g.gate} g={g} on={g.gate === sel.gate} />)}
+      </nav>
+      <Recommend g={sel} targetWaitMin={f.targetWaitMin} />
+      <div className="fc-row">
+        <Timeline g={sel} bucketMin={f.bucketMin} />
+        <PickupBars g={sel} bucketMin={f.bucketMin} />
+      </div>
+      <Notes f={f} />
+    </div>
   );
 }

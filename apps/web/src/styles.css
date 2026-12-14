@@ -84,6 +84,54 @@ button { font-family: var(--sans); }
 .view-ph { padding: 18px 20px; }
 .banner { grid-column: 1 / -1; font-size: 11.5px; padding: 8px 12px; border-radius: 8px; background: oklch(0.97 0.035 85); color: oklch(0.45 0.12 65); }
 
+/* ───── 인도장 예측 ───── */
+.fc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fc-ttl { font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.fc-gates { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.fc-gate { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--text); text-decoration: none; min-width: 0; }
+.fc-gate:hover { background: var(--hover); }
+.fc-gate.on { border-color: var(--dark); box-shadow: inset 0 0 0 1px var(--dark); }
+.fc-gate:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.fc-gate-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fc-gate-nm { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-gate-kv { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fc-gate-kv .l { font-size: 11px; color: var(--text2); }
+.fc-gate-kv .v { font-size: 20px; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.fc-gate-kv .v small { font: 500 11px var(--sans); margin-left: 2px; }
+.fc-gate-kv .v small.at { font: 500 11px var(--mono); color: var(--text2); margin-left: 6px; }
+.fc-rec { border-left: 4px solid var(--line); padding: 14px 20px; display: flex; flex-direction: column; gap: 6px; }
+.fc-rec-hd { display: flex; align-items: center; gap: 8px; }
+.fc-rec-text { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.3px; line-height: 1.3; }
+.fc-rec-text b { font-weight: 800; }
+.fc-rec .sub { margin: 0; font-size: 11.5px; color: var(--text2); }
+.fc-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }
+.fc-row > .card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; }
+.fc-tbl { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 13px; }
+.fc-tbl th, .fc-tbl td { padding: 8px 6px; border-bottom: 1px solid var(--line2); text-align: right; white-space: nowrap; }
+.fc-tbl tbody tr:last-child > * { border-bottom: 0; }
+.fc-tbl thead th { font-size: 11px; font-weight: 500; color: var(--text2); border-bottom-color: var(--line); }
+.fc-tbl th:first-child { text-align: left; font-weight: 500; }
+.fc-tbl tbody th small { font-size: 10.5px; color: var(--text3); margin-left: 3px; }
+.fc-tbl td { font-family: var(--mono); }
+.fc-tbl td.fc-wait { padding: 4px 0 4px 6px; }
+.fc-tbl td.fc-wait span { display: block; padding: 4px 6px; border-radius: 4px; font-weight: 700; }
+.fc-tbl td.fc-short { font-weight: 800; }
+.fc-tbl td.fc-short small { font-size: 10.5px; font-weight: 700; margin-left: 3px; }
+.fc-foot { margin: 0; }
+.fc-chart { width: 100%; height: auto; max-height: 240px; display: block; }
+.fc-legend { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text2); }
+.fc-legend > span { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fc-legend b { color: var(--text); }
+.fc-legend .sw-bar { width: 12px; height: 10px; border-radius: 2px; background: var(--track); border: 1.2px dashed var(--text2); }
+.fc-legend .sw-line { width: 14px; height: 0; border-top: 2px dotted var(--dark); }
+.fc-notes { display: flex; flex-direction: column; gap: 6px; padding: 14px 20px; }
+.fc-notes ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text2); line-height: 1.6; }
+@media (max-width: 1100px) {
+  .fc-row { grid-template-columns: minmax(0, 1fr); }
+  .fc-gates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fc-rec-text { font-size: 19px; }
+}
+
 /* ───── 도면 ───── */
 .map { position: relative; overflow: hidden; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); width: 100%; }
 .map .stage { position: absolute; left: 0; top: 0; width: 960px; height: 560px; transform-origin: 0 0; overflow: hidden; }
