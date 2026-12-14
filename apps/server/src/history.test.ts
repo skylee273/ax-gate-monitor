@@ -132,6 +132,14 @@ describe('HistoryStore', () => {
     await expect(store.append(insight(Number.NaN))).rejects.toThrow();
     expect(await readdir(dir)).toEqual([]);
   });
+
+  it('days: 이력 파일이 있는 날짜 목록 (오래된 것부터). 다른 파일은 무시, 폴더가 없으면 빈 목록', async () => {
+    await store.append(clusters(kst('2026-12-15T10:00:00')));
+    await store.append(clusters(kst('2026-12-13T10:00:00')));
+    await writeFile(join(dir, 'notes.txt'), 'x', 'utf8');
+    expect(await store.days()).toEqual(['20261213', '20261215']);
+    expect(await new HistoryStore(join(dir, 'none')).days()).toEqual([]);
+  });
 });
 
 describe('clustersSlot', () => {

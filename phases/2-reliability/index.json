@@ -40,7 +40,9 @@
     {
       "step": 5,
       "name": "daily-summary-api",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/summary.ts(순수 함수 buildDailySummary(date, records, names, targetWaitMin) → DailySummary · isHistoryDay(s) · registerSummaryRoutes(app, { history: {read, days}, now, targetWaitMin })) + summary.test.ts(18건, 손계산 예제 · fastify.inject) · history.ts의 HistoryStore.days()를 공개(이력 파일이 있는 날짜 YYYYMMDD[], 오래된 것부터) + 테스트 1건 · main.ts가 HistoryStore를 엔진과 요약 라우트에 함께 넘김 · ARCHITECTURE.md. 라우트: GET /api/summary?date=YYYYMMDD(없으면 engine.now()의 KST 날짜; 형식 · 없는 날짜면 400 { message }, 그날(t 기준) 기록이 한 건도 없으면 404 { message }) · GET /api/summary/days → string[](빈 파일만 있는 날짜도 나올 수 있고 그 날짜의 요약은 404). 결정: DailySummary 타입은 아직 summary.ts에 있다(shared로 옮기는 것은 다음 step). clusters는 도면 순서(CLUSTERS)로 10개 모두 나오고 기록이 없으면 0 · null. 같은 10분 칸의 기록은 뒤의 것만 쓴다. warnMin · jamMin = 그 등급(기록된 level)이었던 칸 수 × 10. jamSpans는 10분 칸 경계 시각([첫 칸 시작, 마지막 칸 시작 + 10분], 길이 합 = jamMin; 오늘이면 끝이 현재보다 최대 10분 뒤일 수 있음)이고 기록이 빈 칸을 사이에 둔 정체는 잇지 않는다. worst = ratio가 가장 높은 기록(같으면 먼저 온 것, at은 기록 시각 그대로; ratio가 줄곧 0이면 null) — 정체가 아니었던 구간도 값이 있다. vocTotal은 근사값: KST 시(時)마다 마지막 기록의 voc1h를 표본으로, 직전 표본과 6칸(1시간) 이상 떨어진 것만 더한다. headlines는 insight 기록의 headline(가린 제목) 그대로, 바로 앞과 같으면 뺌. accuracy = summarizeAccuracy(구간 시작이 그날 00:00~23:59:59.999인 것; 라우트가 앞뒤 하루 파일을 함께 읽어 짝을 맞춤), 비교 구간이 0개면 null(6개 미만이어도 값이 나오니 n과 함께 보여 줄 것; jamForecast · jamHit 건수는 없음), 목표 대기시간은 지금 설정값. gapMin = 그날 첫 clusters 기록과 마지막 기록 사이에 기록이 없는 칸 수 × 10(서버가 꺼진 시간 + 수집이 멈춘 시간; 첫 기록 전 · 마지막 기록 뒤는 세지 않음) — 화면 문구는 '기록이 N분 비어 있습니다' 정도로 쓰고 '서버가 꺼져 있었다'고 단정하지 말 것. ISO 시각은 모두 +09:00.",
+      "completed_at": "2026-12-15T04:07:23+0900"
     },
     {
       "step": 6,

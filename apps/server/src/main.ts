@@ -29,6 +29,7 @@ import { ADMIN_TOKEN_ENV, readAdminToken, registerSettingsRoutes } from './guard
 import { HistoryStore } from './history.js';
 import { InsightService } from './insight.js';
 import { SettingsStore } from './settings.js';
+import { registerSummaryRoutes } from './summary.js';
 
 const env = process.env;
 const PORT = Number(env.PORT ?? 4000);
@@ -41,8 +42,10 @@ await settings.load();
 const keepDays = Number(env.HISTORY_KEEP_DAYS);
 const HISTORY_KEEP_DAYS = env.HISTORY_KEEP_DAYS && Number.isFinite(keepDays) && keepDays >= 1 ? Math.floor(keepDays) : DEFAULT_HISTORY_KEEP_DAYS;
 
+const history = new HistoryStore(env.HISTORY_DIR || new URL('../data/history', import.meta.url).pathname);
+
 const engine = new Engine({
-  history: new HistoryStore(env.HISTORY_DIR || new URL('../data/history', import.meta.url).pathname),
+  history,
   historyKeepDays: HISTORY_KEEP_DAYS,
   gateway: new GatewayClient({ baseUrl: BASE, authHeader: env.GATEWAY_AUTH_HEADER }),
   baselineGateway: MODE === 'mock' ? new GatewayClient({ baseUrl: BASE, profile: 'normal' }) : null,
@@ -95,6 +98,9 @@ app.get('/api/stream', (req, reply) => {
 
 /** 설정 조회 · 변경, 인사이트 새로 만들기, GET /api/meta. 토큰이 있으면 변경 요청은 x-admin-token 머리말을 확인한다 */
 registerSettingsRoutes(app, { settings, engine, adminToken: ADMIN_TOKEN });
+
+/** 일일 요약 (이력에서 집계): GET /api/summary?date=YYYYMMDD, GET /api/summary/days. "오늘"은 시뮬레이터 · Gateway 시각 기준 */
+registerSummaryRoutes(app, { history, now: () => engine.now(), targetWaitMin: () => settings.get().targetWaitMin });
 
 /** 원인 추정용 파생 신호 (디버깅·검증용) */
 app.get('/api/signals', async () => engine.signals());

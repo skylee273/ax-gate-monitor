@@ -102,7 +102,7 @@ export class HistoryStore {
   }
 
   /** 이력 파일이 있는 날짜(YYYYMMDD) 목록, 오래된 것부터. 폴더가 없으면 빈 목록 */
-  private async days(): Promise<string[]> {
+  async days(): Promise<string[]> {
     let names: string[];
     try {
       names = await readdir(this.dir);
