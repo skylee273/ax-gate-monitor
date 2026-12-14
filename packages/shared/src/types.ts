@@ -93,6 +93,12 @@ export interface Settings {
   vocSpikeRatio: number;
   /** 출국 임박 리스크 기준(분) */
   riskWindowMin: number;
+  /** 인도장별 창구 운영 */
+  gates: Record<GateCode, { counters: number; perCounterPerHour: number }>;
+  /** 고객 대기시간 목표(분) */
+  targetWaitMin: number;
+  /** 선행시간(출국 몇 분 전에 찾으러 오는가) 기본값. 평시 이력에서 분포를 못 구했을 때만 쓴다 */
+  pickupLead: { medianMin: number; spreadMin: number };
 }
 
 export interface ClusterRow {

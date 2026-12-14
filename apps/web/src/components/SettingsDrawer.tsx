@@ -24,7 +24,8 @@ const toForm = (s: Settings): Form => ({
   riskWindowMin: String(s.riskWindowMin),
 });
 
-function fromForm(f: Form): Settings | string {
+/** base: 이 화면에서 입력받지 않는 항목(인도장 창구 · 목표 대기시간 · 선행시간)을 그대로 넘기기 위한 현재 설정 */
+function fromForm(f: Form, base: Settings): Settings | string {
   const n = (v: string) => Number(v);
   const sla = {} as Record<ClusterId, number>;
   for (const c of CLUSTERS) {
@@ -39,17 +40,18 @@ function fromForm(f: Form): Settings | string {
   if (!Number.isInteger(vocBadgeMin) || vocBadgeMin < 0) return 'VOC 배지 기준은 0 이상의 정수입니다.';
   if (!(vocSpikeRatio > 1)) return 'VOC 급증 배수는 1보다 커야 합니다.';
   if (!Number.isInteger(riskWindowMin) || riskWindowMin < 10 || riskWindowMin > 720) return '출국 임박 기준은 10~720분 정수입니다.';
-  return { sla, thresholds: { warn, jam }, vocBadgeMin, vocSpikeRatio, riskWindowMin };
+  return { ...base, sla, thresholds: { warn, jam }, vocBadgeMin, vocSpikeRatio, riskWindowMin };
 }
 
 export function SettingsDrawer({ initial, onClose, onSaved }: Props) {
   const [form, setForm] = useState<Form>(() => toForm(initial));
+  const [base, setBase] = useState<Settings>(initial);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (isFixture()) return;
-    api.getSettings().then((s) => setForm(toForm(s))).catch(() => {});
+    api.getSettings().then((s) => { setBase(s); setForm(toForm(s)); }).catch(() => {});
   }, []);
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -58,7 +60,7 @@ export function SettingsDrawer({ initial, onClose, onSaved }: Props) {
   }, [onClose]);
 
   const save = async () => {
-    const s = fromForm(form);
+    const s = fromForm(form, base);
     if (typeof s === 'string') return setErr(s);
     setErr(null);
     setBusy(true);

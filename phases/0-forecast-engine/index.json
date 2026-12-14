@@ -19,7 +19,9 @@
     {
       "step": 2,
       "name": "forecast-settings",
-      "status": "pending"
+      "status": "completed",
+      "summary": "Settings에 gates(Record<GateCode,{counters, perCounterPerHour}>) · targetWaitMin · pickupLead{medianMin, spreadMin} 추가(packages/shared/src/types.ts), DEFAULT_SETTINGS 임시값 T1E 6·40, T1W 4·40, CON 3·40, T2 5·40 / 10분 / 100·30(packages/shared/src/levels.ts, 시뮬레이터 DEFAULT_GATE_OPS와 같은 수치이나 import하지 않음), zod 검증 counters 1~50 정수 · perCounterPerHour 1~300 · targetWaitMin 1~120 · medianMin 10~600 · spreadMin 1~300(apps/server/src/settings.ts), 테스트 apps/server/src/settings.test.ts(임시 디렉터리). 결정: load()는 파일에 없는 항목을 기본값으로 채움(gates는 인도장별 · 필드별, pickupLead는 필드별 병합)이라 이전 형식 settings.json도 읽힘, 파일 값이 범위를 벗어나면 이전과 같이 전체를 기본값으로 되돌림; save()(PUT /api/settings)는 채우지 않고 전체 Settings를 요구(새 항목 없으면 400); 화면 입력은 없음 — SettingsDrawer의 fromForm(form, base)가 서버에서 받은 현재 설정의 새 항목을 그대로 넘기기만 하고 '기본값으로' 버튼도 새 항목은 건드리지 않음; fixture는 DEFAULT_SETTINGS를 그대로 써서 변경 없음; targetWaitMin · perCounterPerHour · medianMin · spreadMin은 소수 허용.",
+      "completed_at": "2026-12-15T00:00:17+0900"
     },
     {
       "step": 3,
