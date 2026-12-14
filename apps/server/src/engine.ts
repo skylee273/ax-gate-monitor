@@ -70,8 +70,20 @@ export class Engine extends EventEmitter {
     const from = this.cfg.backfillFrom ?? `${formatDbTime(kstDayStart(Date.now()), 8)}06000000`;
     this.billCursor = { from };
     this.vocCursor = { from: from.slice(0, 14) };
-    if (this.cfg.baselineGateway) await this.loadSimBaseline(from).catch((e) => console.warn('[baseline] 평시 기준선 로드 실패:', e.message));
+    this.baselineFrom = this.cfg.baselineGateway ? from : null;
     await this.tick();
+  }
+
+  /** 평시 기준선을 아직 못 받았으면 받는다. Gateway가 늦게 뜨는 경우가 있어 수집 주기마다 다시 시도 */
+  private baselineFrom: string | null = null;
+  private async ensureBaseline() {
+    if (!this.baselineFrom) return;
+    try {
+      await this.loadSimBaseline(this.baselineFrom);
+      this.baselineFrom = null;
+    } catch (e) {
+      console.warn('[baseline] 평시 기준선 로드 실패 (다음 주기에 재시도):', e instanceof Error ? e.message : e);
+    }
   }
 
   stop() {
@@ -79,6 +91,7 @@ export class Engine extends EventEmitter {
   }
 
   private async tick() {
+    await this.ensureBaseline();
     try {
       await this.poll();
       this.error = null;

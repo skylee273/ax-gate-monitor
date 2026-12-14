@@ -90,13 +90,18 @@ button { font-family: var(--sans); }
 .marker .vocb { position: absolute; left: 10px; top: -26px; padding: 1px 5px; border-radius: 9px; color: #fff; font: 700 9.5px var(--mono); white-space: nowrap; box-shadow: 0 1px 3px oklch(0.3 0.02 250 / 0.25); pointer-events: none; }
 .marker .lbl { position: absolute; left: -75px; width: 150px; display: flex; justify-content: center; pointer-events: none; }
 .marker .lbl > div { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 5px; background: oklch(1 0 0 / 0.92); border: 1px solid oklch(0.9 0.005 250); white-space: nowrap; }
-.map-ov { position: absolute; left: 14px; top: 72px; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
+.map-ov { position: absolute; right: 14px; top: 14px; align-items: flex-end; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
 .seg-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: oklch(1 0 0 / 0.94); border: 1px solid var(--line); }
 .seg-card .n { font: 700 24px/1 var(--mono); }
 .back-btn { align-self: flex-start; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 9px; border: 0; background: var(--dark); font: 700 13px var(--sans); color: #fff; cursor: pointer; box-shadow: 0 4px 14px oklch(0.2 0.02 250 / 0.3); }
 .back-btn:hover { background: oklch(0.35 0.02 250); }
 .back-btn kbd { font: 500 10px var(--mono); padding: 1px 5px; border-radius: 3px; background: oklch(1 0 0 / 0.18); }
-.legend { position: absolute; right: 14px; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 7px; background: oklch(1 0 0 / 0.92); font-size: 10.5px; color: oklch(0.5 0.012 250); flex-wrap: wrap; z-index: 2; }
+.map-ctl { position: absolute; left: 14px; bottom: 12px; display: flex; flex-direction: column; border-radius: 8px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 2px 8px oklch(0.3 0.02 250 / 0.14); z-index: 2; }
+.map-ctl button { width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: transparent; font: 600 17px/1 var(--sans); color: oklch(0.35 0.015 250); cursor: pointer; }
+.map-ctl button + button { border-top: 1px solid var(--line2); }
+.map-ctl button:hover:not(:disabled) { background: var(--hover); }
+.map-ctl button:disabled { color: oklch(0.8 0.006 250); cursor: default; }
+.legend { position: absolute; left: 14px; top: 14px; max-width: calc(100% - 290px); display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 7px; background: oklch(1 0 0 / 0.92); font-size: 10.5px; color: oklch(0.5 0.012 250); flex-wrap: wrap; z-index: 2; }
 .legend .sw { width: 9px; height: 9px; border-radius: 50%; border: 2.5px solid; display: inline-block; }
 .legend > span { display: flex; align-items: center; gap: 5px; }
 
@@ -176,10 +181,11 @@ button { font-family: var(--sans); }
   .note { padding: 10px 14px 14px; }
   .kpi > span:last-child { font-size: 15px; }
   .header .title { font-size: 16px; }
-  .map-ov { left: 8px; top: 8px; }
+  .map-ov { right: 8px; top: 8px; }
+  .map-ctl { left: 8px; bottom: auto; top: 8px; }
   .back-btn { padding: 8px 12px; font-size: 12px; }
   .back-btn kbd { display: none; }
-  .legend { position: relative; right: auto; bottom: auto; background: #fff; margin: 0; border-radius: 0; border-top: 1px solid var(--line); gap: 8px; font-size: 10px; }
+  .legend { position: relative; left: auto; top: auto; max-width: none; background: #fff; margin: 0; border-radius: 0; border-top: 1px solid var(--line); gap: 8px; font-size: 10px; }
   .legend .hint { display: none; }
   .stage-row { grid-template-columns: 18px 84px 1fr 44px 44px; }
   .kpi4 .v { font-size: 16px; }
