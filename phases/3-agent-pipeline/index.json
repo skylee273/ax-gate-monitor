@@ -45,7 +45,9 @@
     {
       "step": 6,
       "name": "verify-numbers",
-      "status": "pending"
+      "status": "completed",
+      "summary": "scripts/agents/verify_numbers.py + tests/test_verify_numbers.py 생성 (pytest scripts/agents 404개 통과; npm typecheck·test는 이 step에서 실행하지 않음). 공개 함수: lookup(data, path)->Any(자리가 없으면 PathNotFound(LookupError)), known_numbers(sources, context)->set[float], extract_numbers(text)->[(조각, 값)], verify(analysis, sources, context)->facts dict, verify_report(report, sources, context)->{unknownNumbers, ok}, main(argv). sources 키는 'congestion'·'signals'·'forecast'·'voc.classified'(파일 이름에서 .json을 뗀 것). 명령줄: `verify_numbers.py <run_dir> [--report] [--pipeline 파일]` — 기본은 스스로 workdir.prepare_inputs(part='verify-numbers')를 부르고 in/에서 읽어 06-verify-report/out/facts.json을 씀(입력을 읽지 못하면 남아 있던 facts.json을 지우고 종료 코드 1); --report는 06-verify-report/out/report.json의 gate·hq 문장만 검사하고 파일을 쓰지 않으며 in/을 건드리지 않고 앞 단계 out/에서 바로 읽음; 문제는 stdout에 한 줄씩(`where: ...`), 종료 코드 0 정상 · 1 문제 · 2 사용법 오류. 경로 형식: 객체 키, 목록 항목을 이름으로(id·clusterId·gate·stateId 중 하나가 일치) 또는 순번으로, `목록[키=값]`(값에 점·콜론 가능; 맞는 항목이 없거나 둘 이상이면 오류). 결정: 근거 값은 수끼리 소수 첫째 자리 반올림(0.5 올림) 비교, 그 밖에는 종류까지 같아야 함(true≠1); facts[].value는 입력의 실제 값; 경로 없음·모르는 source는 evidenceMismatch에 actual:null + reason; 아는 수에는 ④ voc.classified의 수도 포함(근거가 VOC 건수를 인용하므로); 글자 속 숫자(편명·날짜·VOC 문장)는 아는 수가 아님; 시각은 ISO 문자열만 KST 분으로 읽고 문장의 시각(HH:MM · 'N시 (M분)')은 시각끼리만, 수는 수끼리만 대조; 정수로 쓴 수는 입력 값의 반올림·내림까지, 소수로 쓴 수는 쓴 자릿수로 반올림한 것만 인정; '%'는 환산하지 않음(0.62 ≠ '62%'); 영문자에 붙은 숫자(T1·KE123·P10·7C1104)와 context.clusters의 id·name 속 숫자는 건너뜀; targetWaitMin과 같은 값은 검사하지 않음; alternatives는 보지 않음.",
+      "completed_at": "2026-12-15T00:16:56+0900"
     },
     {
       "step": 7,
