@@ -2,6 +2,7 @@ import { BILL_STATUS, GATE_CLUSTER, GOODS_LOC, STAGES, type ClusterId, type Gate
 import { num, pct } from '../format';
 import { C, LV, STAGE_C } from '../theme';
 import { toHash } from '../views/route';
+import { insightSource } from './insightSource';
 
 type Props = { snap: Snapshot; insight: Insight | null; selected: ClusterSnapshot | null; onSelect: (id: ClusterId) => void; onClear: () => void };
 
@@ -152,13 +153,16 @@ function Detail({ c, insight, onClear }: { c: ClusterSnapshot; insight: Insight 
 }
 
 export function SourceTag({ insight }: { insight: Insight }) {
-  const llm = insight.source === 'llm';
+  const src = insightSource(insight);
+  // AI가 쓴 문구(직접 호출 · 에이전트 파이프라인)는 같은 색으로, 규칙 기반은 회색으로 밝힌다
+  const ai = src.kind !== 'rule';
   return (
     <span
       className="badge"
-      style={{ fontSize: 9.5, padding: '1px 6px', background: llm ? 'oklch(0.95 0.03 295)' : 'var(--chip)', color: llm ? 'oklch(0.45 0.12 295)' : C.muted }}
+      title={src.title ?? undefined}
+      style={{ fontSize: 9.5, padding: '1px 6px', whiteSpace: 'nowrap', background: ai ? 'oklch(0.95 0.03 295)' : 'var(--chip)', color: ai ? 'oklch(0.45 0.12 295)' : C.muted }}
     >
-      {llm ? `AI 분석${insight.model ? ` · ${insight.model}` : ''}` : '규칙 기반'}
+      {src.text}
     </span>
   );
 }

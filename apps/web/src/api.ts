@@ -82,7 +82,8 @@ export function useSnapshot() {
       if (closed) return;
       setDemo(true);
       setConn('fixture');
-      accept(makeFixture({ stale: new URLSearchParams(location.search).get('fixture') === 'stale' }));
+      const kind = new URLSearchParams(location.search).get('fixture');
+      accept(makeFixture({ stale: kind === 'stale', agents: kind === 'agents' }));
     };
 
     if (isFixture()) {

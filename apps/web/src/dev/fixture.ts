@@ -9,6 +9,7 @@ import {
   GOODS_LOC_SHORT,
   PROCESS_STATES,
   STAGES,
+  formatDbTime,
   levelOf,
   stageOf,
   toIsoKst,
@@ -21,6 +22,7 @@ import {
   type ForecastBucket,
   type GateCode,
   GATE_CLUSTER,
+  type Insight,
   type Level,
   type SaleType,
   type Snapshot,
@@ -126,8 +128,40 @@ function makeForecast(asOfMs: number, s: Snapshot['settings']): Forecast {
   };
 }
 
-/** stale: 수집이 7분째 멈춘 상태의 화면을 본다 (?fixture=stale) */
-export function makeFixture(opts: { stale?: boolean } = {}): Snapshot {
+/**
+ * 에이전트 파이프라인이 보낸 분석의 표본 (?fixture=agents). 서버의 toInsight(apps/server/src/agentResult.ts)가 만드는 꼴을 손으로 채웠다.
+ * 기준 시각은 스냅샷 4분 전, 받은 시각은 2분 전
+ */
+function agentInsight(asOfMs: number): Insight {
+  const basis = asOfMs - 240_000;
+  return {
+    generatedAt: toIsoKst(basis), source: 'agents', model: null,
+    headline: { title: '통물→T1 정체, T1 인도장 동 대기 예고(추정)', clusterId: 't2g1' },
+    summary: 'T1 인도장 동 16:00 대기 24분 예상(추정). 15:30~16:30 창구 6개 운영을 권합니다.',
+    causes: [
+      { title: '보세운송 배차 간격 확대(추정)', detail: '통물→T1 · 현재 · 확신 0.7 · 배차 간격 평시 21분 → 최근 47분', sharePct: 0 },
+      { title: '출발편 집중으로 수령 수요 증가 예상', detail: 'T1 인도장 동 · 예고 · 확신 0.5 · 16:00 예상 대기 24분', sharePct: 0 },
+    ],
+    actions: [{ title: '15:30~16:30 창구 6개 운영', expectedEffect: '' }],
+    cards: [
+      { tone: 'warn', title: '보세운송 배차 간격 확대(추정)', metric: '통물→T1 · 확신 0.7', body: '배차 간격 평시 21분 → 최근 47분' },
+      { tone: 'info', title: '출발편 집중으로 수령 수요 증가 예상', metric: 'T1 인도장 동 · 확신 0.5', body: '16:00 예상 대기 24분' },
+    ],
+    clusterNotes: { t2g1: '보세운송 배차 간격 확대(추정)', gT1E: '출발편 집중으로 수령 수요 증가 예상' },
+    agentRun: {
+      runId: `${formatDbTime(basis, 8)}-${formatDbTime(basis, 14).slice(8)}`,
+      gate: ['T1 인도장 동 16:00 대기 24분 예상(추정).', '15:30~16:30 창구 6개 운영을 권합니다.'],
+      hq: ['통물→T1 보세운송 배차 간격 확대로 추정.', '배차 간격 평시 21분 → 최근 47분(추정).', '요청: 통물→T1 배차 간격 확인', '주의: 선행시간은 기본값 기준'],
+      receivedAt: toIsoKst(asOfMs - 120_000),
+    },
+  };
+}
+
+/**
+ * stale: 수집이 7분째 멈춘 상태의 화면을 본다 (?fixture=stale)
+ * agents: 원인 분석이 에이전트 파이프라인 결과인 화면을 본다 (?fixture=agents)
+ */
+export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): Snapshot {
   const s = DEFAULT_SETTINGS;
   const lv = (r: number): Level => levelOf(r, s.thresholds);
   const asOfMs = Date.parse('2026-12-14T14:32:07+09:00');
@@ -260,7 +294,7 @@ export function makeFixture(opts: { stale?: boolean } = {}): Snapshot {
       ],
     },
     events: evMsgs.map(([tag, message], i) => ({ at: toIsoKst(asOfMs - i * 23_000), tag, message })),
-    insight: {
+    insight: opts.agents ? agentInsight(asOfMs) : {
       generatedAt: toIsoKst(asOfMs - 120_000), source: 'llm', model: 'claude-opus-5-5',
       headline: { title: `통물→T1 보세운송 체류 ${Math.round(byId.t2g1.avgDwellMin)}분 (SLA ${byId.t2g1.sla}분)`, clusterId: 't2g1' },
       summary: '원패킹(13) 적체분이 14시대에 일괄 면장확정되면서 인도장행 차량 대기가 누적되고 있습니다. T1 인도장 동으로 정체가 전이되는 중입니다.',

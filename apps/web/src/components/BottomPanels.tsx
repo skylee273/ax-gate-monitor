@@ -26,7 +26,8 @@ export function DelayCause({ snap, insight, onRefresh }: { snap: Snapshot; insig
         <span className="ttl">지연 원인 분석</span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {insight && <SourceTag insight={insight} />}
-          {insight && <span className="sub">{timeHm(insight.generatedAt)}</span>}
+          {/* 에이전트 분석은 출처 표기에 기준 시각이 들어 있다 ("에이전트 분석 · 15:32") */}
+          {insight && insight.source !== 'agents' && <span className="sub">{timeHm(insight.generatedAt)}</span>}
           <button className="btn" onClick={refresh} disabled={busy} title="현재 집계로 원인 분석을 다시 생성">
             {busy ? '분석 중…' : '다시 분석'}
           </button>
@@ -67,13 +68,14 @@ export function DelayCause({ snap, insight, onRefresh }: { snap: Snapshot; insig
       </div>
       {insight && insight.causes.length > 0 && (
         <div className="col" style={{ gap: 6 }}>
-          <span className="sub">기여 요인</span>
-          {insight.causes.map((f) => (
-            <div key={f.title} style={{ display: 'grid', gridTemplateColumns: '1fr 34px', gap: 8, alignItems: 'baseline', fontSize: 11.5 }}>
+          {/* 에이전트 분석은 기여 비율을 내지 않는다: 비율 칸을 비우고 확신 정도는 설명 문구에 있다 */}
+          <span className="sub">{insight.source === 'agents' ? '추정 원인' : '기여 요인'}</span>
+          {insight.causes.map((f, i) => (
+            <div key={f.title + i} style={{ display: 'grid', gridTemplateColumns: insight.source === 'agents' ? '1fr' : '1fr 34px', gap: 8, alignItems: 'baseline', fontSize: 11.5 }}>
               <span>
                 <b style={{ fontWeight: 600 }}>{f.title}</b> <span style={{ color: C.muted }}>· {f.detail}</span>
               </span>
-              <span className="mono" style={{ fontWeight: 700, fontSize: 11.5, textAlign: 'right' }}>{Math.round(f.sharePct)}%</span>
+              {insight.source !== 'agents' && <span className="mono" style={{ fontWeight: 700, fontSize: 11.5, textAlign: 'right' }}>{Math.round(f.sharePct)}%</span>}
             </div>
           ))}
         </div>
@@ -81,8 +83,8 @@ export function DelayCause({ snap, insight, onRefresh }: { snap: Snapshot; insig
       {insight && insight.actions.length > 0 && (
         <div className="col" style={{ gap: 4, padding: '10px 12px', borderRadius: 8, background: 'oklch(0.97 0.012 245)' }}>
           <span style={{ fontSize: 10.5, fontWeight: 700, color: 'oklch(0.45 0.13 245)' }}>권고 조치</span>
-          {insight.actions.map((a) => (
-            <span key={a.title} style={{ fontSize: 11.5, lineHeight: 1.5 }}>
+          {insight.actions.map((a, i) => (
+            <span key={a.title + i} style={{ fontSize: 11.5, lineHeight: 1.5 }}>
               {a.title}
               {a.expectedEffect && <span style={{ color: C.muted }}> · {a.expectedEffect}</span>}
             </span>

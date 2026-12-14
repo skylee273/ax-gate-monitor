@@ -175,8 +175,10 @@ export interface InsightCard {
 }
 
 export interface Insight {
+  /** 분석의 기준 시각 (ISO). 에이전트 분석이면 파이프라인이 자료를 받은 시각(asOf)이다 */
   generatedAt: string;
-  source: 'llm' | 'rule';
+  /** llm: 서버가 AI를 직접 불러 만든 문구 · rule: 규칙 기반 · agents: 에이전트 파이프라인이 검증해 보낸 문구 */
+  source: 'llm' | 'rule' | 'agents';
   model: string | null;
   headline: { title: string; clusterId: ClusterId | null };
   summary: string;
@@ -185,6 +187,11 @@ export interface Insight {
   cards: InsightCard[];
   clusterNotes: Partial<Record<ClusterId, string>>;
   error?: string;
+  /**
+   * 에이전트 분석(source = 'agents')일 때만 있다. gate = 인도장 관리자용 문장(3줄 이내), hq = 본사 운영용 문장(5줄 이내),
+   * receivedAt = 서버가 받은 시각 (ISO). 문장은 검증을 통과한 그대로이고 서버가 고치지 않는다
+   */
+  agentRun?: { runId: string; gate: string[]; hq: string[]; receivedAt: string };
 }
 
 /* ───────────── 예측 (모든 값은 추정값) ───────────── */

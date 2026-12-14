@@ -17,6 +17,8 @@ apps/server/src/          # 분석 서버
 ├── forecast/             #   예측: arrival.ts pickup.ts unsold.ts queue.ts nextday.ts index.ts, 정확도 accuracy.ts (순수 함수)
 ├── history.ts mask.ts    #   이력 저장, 개인정보 가리기
 ├── health.ts             #   수집 이상 판정 (순수 함수, 기준: 수집 주기의 3배)
+├── agentFeed.ts          #   에이전트 파이프라인용 자료 (순수 함수), GET /api/agents/feed
+├── agentResult.ts        #   에이전트 결과 받기: 형식 검사 · 화면용 변환 · 신선도 (순수 함수), POST /api/agents/result 라우트
 ├── summary.ts            #   일일 요약: 이력 → 하루 집계 (순수 함수), /api/summary 라우트
 └── main.ts               #   Fastify 라우트
 apps/web/src/             # 대시보드
@@ -78,3 +80,4 @@ Gateway(실제 or Mock) ──60초 증분──▶ engine.poll ──▶ BillSt
 - ④⑤와 ⑥의 문구 검증 · 보고 문장은 판단이 필요해 Claude 에이전트가 skill로 실행한다. ⑥의 수치 대조와 발행은 스크립트다.
 - 각 에이전트는 자기 작업 폴더(`runs/{run-id}/{에이전트}/in`)에 복사된 파일만 본다. 접근 규칙은 `agents/README.md`와 `pipeline.json`의 `reads`.
 - 30분마다, 그리고 구간 등급이 바뀌거나 VOC가 급증하면 바로 한 바퀴 돈다.
+- 서버는 받은 결과를 스냅샷의 `insight`(출처 `agents`)로 내보낸다. 문장은 고치지 않는다. 받은 지 45분이 넘었거나 기준 시각이 45분보다 오래되면 버리고 기존 방식(직접 AI 호출 또는 규칙 기반)으로 돌아간다. 화면은 "에이전트 분석 · 15:32"처럼 기준 시각을 함께 밝힌다.

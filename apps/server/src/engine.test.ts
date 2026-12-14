@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS, formatDbTime, toIsoKst,
   type B00101HRow, type FlightRow, type Insight, type Page, type SaleBillHeader, type Settings, type VocRow,
 } from '@ax/shared';
+import type { AgentResult } from './agentResult.js';
 import { Engine } from './engine.js';
 import type { GatewayClient } from './gateway.js';
 import { HistoryStore, type HistoryRecord } from './history.js';
@@ -563,5 +564,106 @@ describe('Engine — 수집 이상 표시', () => {
     expect(h.of('clusters')[1]!.t).toBe(NOW + 12 * MIN);
     expect(h.of('actual').map((r) => r.kind === 'actual' && r.bucketStart)).toEqual(Array(4).fill(Date.parse('2026-12-14T15:00:00+09:00')));
     expect(h.of('forecast')).toHaveLength(8);
+  });
+});
+
+describe('Engine — 에이전트 결과', () => {
+  let engine: Engine | null = null;
+  afterEach(() => {
+    engine?.stop();
+    engine = null;
+    vi.restoreAllMocks();
+  });
+  const idle = () => new Promise((r) => setTimeout(r, 0));
+  const result = (asOf: number, headline = '통물→T1 정체 추정'): AgentResult => ({
+    runId: '20261214-152000', asOf: toIsoKst(asOf),
+    report: { gate: ['T1 인도장 동 창구 6개 운영을 권합니다.'], hq: ['요청: 배차 간격 확인'] },
+    analysis: {
+      headline,
+      findings: [{ clusterId: 't2g1', kind: 'current', cause: '배차 간격 확대(추정)', confidence: 0.7, evidence: [] }],
+      actions: [{ owner: 'gate', text: '창구 6개 운영' }], requests: [], caveats: [],
+    },
+  });
+  function memoryHistory() {
+    const recs: HistoryRecord[] = [];
+    const port: HistoryPort = { append: async (r) => void recs.push(r), prune: async () => 0 };
+    return { recs, port, of: (k: HistoryRecord['kind']) => recs.filter((r) => r.kind === k) };
+  }
+
+  it('수집 전에는 받지 않는다 (기준 시각을 견줄 Gateway 시각을 모른다)', () => {
+    engine = makeEngine(fakeGateway());
+    expect(engine.acceptAgentResult(result(NOW))).toMatchObject({ ok: false, reason: 'not_ready' });
+  });
+
+  it('받으면 바로 스냅샷을 다시 만들어 에이전트 분석을 내보내고, 머리 문장을 이력에 1건 남긴다', async () => {
+    const h = memoryHistory();
+    engine = makeEngine(fakeGateway(), undefined, { history: h.port });
+    await engine.start();
+    engine.stop();
+    await vi.waitFor(() => expect(engine!.snapshot!.insight?.source).toBe('rule'));
+    await idle();
+    const before = h.of('insight').length;
+    const pushed: (Insight | null)[] = [];
+    engine.on('snapshot', (s) => pushed.push(s.insight));
+
+    const out = engine.acceptAgentResult(result(NOW, '통물→T1 정체 추정 · 문의 010-1234-5678'));
+    expect(out.ok).toBe(true);
+    expect(pushed).toHaveLength(1);
+    const ins = engine.snapshot!.insight!;
+    expect(ins).toMatchObject({ source: 'agents', generatedAt: toIsoKst(NOW), summary: 'T1 인도장 동 창구 6개 운영을 권합니다.' });
+    expect(ins.agentRun).toMatchObject({ runId: '20261214-152000', hq: ['요청: 배차 간격 확인'] });
+    expect(Math.abs(Date.parse(ins.agentRun!.receivedAt) - NOW)).toBeLessThan(5_000);
+    await idle();
+    const recs = h.of('insight').slice(before);
+    expect(recs).toEqual([{ kind: 'insight', t: expect.any(Number), headline: expect.stringContaining('통물→T1 정체 추정'), source: 'agents' }]);
+    expect(JSON.stringify(recs)).not.toContain('1234'); // 이력의 머리 문장은 기존 인사이트와 같이 가리기를 거친다
+  });
+
+  it('신선한 결과가 있는 동안은 수집 주기가 돌아도 에이전트 분석을 유지하고, 서버가 따로 인사이트를 만들지 않는다', async () => {
+    let asOf = NOW;
+    let made = 0;
+    const gen = async (): Promise<Insight> => (made += 1, RULE_INSIGHT);
+    engine = makeEngine(fakeGateway({ asOf: () => asOf }), undefined, { insight: gen });
+    (engine as unknown as { cfg: { insightIntervalMs: number } }).cfg.insightIntervalMs = 0; // 주기마다 만들 차례가 되게
+    await engine.start();
+    engine.stop();
+    await vi.waitFor(() => expect(made).toBe(1));
+    await idle();
+    engine.acceptAgentResult(result(NOW));
+    asOf = NOW + 20 * MIN;
+    await tick(engine);
+    engine.stop();
+    await idle();
+    expect(engine.snapshot!.insight!.source).toBe('agents');
+    expect(made).toBe(1);
+  });
+
+  it('받은 지 45분이 넘으면 기존 방식(규칙 · 직접 AI)으로 돌아간다', async () => {
+    let asOf = NOW;
+    let made = 0;
+    const gen = async (): Promise<Insight> => (made += 1, RULE_INSIGHT);
+    engine = makeEngine(fakeGateway({ asOf: () => asOf }), undefined, { insight: gen });
+    await engine.start();
+    engine.stop();
+    await vi.waitFor(() => expect(made).toBe(1));
+    await idle();
+    engine.acceptAgentResult(result(NOW));
+    expect(engine.snapshot!.insight!.source).toBe('agents');
+    asOf = NOW + 46 * MIN;
+    await tick(engine);
+    engine.stop();
+    expect(engine.snapshot!.insight!.source).toBe('rule'); // 갖고 있던 기존 인사이트로 바로 돌아간다
+    await vi.waitFor(() => expect(made).toBe(2)); // 그리고 새로 만든다
+  });
+
+  it('기준 시각이 오래됐거나, 갖고 있는 것보다 옛 결과는 받지 않고 화면도 그대로 둔다', async () => {
+    engine = makeEngine(fakeGateway());
+    await engine.start();
+    engine.stop();
+    expect(engine.acceptAgentResult(result(NOW - 50 * MIN))).toMatchObject({ ok: false, reason: 'timing' });
+    expect(engine.snapshot!.insight?.source).not.toBe('agents');
+    expect(engine.acceptAgentResult(result(NOW - 5 * MIN, '새 결과')).ok).toBe(true);
+    expect(engine.acceptAgentResult(result(NOW - 10 * MIN, '늦게 온 옛 결과'))).toMatchObject({ ok: false, reason: 'timing' });
+    expect(engine.snapshot!.insight!.headline.title).toBe('새 결과');
   });
 });

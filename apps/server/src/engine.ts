@@ -7,6 +7,7 @@ import {
   CLUSTER_BY_ID, formatDbTime, GATES, kstDayStart, kstHour, LEVEL_LABEL, toIsoKst,
   type ClusterId, type EventItem, type FlightRow, type Forecast, type ForecastAccuracy, type Insight, type Level, type Snapshot,
 } from '@ax/shared';
+import { agentResultTiming, isFresh, toInsight, type AgentResult, type AgentResultOutcome } from './agentResult.js';
 import { AGENT_FEED_WINDOW_MIN, baselineRatiosAt, buildAgentFeed, type AgentFeed } from './agentFeed.js';
 import { aggregate, type Baseline } from './aggregate.js';
 import {
@@ -76,7 +77,10 @@ export class Engine extends EventEmitter {
   private levels = new Map<ClusterId, Level>();
   private timer: NodeJS.Timeout | null = null;
   snapshot: Snapshot | null = null;
+  /** 서버가 직접 만든 인사이트 (AI 호출 또는 규칙 기반). 에이전트 결과가 없거나 오래됐을 때 쓴다 */
   private insight: Insight | null = null;
+  /** 에이전트 파이프라인이 보낸 결과. 받은 시각 · 기준 시각은 Gateway 시각(this.now())이고, 기한이 지나면 버린다 */
+  private agent: { insight: Insight; receivedAt: number; asOf: number } | null = null;
   private insightRunning: Promise<Insight> | null = null;
   private lastInsightAt = 0;
   private lastJamKey = '';
@@ -273,7 +277,7 @@ export class Engine extends EventEmitter {
     const health = isStale(this.lastPollAt, wall, this.cfg.pollMs);
     const snap = aggregate({
       store: this.store, vocs: this.vocs, liveProfile, baseline: this.baseline, settings, now,
-      events: [], insight: this.insight,
+      events: [], insight: this.currentInsight(now),
       collector: {
         lastPollAt: this.lastPollAt ? new Date(this.lastPollAt).toISOString() : null,
         lagSec: this.lastPollAt ? Math.round((wall - this.lastPollAt) / 1000) : 0,
@@ -423,9 +427,46 @@ export class Engine extends EventEmitter {
   }
 
   /* ───────── 인사이트 ───────── */
+  /**
+   * 스냅샷에 실을 인사이트: 신선한 에이전트 결과가 있으면 그것을, 없거나 오래됐으면 서버가 직접 만든 것을 쓴다.
+   * 받은 지 45분이 넘었거나 기준 시각이 45분보다 오래된 결과는 버린다 (최신 분석처럼 보이지 않게).
+   */
+  private currentInsight(now: number): Insight | null {
+    const a = this.agent;
+    if (a && !(isFresh(a.receivedAt, now) && isFresh(a.asOf, now))) {
+      this.agent = null;
+      this.lastInsightAt = 0; // 갖고 있던 인사이트는 에이전트 결과보다 오래됐으므로 다음 주기에 바로 새로 만든다
+      console.log(`[agents] 결과 ${a.insight.agentRun?.runId ?? ''} 기한이 지나 기존 방식 인사이트로 돌아갑니다`);
+    }
+    return this.agent?.insight ?? this.insight;
+  }
+
+  /**
+   * 에이전트 결과(형식 검사를 통과한 것)를 받아 바로 스냅샷을 다시 만들어 내보낸다 (POST /api/agents/result).
+   * 문장은 고치지 않는다. 이력에는 기존 인사이트와 같이 머리 문장만(가리기를 거쳐) 남긴다.
+   * 아직 수집 전이거나 기준 시각이 오래됐거나 어긋나면 받지 않는다.
+   */
+  acceptAgentResult(r: AgentResult): AgentResultOutcome {
+    if (!this.asOfMs || !this.snapshot) return { ok: false, reason: 'not_ready', message: '초기 수집 중입니다' };
+    const now = this.now();
+    const problem = agentResultTiming(r, now, this.agent?.asOf ?? null);
+    if (problem) {
+      console.warn(`[agents] 결과 ${r.runId} 받지 않음: ${problem}`);
+      return { ok: false, reason: 'timing', message: problem };
+    }
+    const insight = toInsight(r, now);
+    this.agent = { insight, receivedAt: now, asOf: Date.parse(r.asOf) };
+    this.writeHistory({ kind: 'insight', t: now, headline: maskPii(insight.headline.title).text, source: insight.source });
+    console.log(`[agents] 결과 ${r.runId} 받음 (기준 ${insight.generatedAt})`); // 문장은 로그에 남기지 않는다
+    this.rebuild();
+    return { ok: true, insight };
+  }
+
   private maybeInsight() {
     const snap = this.snapshot;
     if (!snap || this.insightRunning) return;
+    // 신선한 에이전트 결과를 내보내는 동안에는 따로 만들지 않는다. 기한이 지나면 다음 주기에 바로 만든다
+    if (this.agent) return;
     const jamKey = snap.clusters.filter((c) => c.level === 'jam').map((c) => c.id).join(',');
     const since = Date.now() - this.lastInsightAt;
     const due = !this.insight || since >= this.cfg.insightIntervalMs || (jamKey !== this.lastJamKey && since >= 3 * 60_000);

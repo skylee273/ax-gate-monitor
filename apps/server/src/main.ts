@@ -15,7 +15,7 @@
  *   AI_SEND_VOC_TEXT=true | false      false면 VOC 본문을 AI로 보내지 않음 (true여도 개인정보는 가린 뒤 전송)
  *   HISTORY_DIR=apps/server/data/history   이력(JSONL) 저장 폴더
  *   HISTORY_KEEP_DAYS=35               이력 보관 일수 (하루 한 번 오래된 파일 삭제)
- *   SETTINGS_ADMIN_TOKEN=...           설정 변경(PUT /api/settings, POST /api/insight/refresh) 보호용 관리 토큰. 없으면 누구나 변경
+ *   SETTINGS_ADMIN_TOKEN=...           변경 요청(PUT /api/settings, POST /api/insight/refresh, POST /api/agents/result) 보호용 관리 토큰. 없으면 누구나 변경
  *   ANTHROPIC_API_KEY=...              (또는 ant auth login 프로필)
  */
 import cors from '@fastify/cors';
@@ -23,6 +23,7 @@ import Fastify from 'fastify';
 import { z } from 'zod';
 import type { Snapshot } from '@ax/shared';
 import { AGENT_FEED_WINDOW_MIN } from './agentFeed.js';
+import { registerAgentResultRoute } from './agentResult.js';
 import { DEFAULT_HISTORY_KEEP_DAYS, Engine } from './engine.js';
 import { GatewayClient } from './gateway.js';
 import { ADMIN_TOKEN_ENV, readAdminToken, registerSettingsRoutes } from './guard.js';
@@ -117,6 +118,12 @@ app.get('/api/agents/feed', async (req, reply) => {
   if (!feed) return reply.status(503).send({ message: '초기 수집 중입니다' });
   return feed;
 });
+
+/**
+ * 에이전트 파이프라인(⑥ 발행)의 결과 받기: POST /api/agents/result.
+ * 형식이 틀리면 400, 토큰이 설정되어 있으면 x-admin-token이 맞아야 한다(401). 받으면 바로 스냅샷을 다시 만들어 내보낸다.
+ */
+registerAgentResultRoute(app, { engine, adminToken: ADMIN_TOKEN });
 
 await app.listen({ port: PORT, host: '0.0.0.0' });
 console.log(`[server] http://localhost:${PORT} · gateway=${MODE} ${BASE}`);
