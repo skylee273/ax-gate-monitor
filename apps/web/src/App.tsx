@@ -63,7 +63,7 @@ export function App() {
         <SummaryView snap={snap} />
       ) : (
         <>
-          <AirportMap clusters={snap.clusters} settings={snap.settings} selectedId={selId} onSelect={select} onClear={clear} onHeight={setMapH} />
+          <AirportMap clusters={snap.clusters} settings={snap.settings} forecast={snap.forecast} selectedId={selId} onSelect={select} onClear={clear} onHeight={setMapH} />
           <SidePanel snap={snap} insight={insight} selected={selected} onSelect={select} onClear={clear} />
           <div className="row2">
             <Heatmap heat={snap.heatmap} />

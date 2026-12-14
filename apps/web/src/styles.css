@@ -177,11 +177,14 @@ button { font-family: var(--sans); }
 .marker .body { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; background: #fff; border: 3px solid; display: grid; place-items: center; pointer-events: none; }
 .marker .body span { font: 700 11px var(--mono); }
 .marker .vocb { position: absolute; left: 10px; top: -26px; padding: 1px 5px; border-radius: 9px; color: #fff; font: 700 9.5px var(--mono); white-space: nowrap; box-shadow: 0 1px 3px oklch(0.3 0.02 250 / 0.25); pointer-events: none; }
+.marker .fcb { position: absolute; left: 21px; top: 3px; padding: 0 5px; border-radius: 4px; background: oklch(1 0 0 / 0.94); border: 1.2px dashed currentColor; font: 700 9.5px/14px var(--mono); white-space: nowrap; pointer-events: none; }
 .marker .lbl { position: absolute; left: -75px; width: 150px; display: flex; justify-content: center; pointer-events: none; }
 .marker .lbl > div { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 5px; background: oklch(1 0 0 / 0.92); border: 1px solid oklch(0.9 0.005 250); white-space: nowrap; }
 .map-ov { position: absolute; right: 14px; top: 14px; align-items: flex-end; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
 .seg-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: oklch(1 0 0 / 0.94); border: 1px solid var(--line); }
 .seg-card .n { font: 700 24px/1 var(--mono); }
+.seg-card .fc-n { padding: 1px 6px; border-radius: 4px; border: 1.2px dashed var(--text3); font-size: 11.5px; font-weight: 600; color: var(--text2); white-space: nowrap; }
+.seg-card .fc-n b { font: 700 12px var(--mono); color: var(--text); }
 .back-btn { align-self: flex-start; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 9px; border: 0; background: var(--dark); font: 700 13px var(--sans); color: #fff; cursor: pointer; box-shadow: 0 4px 14px oklch(0.2 0.02 250 / 0.3); }
 .back-btn:hover { background: oklch(0.35 0.02 250); }
 .back-btn kbd { font: 500 10px var(--mono); padding: 1px 5px; border-radius: 3px; background: oklch(1 0 0 / 0.18); }
@@ -193,6 +196,11 @@ button { font-family: var(--sans); }
 .legend { position: absolute; left: 14px; top: 14px; max-width: calc(100% - 290px); display: flex; align-items: center; gap: 12px; padding: 6px 10px; border-radius: 7px; background: oklch(1 0 0 / 0.92); font-size: 10.5px; color: oklch(0.5 0.012 250); flex-wrap: wrap; z-index: 2; }
 .legend .sw { width: 9px; height: 9px; border-radius: 50%; border: 2.5px solid; display: inline-block; }
 .legend > span { display: flex; align-items: center; gap: 5px; }
+.sw-fc { width: 14px; height: 9px; border-radius: 3px; border: 1.2px dashed var(--text2); display: inline-block; }
+.legend > .lg-fc { display: none; }
+.legend-fc { display: flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 7px; background: oklch(1 0 0 / 0.92); font-size: 10.5px; color: oklch(0.5 0.012 250); white-space: nowrap; }
+.fc-go { font-size: 11.5px; font-weight: 600; color: var(--text2); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.fc-go:hover { color: var(--text); }
 
 /* ───── 우측 패널 ───── */
 .side { height: var(--map-h); display: flex; flex-direction: column; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; min-width: 0; }
@@ -287,6 +295,8 @@ button { font-family: var(--sans); }
   .voc-row { grid-template-columns: minmax(84px, 1fr) 36px 92px 46px; }
   .voc-row .kw { display: none; }
   .seg-card { display: none; }
+  .legend-fc { display: none; }
+  .legend > .lg-fc { display: flex; }
   .lg-n { display: inline; }
   .dt-row { grid-template-columns: minmax(0, 1fr) 46px 26px 26px 26px 28px; }
   .dt-row .nm { display: none; }

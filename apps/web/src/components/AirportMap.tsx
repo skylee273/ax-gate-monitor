@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ClusterId, ClusterSnapshot, Level, Settings } from '@ax/shared';
+import type { ClusterId, ClusterSnapshot, Forecast, GateCode, Level, Settings } from '@ax/shared';
+import { timeHm } from '../format';
 import { LV } from '../theme';
 
 const W = 960;
@@ -12,16 +13,37 @@ const clampView = (v: View): View => ({ z: v.z, tx: Math.min(0, Math.max(W - W *
 /** 이 배율보다 작게 축소되면(모바일) 마커를 읽을 수 있는 크기로 보정하고 라벨은 선택 시에만 */
 const MIN_MARKER = 0.7;
 
+/** 도면 예고 칩 한 개. text는 '16:00 대기 24분' (추정값) */
+export type GateNotice = { gate: GateCode; level: Level; text: string };
+
+/**
+ * 인도장 구간별 정체 예고: 예측 범위 안에서 대기가 가장 긴 구간(`peak`)이 주의 이상인 인도장만 고른다.
+ * 값은 스냅샷의 peak를 그대로 옮기고 다시 계산하지 않는다. 현재 이미 정체인 구간은 뺀다 (현재 상태 표시가 우선).
+ */
+export function gateNotices(clusters: Pick<ClusterSnapshot, 'id' | 'level'>[], forecast: Forecast | null | undefined): Partial<Record<ClusterId, GateNotice>> {
+  const out: Partial<Record<ClusterId, GateNotice>> = {};
+  for (const g of forecast?.gates ?? []) {
+    const p = g.peak;
+    if (!p || p.level === 'ok') continue;
+    const c = clusters.find((x) => x.id === g.clusterId);
+    if (!c || c.level === 'jam') continue;
+    out[g.clusterId] = { gate: g.gate, level: p.level, text: `${timeHm(p.start)} 대기 ${Math.round(p.waitMin)}분` };
+  }
+  return out;
+}
+
 type Props = {
   clusters: ClusterSnapshot[];
   settings: Settings;
+  /** 인도장 예측. 없으면 예고 표시 없이 그린다 */
+  forecast?: Forecast | null;
   selectedId: ClusterId | null;
   onSelect: (id: ClusterId) => void;
   onClear: () => void;
   onHeight: (px: number) => void;
 };
 
-export function AirportMap({ clusters, settings, selectedId, onSelect, onClear, onHeight }: Props) {
+export function AirportMap({ clusters, settings, forecast, selectedId, onSelect, onClear, onHeight }: Props) {
   const ref = useRef<HTMLElement>(null);
   const [scale, setScale] = useState(1);
 
@@ -81,6 +103,13 @@ export function AirportMap({ clusters, settings, selectedId, onSelect, onClear, 
     setDragging(false);
   };
 
+  /** 범례 한 줄. 넓은 화면에서는 오른쪽 위 요약 아래, 좁은 화면에서는 도면 밑 범례에 들어간다 (왼쪽 위 범례가 두 줄이 되면 T2 제목을 가린다) */
+  const fcLegend = forecast ? (
+    <>
+      <span className="sw-fc" />점선 칩 = {horizonLabel(forecast.horizonMin)} 예고 (추정)
+    </>
+  ) : null;
+
   const z = view.z;
   const tf = `translate(${view.tx}px, ${view.ty}px) scale(${z})`;
   const k = scale < MIN_MARKER ? MIN_MARKER / scale : 1;
@@ -89,6 +118,9 @@ export function AirportMap({ clusters, settings, selectedId, onSelect, onClear, 
   const jam = clusters.filter((c) => c.level === 'jam').length;
   const warn = clusters.filter((c) => c.level === 'warn').length;
   const t = settings.thresholds;
+  const notices = gateNotices(clusters, forecast);
+  const noticeCount = Object.keys(notices).length;
+  const horizon = forecast ? horizonLabel(forecast.horizonMin) : '';
 
   return (
     <section className="map" ref={ref} aria-label="인천공항 도면">
@@ -107,6 +139,7 @@ export function AirportMap({ clusters, settings, selectedId, onSelect, onClear, 
             const L = LV[c.level];
             const isSel = c.id === selectedId;
             const showVoc = c.voc.count1h >= settings.vocBadgeMin;
+            const notice = notices[c.id];
             const spike = c.voc.baseline > 0 && c.voc.count1h / c.voc.baseline > settings.vocSpikeRatio;
             return (
               <div key={c.id} className="marker-wrap" style={{ left: c.x, top: c.y, opacity: sel && !isSel ? 0.35 : 1, zIndex: isSel ? 3 : 1 }}>
@@ -137,10 +170,15 @@ export function AirportMap({ clusters, settings, selectedId, onSelect, onClear, 
                       </div>
                     </div>
                   )}
+                  {notice && (showLabels || isSel) && (
+                    // 마커 오른쪽 아래. 라벨이 아래에 있는 구간은 라벨 밑으로 내려 옆 구간 마커 · 라벨과 겹치지 않게 한다
+                    <div className="fcb" style={{ color: LV[notice.level].tc, ...(c.labelOffset > 0 ? { left: -30, top: c.labelOffset + 21 } : null) }}>{notice.text}</div>
+                  )}
                   <button
                     className="hit"
                     onClick={() => onSelect(c.id)}
-                    aria-label={`${c.name} ${L.t} · 체류 ${c.count}건 · 평균 ${Math.round(c.avgDwellMin)}분`}
+                    title={notice ? `${horizon} 예고 (추정): ${notice.text}` : undefined}
+                    aria-label={`${c.name} ${L.t} · 체류 ${c.count}건 · 평균 ${Math.round(c.avgDwellMin)}분${notice ? ` · ${horizon} 예고(추정) ${notice.text}` : ''}`}
                   />
                 </div>
               </div>
@@ -159,7 +197,7 @@ export function AirportMap({ clusters, settings, selectedId, onSelect, onClear, 
             <span className="cap" style={{ fontSize: 11, color: 'var(--text2)' }}>
               실시간 구간 상태 · {clusters.length}개 구간
             </span>
-            <div style={{ display: 'flex', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
               {(
                 [
                   [jam, 'jam'],
@@ -172,9 +210,15 @@ export function AirportMap({ clusters, settings, selectedId, onSelect, onClear, 
                   <span style={{ fontSize: 11.5, fontWeight: 600, color: LV[l].tc }}>{LV[l].t}</span>
                 </div>
               ))}
+              {noticeCount > 0 && (
+                <span className="fc-n" title={`${horizon} 정체 예고가 있는 인도장 수 (추정)`}>
+                  예고 <b>{noticeCount}</b>
+                </span>
+              )}
             </div>
           </div>
         )}
+        {forecast && <div className="legend-fc">{fcLegend}</div>}
       </div>
 
       <div className="map-ctl" role="group" aria-label="도면 확대·축소">
@@ -189,11 +233,15 @@ export function AirportMap({ clusters, settings, selectedId, onSelect, onClear, 
         <span><span className="sw" style={{ borderColor: LV.ok.c }} />원활 <b className="lg-n" style={{ color: LV.ok.tc }}>{clusters.length - jam - warn}</b>≤{Math.round(t.warn * 100)}%</span>
         <span><span className="sw" style={{ borderColor: LV.warn.c }} />주의 <b className="lg-n" style={{ color: LV.warn.tc }}>{warn}</b>≤{Math.round(t.jam * 100)}%</span>
         <span><span className="sw" style={{ borderColor: LV.jam.c }} />정체 <b className="lg-n" style={{ color: LV.jam.tc }}>{jam}</b>&gt;{Math.round(t.jam * 100)}%</span>
+        {forecast && <span className="lg-fc">{fcLegend}</span>}
         <span className="hint">● 거점 ◆ 보세운송 · 숫자 = 체류 빌 · 클릭 시 확대</span>
       </div>
     </section>
   );
 }
+
+/** 180 → '3시간 내', 90 → '90분 내' */
+const horizonLabel = (min: number) => (min % 60 === 0 ? `${min / 60}시간 내` : `${min}분 내`);
 
 export function useEscape(fn: () => void) {
   useEffect(() => {
