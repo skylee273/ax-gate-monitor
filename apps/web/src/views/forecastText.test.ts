@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ForecastBucket, GateCode, GateForecast, Level } from '@ax/shared';
-import { capacityText, counterGap, firstOverStart, horizonText, longestWait, pickGate, recommendation, waitBasisText } from './forecastText';
+import { capacityText, counterGap, firstOverStart, horizonText, knownShareText, longestWait, nextDayDateText, nextDayRows, nextDaySummary, pickGate, recommendation, waitBasisText } from './forecastText';
 
 /** 2026-12-14 15:20 KST부터 30분 간격 */
 const T0 = Date.parse('2026-12-14T15:20:00+09:00');
@@ -181,5 +181,85 @@ describe('waitBasisText', () => {
   it('대기가 없으면 0분', () => {
     const g = gate(4, [0], [1], null);
     expect(waitBasisText(g.today[0]!, g)).toBe('대기 건수 0건 ÷ 분당 처리량 2.67건 = 0분 (추정)');
+  });
+});
+
+/** 다음 날 시간대별 값. hours: [시, 수령 건수, 권고 창구 수] — 적지 않은 시간은 0건 · 1개 (서버는 0~23시를 모두 준다) */
+function nextDayGate(code: GateCode, counters: number, hours: [number, number, number][]): GateForecast {
+  const by = new Map(hours.map(([h, p, r]) => [h, { p, r }]));
+  return {
+    ...gate(counters, [], [], null, code),
+    tomorrow: Array.from({ length: 24 }, (_, hour) => ({ hour, pickups: by.get(hour)?.p ?? 0, requiredCounters: by.get(hour)?.r ?? 1, waitMin: 0 })),
+  };
+}
+
+describe('nextDayRows', () => {
+  it('어느 인도장에도 물량이 없는 시간대는 빠지고, 한 곳이라도 있으면 남는다', () => {
+    // T1E: 6시 12.5건 · 7시 40건, T2: 7시 30건 · 22시 3건. 나머지 시간은 모두 0건 → 행은 6 · 7 · 22시 세 개
+    const rows = nextDayRows([
+      nextDayGate('T1E', 4, [[6, 12.5, 1], [7, 40, 2]]),
+      nextDayGate('T2', 3, [[7, 30, 1], [22, 3, 1]]),
+    ]);
+    expect(rows.map((r) => r.hour)).toEqual([6, 7, 22]);
+    expect(rows[0]!.cells.T1E).toEqual({ pickups: 12.5, required: 1, over: false });
+    // 6시에 T2는 0건이지만 T1E에 물량이 있어 행은 남고, 칸에는 받은 값(0건 · 1개)이 그대로 들어간다
+    expect(rows[0]!.cells.T2).toEqual({ pickups: 0, required: 1, over: false });
+    expect(rows[2]!.cells.T2).toEqual({ pickups: 3, required: 1, over: false });
+  });
+
+  it('권고 창구 수가 설정 창구 수보다 클 때만 over다 (같으면 아니다)', () => {
+    // 창구 4개: 9시 권고 4개 → 충분, 15시 권고 6개 → 초과
+    const rows = nextDayRows([nextDayGate('T1E', 4, [[9, 150, 4], [15, 203, 6]])]);
+    expect(rows.map((r) => [r.hour, r.cells.T1E.over])).toEqual([[9, false], [15, true]]);
+  });
+
+  it('예측에 없는 인도장의 칸은 0건 · 0개로 채운다', () => {
+    const rows = nextDayRows([nextDayGate('T1E', 4, [[9, 150, 4]])]);
+    expect(rows[0]!.cells.CON).toEqual({ pickups: 0, required: 0, over: false });
+  });
+
+  it('다음 날 값이 없으면(빈 배열) 행이 없다', () => {
+    expect(nextDayRows([gate(4, [], [], null)])).toEqual([]);
+  });
+});
+
+describe('nextDaySummary', () => {
+  it('하루 합계와 가장 바쁜 시간, 그때의 권고 창구 수', () => {
+    // 12.5 + 40.2 + 203.1 + 9 = 264.8건. 가장 많은 15시(203.1건)의 권고 창구 6개
+    const g = nextDayGate('T1E', 4, [[6, 12.5, 1], [7, 40.2, 2], [15, 203.1, 6], [23, 9, 1]]);
+    expect(nextDaySummary(g)).toEqual({ total: 264.8, peakHour: 15, peakRequired: 6 });
+  });
+
+  it('건수가 같으면 앞 시간대가 가장 바쁜 시간이다', () => {
+    const g = nextDayGate('T1E', 4, [[10, 80, 3], [14, 80, 2]]);
+    expect(nextDaySummary(g)).toEqual({ total: 160, peakHour: 10, peakRequired: 3 });
+  });
+
+  it('물량이 없으면 가장 바쁜 시간이 없다', () => {
+    expect(nextDaySummary(nextDayGate('T1E', 4, []))).toEqual({ total: 0, peakHour: null, peakRequired: 0 });
+    expect(nextDaySummary(gate(4, [], [], null))).toEqual({ total: 0, peakHour: null, peakRequired: 0 });
+  });
+});
+
+describe('nextDayDateText', () => {
+  it('YYYYMMDD → 날짜와 요일', () => {
+    // 2026-12-15는 화요일, 2027-01-01은 금요일
+    expect(nextDayDateText('20261215')).toBe('2026-12-15 (화)');
+    expect(nextDayDateText('20270101')).toBe('2027-01-01 (금)');
+  });
+
+  it('형식이 다르면 받은 값을 그대로 돌려준다', () => {
+    expect(nextDayDateText('내일')).toBe('내일');
+  });
+});
+
+describe('knownShareText', () => {
+  it('확정 물량 비율과 나머지가 평시 평균임을 함께 적는다', () => {
+    // 0.62 → 확정 62%, 나머지 38%
+    expect(knownShareText(0.62)).toEqual({ label: '확정 물량 62%', note: '이미 팔린 물량이 62%이고, 나머지 38%는 평시 평균(운항편 × 편당 평시 물량)으로 채운 추정값입니다.' });
+  });
+
+  it('확정 물량이 없으면 전부 평시 평균이라고 적는다', () => {
+    expect(knownShareText(0)).toEqual({ label: '확정 물량 0%', note: '이미 팔린 물량이 아직 없어 전부 평시 평균(운항편 × 편당 평시 물량)입니다. 실제 예약 상황은 반영되지 않았습니다.' });
   });
 });

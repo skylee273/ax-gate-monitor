@@ -139,6 +139,26 @@ button { font-family: var(--sans); }
 .fc-ev-basis dd { margin: 0; font-weight: 600; }
 .fc-notes { display: flex; flex-direction: column; gap: 6px; padding: 14px 20px; }
 .fc-notes ul { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text2); line-height: 1.6; }
+/* 다음 날 계획 */
+.nd-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.nd-head .chip { align-self: center; }
+.nd-share { font-size: 13px; font-weight: 600; color: var(--text2); }
+.nd-note { margin: 0; font-size: 12px; color: var(--text2); line-height: 1.5; }
+.nd-card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; }
+.nd-key { display: inline-flex; align-items: center; gap: 6px; }
+.nd-key b { color: var(--text); }
+.nd-sw { width: 12px; height: 10px; border-radius: 2px; display: inline-block; }
+.nd-tbl { width: auto; min-width: 760px; }
+.nd-tbl th, .nd-tbl td { padding: 5px 6px; width: 104px; }
+.nd-tbl th:first-child { width: 64px; }
+.nd-tbl thead th small, .nd-sum thead th small { font-size: 10.5px; color: var(--text3); margin-left: 2px; }
+.nd-tbl th.nd-gate { border-bottom: 0; padding-bottom: 0; font-size: 13px; font-weight: 700; color: var(--text); }
+.nd-tbl th.nd-gate small { font-weight: 500; margin-left: 6px; }
+.nd-tbl tbody td:nth-child(2n), .nd-tbl thead tr:last-child th:nth-child(2n + 1), .nd-tbl th.nd-gate { padding-left: 32px; width: 130px; }
+.nd-sum { min-width: 0; max-width: 860px; }
+.nd-sum tbody th { font-weight: 600; }
+.fc-tbl td.nd-over { font-weight: 800; }
+.fc-tbl td.nd-over small { font-size: 10.5px; font-weight: 700; margin-left: 3px; }
 @media (max-width: 1100px) {
   .fc-row { grid-template-columns: minmax(0, 1fr); }
   .fc-ev-row { grid-template-columns: minmax(0, 1fr); }
@@ -271,4 +291,28 @@ button { font-family: var(--sans); }
   .dt-row { grid-template-columns: minmax(0, 1fr) 46px 26px 26px 26px 28px; }
   .dt-row .nm { display: none; }
   .top-row { padding: 10px 4px; }
+}
+
+/* ───── 인쇄 (다음 날 계획: A4 가로 한 장) ───── */
+@page { size: A4 landscape; margin: 10mm; }
+@media print {
+  html, body { background: none; }
+  .app { display: block; max-width: none; padding: 0; }
+  .tabs, .kpis, .banner, .btn, .gear, .drawer-bg { display: none !important; }
+  .header { min-height: 0; margin-bottom: 4px; }
+  .header .title { font-size: 11px; }
+  .header .title .badge, .header .subtitle { display: none; }
+  .nd { gap: 5px; font-size: 10px; }
+  .nd .view-title { font-size: 14px; }
+  .nd .card { background: none; border: 0; border-radius: 0; padding: 0; gap: 3px; break-inside: avoid; }
+  .nd .chip { background: none; border: 1px solid var(--text3); padding: 0 4px; font-size: 9px; }
+  .nd .fc-ttl { font-size: 11px; }
+  .nd-share, .nd-note, .nd .sub { font-size: 10px; color: var(--text); }
+  .nd-sw { display: none; }
+  .nd .scroll-x { overflow: visible; }
+  .nd .fc-tbl { min-width: 0; font-size: 10px; }
+  .nd .fc-tbl th, .nd .fc-tbl td { padding-top: 1.5px; padding-bottom: 1.5px; border-bottom-color: var(--text3); }
+  .nd .fc-tbl thead th, .nd .fc-tbl thead th small, .nd-tbl th.nd-gate { font-size: 10px; color: var(--text); }
+  .nd .fc-tbl td.nd-over { background: none !important; color: var(--text) !important; text-decoration: underline; }
+  .nd .fc-tbl td.nd-over small { font-size: 9px; }
 }

@@ -33,7 +33,9 @@
     {
       "step": 4,
       "name": "nextday-view",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/web/src/views/NextDayView.tsx(제목 '다음 날 계획 · 2026-12-15 (화)' + '확정 물량 N%' + `.chip` 추정 + '인쇄' 버튼(window.print) → 확정 비율 설명 줄 → 표 카드(행 = 물량이 있는 시간대, 열 = 인도장 4곳 × 수령 예상 · 권고 창구, 권고 창구가 설정 창구 수보다 크면 LV.warn 바탕 + 굵게 + '+N') → 인도장별 하루 요약 표(하루 합계 · 가장 바쁜 시간대 · 그때 수령 예상 · 그때 권고 창구 · 현재 창구) + 한계 문구(요일 · 계절 미반영, 심야 과소)), forecast 또는 forecast.tomorrow가 없으면 '다음 날 운항 정보를 받지 못했습니다'. forecastText.ts에 nextDayRows(gates) → { hour, cells: Record<GateCode, { pickups, required, over }> }[](어느 인도장이든 pickups > 0인 시간만, 예측에 없는 인도장 칸은 0 · 0 · false) · nextDaySummary(g) → { total(소수 첫째 자리), peakHour(건수 최대, 같으면 앞 시간, 없으면 null), peakRequired } · nextDayDateText('YYYYMMDD') → '2026-12-15 (화)' · knownShareText(knownShare) → { label: '확정 물량 62%', note }(기준값 없이 항상 '나머지 N%는 평시 평균'을 적고 0%면 '전부 평시 평균') 추가, 테스트 forecastText.test.ts 33건. 결정: 화면 props는 그대로 { snap }, 최상위 `<div class=\"full fc nd\">`; styles.css에 `.nd*` 묶음과 파일 끝에 인쇄 규칙(`@page { size: A4 landscape; margin: 10mm }`은 전역이라 다른 화면 인쇄도 가로가 됨, `@media print`에서 .tabs · .kpis · .banner · .btn · .gear 숨김, `.nd` 안은 글자 10px · 카드 테두리와 바탕 제거, 초과 칸은 바탕 대신 굵게 + 밑줄 + '+N') 추가 — 다른 화면에 인쇄용 규칙이 필요하면 이 `@media print` 블록에 이어 쓸 것. 다음 날 waitMin은 이 화면에서 쓰지 않음. fixture는 고치지 않음(knownShare 0.18, 초과 칸 없음).",
+      "completed_at": "2026-12-15T03:39:13+0900"
     },
     {
       "step": 5,

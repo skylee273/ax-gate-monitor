@@ -1,4 +1,4 @@
-import type { ForecastBucket, GateForecast, Level } from '@ax/shared';
+import { GATES, type ForecastBucket, type GateCode, type GateForecast, type Level } from '@ax/shared';
 import { timeHm } from '../format';
 
 /**
@@ -82,4 +82,61 @@ export function capacityText(g: GateForecast, bucketMin: number): string {
 export function waitBasisText(b: ForecastBucket, g: GateForecast): string {
   const perMin = (g.counters * g.perCounterPerHour) / 60;
   return `대기 건수 ${dec(b.backlog, 1)}건 ÷ 분당 처리량 ${dec(perMin, 2)}건 = ${dec(b.waitMin, 1)}분 (추정)`;
+}
+
+/* ───── 다음 날 계획 ───── */
+
+export interface NextDayCell {
+  pickups: number;
+  required: number;
+  /** 권고 창구 수가 현재 설정 창구 수보다 큼 */
+  over: boolean;
+}
+
+/**
+ * 다음 날 계획 표의 행: 인도장 한 곳이라도 수령 예상 물량이 있는 시간대만, 이른 시간부터.
+ * 값은 스냅샷의 `tomorrow`를 그대로 옮긴다 (추정값). 예측에 없는 인도장의 칸은 0건 · 0개.
+ */
+export function nextDayRows(gates: GateForecast[]): { hour: number; cells: Record<GateCode, NextDayCell> }[] {
+  const hours = new Set<number>();
+  for (const g of gates) for (const h of g.tomorrow) if (h.pickups > 0) hours.add(h.hour);
+  return [...hours].sort((a, b) => a - b).map((hour) => {
+    const cells = Object.fromEntries((Object.keys(GATES) as GateCode[]).map((code) => [code, { pickups: 0, required: 0, over: false }])) as Record<GateCode, NextDayCell>;
+    for (const g of gates) {
+      const h = g.tomorrow.find((x) => x.hour === hour);
+      if (h) cells[g.gate] = { pickups: h.pickups, required: h.requiredCounters, over: h.requiredCounters > g.counters };
+    }
+    return { hour, cells };
+  });
+}
+
+/** 인도장 하루 요약: 합계 건수(소수 첫째 자리), 수령 예상이 가장 많은 시간대(같으면 앞 시간대, 물량이 없으면 null), 그때의 권고 창구 수 */
+export function nextDaySummary(g: GateForecast): { total: number; peakHour: number | null; peakRequired: number } {
+  let total = 0;
+  let peak: GateForecast['tomorrow'][number] | null = null;
+  for (const h of g.tomorrow) {
+    total += h.pickups;
+    if (h.pickups > 0 && (!peak || h.pickups > peak.pickups)) peak = h;
+  }
+  return { total: Math.round(total * 10) / 10, peakHour: peak?.hour ?? null, peakRequired: peak?.requiredCounters ?? 0 };
+}
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 'YYYYMMDD' → '2026-12-15 (화)'. 달력 날짜만 다루므로 시간대와 무관하다. 형식이 다르면 받은 값 그대로 */
+export function nextDayDateText(date: string): string {
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(date);
+  if (!m) return date;
+  const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+  return `${m[1]}-${m[2]}-${m[3]} (${WEEKDAYS[day]})`;
+}
+
+/** 확정 물량 비율 표시와 그 뜻. 확정이 아닌 부분은 평시 평균이라는 점을 항상 함께 적는다 */
+export function knownShareText(knownShare: number): { label: string; note: string } {
+  const known = Math.round(knownShare * 100);
+  const label = `확정 물량 ${known}%`;
+  if (known <= 0) {
+    return { label, note: '이미 팔린 물량이 아직 없어 전부 평시 평균(운항편 × 편당 평시 물량)입니다. 실제 예약 상황은 반영되지 않았습니다.' };
+  }
+  return { label, note: `이미 팔린 물량이 ${known}%이고, 나머지 ${100 - known}%는 평시 평균(운항편 × 편당 평시 물량)으로 채운 추정값입니다.` };
 }
