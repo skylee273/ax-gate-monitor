@@ -28,3 +28,29 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export const LEVEL_LABEL: Record<Level, string> = { ok: '원활', warn: '주의', jam: '정체' };
+
+/**
+ * 설정 항목의 입력 범위 (양끝 포함). 서버 검증(apps/server/src/settings.ts)과 설정 화면(SettingsDrawer)이 함께 쓴다.
+ * int가 true인 항목은 정수만 받는다. threshold는 비율(1.1 = 110%)이고 주의 < 정체여야 한다.
+ */
+export const SETTINGS_RANGE = {
+  sla: { min: 1, max: 600, int: false },
+  threshold: { min: 0.5, max: 5, int: false },
+  vocBadgeMin: { min: 1, max: 100, int: true },
+  vocSpikeRatio: { min: 1, max: 20, int: false },
+  riskWindowMin: { min: 15, max: 480, int: true },
+  counters: { min: 1, max: 50, int: true },
+  perCounterPerHour: { min: 1, max: 300, int: false },
+  targetWaitMin: { min: 1, max: 120, int: false },
+  leadMedianMin: { min: 10, max: 600, int: false },
+  leadSpreadMin: { min: 1, max: 300, int: false },
+} as const satisfies Record<string, SettingRange>;
+export interface SettingRange {
+  min: number;
+  max: number;
+  int: boolean;
+}
+
+/** 설정 변경 보호(ADR-007): 관리 토큰을 싣는 요청 머리말 이름과, 토큰이 없거나 틀릴 때 서버가 401과 함께 돌려주는 error 값 */
+export const ADMIN_TOKEN_HEADER = 'x-admin-token';
+export const ADMIN_TOKEN_REQUIRED = 'admin_token_required';

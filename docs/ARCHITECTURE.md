@@ -13,6 +13,7 @@ apps/server/src/          # 분석 서버
 ├── profile.ts signals.ts #   평시 프로필, 원인 신호
 ├── voc.ts insight.ts     #   VOC 매핑, AI/규칙 인사이트
 ├── settings.ts           #   설정 저장 (apps/server/data/settings.json)
+├── guard.ts              #   설정 변경 보호: 관리 토큰 확인, 설정 · 인사이트 새로 만들기 · /api/meta 라우트
 ├── forecast/             #   예측: arrival.ts pickup.ts unsold.ts queue.ts nextday.ts index.ts, 정확도 accuracy.ts (순수 함수)
 ├── history.ts mask.ts    #   이력 저장, 개인정보 가리기
 ├── health.ts             #   수집 이상 판정 (순수 함수, 기준: 수집 주기의 3배)

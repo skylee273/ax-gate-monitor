@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Insight, Settings, Snapshot } from '@ax/shared';
+import { ADMIN_TOKEN_REQUIRED, type Insight, type Settings, type Snapshot } from '@ax/shared';
+import { adminHeaders, readAdminToken } from './adminToken';
 
 export const isFixture = () => new URLSearchParams(location.search).has('fixture');
 
 export type Conn = 'connecting' | 'open' | 'error' | 'fixture';
+
+/** HTTP 오류. status로 401(관리 비밀번호 필요 · 틀림)을 구분한다 */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -11,11 +20,12 @@ async function json<T>(res: Response): Promise<T> {
     try {
       const b = await res.json();
       if (b?.message) msg = b.message;
+      else if (b?.error === ADMIN_TOKEN_REQUIRED) msg = '관리 비밀번호가 필요합니다. 설정 창에서 저장하면서 입력한 뒤 다시 시도하세요.';
       else if (b?.error) msg = b.error;
     } catch {
       /* noop */
     }
-    throw new Error(msg);
+    throw new ApiError(msg, res.status);
   }
   return res.json() as Promise<T>;
 }
@@ -23,11 +33,13 @@ async function json<T>(res: Response): Promise<T> {
 export const api = {
   snapshot: () => fetch('/api/snapshot').then((r) => json<Snapshot>(r)),
   getSettings: () => fetch('/api/settings').then((r) => json<Settings>(r)),
-  putSettings: (s: Settings) =>
-    fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(s) }).then((r) =>
+  /** token: 관리 비밀번호 (서버가 설정 변경을 보호할 때만 필요). 틀리거나 없으면 ApiError(status 401) */
+  putSettings: (s: Settings, token: string | null = null) =>
+    fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json', ...adminHeaders(token) }, body: JSON.stringify(s) }).then((r) =>
       json<Settings>(r),
     ),
-  refreshInsight: () => fetch('/api/insight/refresh', { method: 'POST' }).then((r) => json<Insight>(r)),
+  /** 이 탭에서 설정을 저장하며 입력한 관리 비밀번호가 있으면 함께 보낸다 */
+  refreshInsight: () => fetch('/api/insight/refresh', { method: 'POST', headers: adminHeaders(readAdminToken()) }).then((r) => json<Insight>(r)),
 };
 
 /**

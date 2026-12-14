@@ -15,15 +15,17 @@
  *   AI_SEND_VOC_TEXT=true | false      false면 VOC 본문을 AI로 보내지 않음 (true여도 개인정보는 가린 뒤 전송)
  *   HISTORY_DIR=apps/server/data/history   이력(JSONL) 저장 폴더
  *   HISTORY_KEEP_DAYS=35               이력 보관 일수 (하루 한 번 오래된 파일 삭제)
+ *   SETTINGS_ADMIN_TOKEN=...           설정 변경(PUT /api/settings, POST /api/insight/refresh) 보호용 관리 토큰. 없으면 누구나 변경
  *   ANTHROPIC_API_KEY=...              (또는 ant auth login 프로필)
  */
 import cors from '@fastify/cors';
 import Fastify from 'fastify';
-import { z, ZodError } from 'zod';
+import { z } from 'zod';
 import type { Snapshot } from '@ax/shared';
 import { AGENT_FEED_WINDOW_MIN } from './agentFeed.js';
 import { DEFAULT_HISTORY_KEEP_DAYS, Engine } from './engine.js';
 import { GatewayClient } from './gateway.js';
+import { ADMIN_TOKEN_ENV, readAdminToken, registerSettingsRoutes } from './guard.js';
 import { HistoryStore } from './history.js';
 import { InsightService } from './insight.js';
 import { SettingsStore } from './settings.js';
@@ -55,6 +57,9 @@ const engine = new Engine({
   }),
   insightIntervalMs: Number(env.INSIGHT_INTERVAL_MIN ?? 10) * 60_000,
 });
+
+/** 설정 변경 보호용 관리 토큰 (ADR-007). 값은 로그 · 응답에 남기지 않는다 */
+const ADMIN_TOKEN = readAdminToken(env);
 
 const app = Fastify({ logger: false });
 await app.register(cors, { origin: true });
@@ -88,25 +93,8 @@ app.get('/api/stream', (req, reply) => {
   });
 });
 
-app.get('/api/settings', async () => settings.get());
-app.put('/api/settings', async (req, reply) => {
-  try {
-    const saved = await settings.save(req.body);
-    engine.onSettingsChanged();
-    return saved;
-  } catch (e) {
-    if (e instanceof ZodError) return reply.status(400).send({ message: e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(', ') });
-    throw e;
-  }
-});
-
-app.post('/api/insight/refresh', async (_req, reply) => {
-  try {
-    return await engine.refreshInsight();
-  } catch (e) {
-    return reply.status(502).send({ message: e instanceof Error ? e.message : String(e) });
-  }
-});
+/** 설정 조회 · 변경, 인사이트 새로 만들기, GET /api/meta. 토큰이 있으면 변경 요청은 x-admin-token 머리말을 확인한다 */
+registerSettingsRoutes(app, { settings, engine, adminToken: ADMIN_TOKEN });
 
 /** 원인 추정용 파생 신호 (디버깅·검증용) */
 app.get('/api/signals', async () => engine.signals());
@@ -126,4 +114,5 @@ app.get('/api/agents/feed', async (req, reply) => {
 
 await app.listen({ port: PORT, host: '0.0.0.0' });
 console.log(`[server] http://localhost:${PORT} · gateway=${MODE} ${BASE}`);
+if (ADMIN_TOKEN === null) console.warn(`[server] ${ADMIN_TOKEN_ENV}이 설정되지 않아 누구나 설정을 바꿀 수 있습니다 (사내망 전용).`);
 await engine.start();

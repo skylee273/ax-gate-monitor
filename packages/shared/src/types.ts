@@ -334,3 +334,9 @@ export interface Snapshot {
   forecast: Forecast | null;
   settings: Settings;
 }
+
+/** GET /api/meta 응답 */
+export interface ServerMeta {
+  /** 설정 변경에 관리 토큰(x-admin-token)이 필요한가 */
+  settingsProtected: boolean;
+}

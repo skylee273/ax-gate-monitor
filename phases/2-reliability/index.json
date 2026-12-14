@@ -33,7 +33,9 @@
     {
       "step": 4,
       "name": "settings-guard",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/guard.ts(readAdminToken(env) → string | null(앞뒤 공백 뗌, 빈 값은 null) · tokenMatches(expected, given)(길이 다르면 거절, 같으면 crypto.timingSafeEqual) · registerSettingsRoutes(app, { settings, engine, adminToken }): GET · PUT /api/settings, POST /api/insight/refresh, GET /api/meta → { settingsProtected }) + guard.test.ts(17건, fastify.inject) · main.ts는 이 함수로 라우트를 등록하고 SETTINGS_ADMIN_TOKEN이 없으면 시작 때 경고 1줄 · .env.example · packages/shared levels.ts에 ADMIN_TOKEN_HEADER('x-admin-token') · ADMIN_TOKEN_REQUIRED('admin_token_required') · SETTINGS_RANGE(항목별 { min, max, int }, 서버 zod 스키마와 설정 화면이 함께 씀) · types.ts에 ServerMeta, SettingRange · 웹 adminToken.ts(sessionStorage 키 'ax.adminToken': readAdminToken · writeAdminToken · clearAdminToken · adminHeaders(token) · isSendableToken · tokenErrorText) + 테스트 5건 · api.ts ApiError(status) · putSettings(s, token?) · refreshInsight는 보관된 토큰을 함께 보냄 · SettingsDrawer: 401이면 '관리 비밀번호' 칸(.field.admin-pw)을 보여 주고 다시 저장, 틀리면 '관리 비밀번호가 맞지 않습니다'. 결정: 토큰이 설정되면 PUT /api/settings와 POST /api/insight/refresh는 x-admin-token이 같을 때만 통과, 아니면 401 { error: 'admin_token_required' }(message 필드 없음); 조회(GET)와 /api/meta는 항상 열려 있고 /api/meta는 화면에서 아직 쓰지 않는다(화면은 401을 받은 뒤에만 비밀번호를 묻는다). 다른 변경 API(예: POST /api/agents/result)를 보호하려면 guard.ts의 tokenMatches · ADMIN_TOKEN_HEADER를 쓰면 된다(scripts/agents/publish.py가 이미 같은 환경변수 · 머리말로 보낸다). 비밀번호는 저장에 성공했을 때만 sessionStorage에 두고 401이면 지운다; 머리말로 보낼 수 없는 글자(한글 등)는 보내지 않고 바로 '맞지 않습니다'(토큰은 ASCII로 정한다). 보호된 서버에서 비밀번호 없이 인사이트 새로 만들기를 누르면 '관리 비밀번호가 필요합니다. 설정 창에서 저장하면서 입력한 뒤 다시 시도하세요.'가 뜬다(그 자리에서 묻는 칸은 만들지 않음). 설정 화면의 기존 항목 범위를 서버와 같게 맞춤: SLA 1~600분, 경계 50~500%, VOC 배지 1~100건(정수), 급증 배수 1~20배, 출국 임박 15~480분(정수).",
+      "completed_at": "2026-12-15T04:03:17+0900"
     },
     {
       "step": 5,

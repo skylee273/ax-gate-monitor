@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
-import { DEFAULT_SETTINGS, type Settings } from '@ax/shared';
+import { DEFAULT_SETTINGS, SETTINGS_RANGE, type Settings } from '@ax/shared';
 import { SettingsStore } from './settings.js';
 
 let dir: string;
@@ -89,6 +89,18 @@ describe('SettingsStore.save', () => {
     ['medianMin 601', (s) => { s.pickupLead.medianMin = 601; }],
     ['spreadMin 0', (s) => { s.pickupLead.spreadMin = 0; }],
     ['spreadMin 301', (s) => { s.pickupLead.spreadMin = 301; }],
+    ['sla 0.5', (s) => { s.sla.gCon = 0.5; }],
+    ['sla 601', (s) => { s.sla.gCon = 601; }],
+    ['warn 0.49', (s) => { s.thresholds.warn = 0.49; }],
+    ['jam 5.01', (s) => { s.thresholds.jam = 5.01; }],
+    ['warn ≥ jam', (s) => { s.thresholds = { warn: 1.4, jam: 1.4 }; }],
+    ['vocBadgeMin 0', (s) => { s.vocBadgeMin = 0; }],
+    ['vocBadgeMin 101', (s) => { s.vocBadgeMin = 101; }],
+    ['vocBadgeMin 소수', (s) => { s.vocBadgeMin = 2.5; }],
+    ['vocSpikeRatio 0.9', (s) => { s.vocSpikeRatio = 0.9; }],
+    ['vocSpikeRatio 20.1', (s) => { s.vocSpikeRatio = 20.1; }],
+    ['riskWindowMin 14', (s) => { s.riskWindowMin = 14; }],
+    ['riskWindowMin 481', (s) => { s.riskWindowMin = 481; }],
   ];
   it.each(bad)('범위를 벗어난 값은 거절하고 기존 값 · 파일을 바꾸지 않는다: %s', async (_name, mutate) => {
     const store = new SettingsStore(file);
@@ -115,6 +127,28 @@ describe('SettingsStore.save', () => {
     next.targetWaitMin = 120;
     next.pickupLead = { medianMin: 600, spreadMin: 300 };
     await expect(store.save(next)).resolves.toEqual(next);
+  });
+
+  it('기존 항목(SLA · 경계 · VOC · 출국 임박)의 경계값도 받아들인다 — 화면과 함께 쓰는 SETTINGS_RANGE', async () => {
+    expect(SETTINGS_RANGE.sla).toEqual({ min: 1, max: 600, int: false });
+    expect(SETTINGS_RANGE.threshold).toEqual({ min: 0.5, max: 5, int: false });
+    expect(SETTINGS_RANGE.vocBadgeMin).toEqual({ min: 1, max: 100, int: true });
+    expect(SETTINGS_RANGE.vocSpikeRatio).toEqual({ min: 1, max: 20, int: false });
+    expect(SETTINGS_RANGE.riskWindowMin).toEqual({ min: 15, max: 480, int: true });
+    const store = new SettingsStore(file);
+    const lo = clone();
+    lo.sla.gCon = 1;
+    lo.thresholds = { warn: 0.5, jam: 5 };
+    lo.vocBadgeMin = 1;
+    lo.vocSpikeRatio = 1;
+    lo.riskWindowMin = 15;
+    await expect(store.save(lo)).resolves.toEqual(lo);
+    const hi = clone();
+    hi.sla.gCon = 600;
+    hi.vocBadgeMin = 100;
+    hi.vocSpikeRatio = 20;
+    hi.riskWindowMin = 480;
+    await expect(store.save(hi)).resolves.toEqual(hi);
   });
 
   it('저장 후 다시 읽으면 값이 유지된다', async () => {
