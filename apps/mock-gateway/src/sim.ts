@@ -3,6 +3,8 @@
  * - 빌마다 판매형태·경로·출국편을 정하고, 처리상태별 소요시간을 확률적으로 뽑아 B00101H 이력 행을 만든다.
  * - 정체는 "원인"으로 넣는다 (배차 간격 확대, 원패킹 일괄 처리, 세관 지연, 인도장 인력 부족).
  *   결과(체류 증가)는 원인으로부터 자연스럽게 나온다.
+ * - 인도장 대기도 원인에서 나온다: 고객이 오는 시각(실제 출발시각 − 선행시간), 창구 수, 창구당 처리량.
+ *   고객은 온 순서대로 줄을 서고, 물건이 아직 없으면 도착할 때까지 기다린 뒤 줄에 선다.
  * - VOC는 빌의 실제 상태(상품 미도착인데 고객이 인도장에 옴, 출국 임박인데 지연 중, 인도장 줄)로부터
  *   확률적으로 생성한다. 정체 ↔ VOC 상관은 데이터에서 "발견"되어야 한다.
  */
@@ -30,6 +32,19 @@ export const DEFAULT_SCENARIOS: Scenario[] = [
   { id: 'shuttleCon', label: '탑승동 셔틀트레인 연계 지연 (+6분)', from: '13:40', to: '15:20', enabled: true },
 ];
 
+/** 인도장 창구 운영: 창구 수와 창구 하나가 1시간에 처리하는 건수 */
+export interface GateOps { counters: number; perCounterPerHour: number }
+
+/** 인도장별 창구 운영 기본값 — 현장 확인 전 임시값 */
+export const DEFAULT_GATE_OPS: Record<GateCode, GateOps> = {
+  T1E: { counters: 6, perCounterPerHour: 40 },
+  T1W: { counters: 4, perCounterPerHour: 40 },
+  CON: { counters: 3, perCounterPerHour: 40 },
+  T2: { counters: 5, perCounterPerHour: 40 },
+};
+
+const GATES: readonly GateCode[] = ['T1E', 'T1W', 'CON', 'T2'];
+
 export interface SimResult {
   events: { t: number; row: B00101HRow }[];
   headers: Map<string, SaleBillHeader>;
@@ -37,6 +52,21 @@ export interface SimResult {
   bills: number;
   /** 당일 운항편 (계획 출발시각 순). 판매빌 헤더의 FLGT_NO · DPTR_DTTM과 일치한다 */
   flights: FlightRow[];
+  /**
+   * 검증용 정답 (시각 순). 실제 Gateway에는 없는 값이므로 HTTP 응답으로 내보내지 않는다.
+   * 예측 검증 스크립트가 시뮬레이터를 직접 불러서 쓴다.
+   */
+  truth: {
+    /**
+     * 고객이 인도장에 온 시각. 물건이 늦어 받지 못하고 떠난 고객(미인도)도 포함하고,
+     * 끝내 오지 않은 고객(미방문)과 인도장에 물건이 도착하지 않은 빌(판매취소)은 넣지 않는다.
+     */
+    customerArrivals: { t: number; gate: GateCode; billNo: string; flightNo: string }[];
+    /** 물건이 인도장에 도착한 시각 (P13) */
+    goodsArrivals: { t: number; gate: GateCode; billNo: string }[];
+    /** 이 시뮬레이션에 쓴 창구 운영 (시나리오로 줄이기 전 기준값) */
+    gateOps: Record<GateCode, GateOps>;
+  };
 }
 
 /* ───────── RNG ───────── */
@@ -61,7 +91,10 @@ interface SimBill {
   route: Route;
   flight: Flight;
   saleAt: number;
-  pickupAt: number;
+  /** 고객이 인도장에 오는 시각 = 실제 출발시각(지연 반영) − 선행시간 */
+  customerAt: number;
+  /** 창구 줄에 선 시각 = max(고객이 온 시각, 물건 도착). 줄에 서지 못했으면 null */
+  queuedAt: number | null;
   segments: Segment[];
   deliveredAt: number | null;
   vocCount: number;
@@ -164,7 +197,24 @@ export function flightsAsOf(rows: FlightRow[], now: number, opts: { noDelay?: bo
   });
 }
 
-export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?: number; scale?: number } = {}): SimResult {
+/* ───────── 고객 수령 행동 (시뮬레이터 가정) ───────── */
+/**
+ * 선행시간(출국 몇 분 전에 인도장에 오는가, 분). 균등 난수 u(0~1) 하나를 삼각분포(40 · 100 · 165분)로 바꾼다.
+ * 중앙값 약 101분, 약 92%가 60~150분.
+ */
+function leadMinOf(u: number): number {
+  const a = 40, c = 100, b = 165;
+  return u < (c - a) / (b - a) ? a + Math.sqrt(u * (b - a) * (c - a)) : b - Math.sqrt((1 - u) * (b - a) * (b - c));
+}
+/** 판매 직후에는 인도장에 올 수 없다: 고객이 오는 시각의 하한 (판매 후 분) */
+const MIN_AFTER_SALE_MIN = 15;
+/** 출발 이 시간 전까지 물건이 오지 않으면 고객은 포기하고 탑승한다 (분) */
+const GIVE_UP_BEFORE_DEP_MIN = 25;
+
+export function simulateDay(
+  dayMs: number,
+  opts: { scenarios?: Scenario[]; seed?: number; scale?: number; gateOps?: Partial<Record<GateCode, GateOps>> } = {},
+): SimResult {
   const day0 = kstDayStart(dayMs);
   const seed = opts.seed ?? dateSeed(day0);
   const rnd = mulberry32(seed);
@@ -193,6 +243,10 @@ export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?
 
   /* ── 출국편 ── (이 함수의 첫 난수 소비. scheduleFor가 같은 시드로 같은 스케줄을 재현한다) */
   const flights = genFlights(day0, rnd);
+  // 운항 정보(지연 포함)는 별도 RNG로 만들므로 여기서 먼저 만들어도 빌 생성 난수에 영향이 없다
+  const flightRows = toFlightRows(flights, seed);
+  /** 편명 → 실제 출발시각 (지연 반영) */
+  const actualDepOf = new Map(flightRows.map((f) => [f.FLGT_NO, parseDbTime(f.ESTM_DPTR_DTTM ?? f.SCHD_DPTR_DTTM)]));
 
   /* ── 판매 도착률 (시간당) ── */
   const rate = (h: number) => (h < 7 ? 50 : h < 9 ? 130 : h < 12 ? 220 : h < 14 ? 190 : h < 17 ? 230 : h < 20 ? 190 : h < 22 ? 110 : 0) * scale;
@@ -203,6 +257,9 @@ export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?
   let seq = 0;
   const pendingP12: { entry: number; gate: GateCode; finish: (arrive: number) => void }[] = [];
   const workers = Array.from({ length: 40 }, (_, i) => `E${String(10231 + i * 7)}`);
+  type Emit = (time: number, stateId: string, bill: string, loc: string, r?: () => number) => void;
+  /** 인도장에 물건이 도착한 빌. 인도 · 미인도는 모든 빌이 모인 뒤 창구 대기열로 정한다 */
+  const atGate: { b: SimBill; arrived: number; noShow: boolean; emit: Emit }[] = [];
 
   for (let t = at('06:00'); t < at('22:00'); ) {
     const h = Math.floor((t - day0) / 3_600_000);
@@ -223,8 +280,10 @@ export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?
 
     seq += 1;
     const billNo = `B${formatDbTime(day0, 8).slice(2)}${String(seq).padStart(6, '0')}`;
-    const pickupAt = flight.dep - uni(45, 95) * MIN;
-    const b: SimBill = { billNo, saleType, route, flight, saleAt, pickupAt, segments: [], deliveredAt: null, vocCount: 0, lastVocAt: 0 };
+    const leadU = rnd();
+    const actualDep = actualDepOf.get(flight.no) ?? flight.dep;
+    const customerAt = Math.max(actualDep - leadMinOf(leadU) * MIN, saleAt + MIN_AFTER_SALE_MIN * MIN);
+    const b: SimBill = { billNo, saleType, route, flight, saleAt, customerAt, queuedAt: null, segments: [], deliveredAt: null, vocCount: 0, lastVocAt: 0 };
     bills.push(b);
     headers.set(billNo, {
       COMP_CD: '01', STOR_CD: '11', BILL_NO: billNo,
@@ -233,7 +292,7 @@ export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?
       FLGT_NO: flight.no, DEST_NM: flight.dest, DLV_GATE_CD: flight.dlvGate, BRDG_GATE_NO: flight.boardingGate,
     });
 
-    const emit = (time: number, stateId: string, bill: string, loc: string) => {
+    const emit: Emit = (time, stateId, bill, loc, r = rnd) => {
       const prev = b.segments[b.segments.length - 1];
       if (prev) prev.end = time;
       b.segments.push({ start: time, end: Infinity, stateId, bill, loc, cluster: clusterOf(stateId, saleType, loc, flight.dlvGate) });
@@ -241,7 +300,7 @@ export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?
         t: time,
         row: {
           COMP_CD: '01', STOR_CD: '11', BILL_NO: billNo, CHG_HIST_TM: formatDbTime(time),
-          REG_PGM_ID: PGM[stateId] ?? null, FINA_REGR_ID: pick(workers), DATA_CHG_CLS_CD: b.segments.length === 1 ? 'I' : 'U',
+          REG_PGM_ID: PGM[stateId] ?? null, FINA_REGR_ID: workers[Math.floor(r() * workers.length)], DATA_CHG_CLS_CD: b.segments.length === 1 ? 'I' : 'U',
           BILL_BRCD: `${billNo}01`, BILL_PROC_CLS_CD: bill, GOOS_LOC_CLS_CD: loc,
           BOND_RCEP_DT: stateId === 'P04' || stateId === 'P03' ? formatDbTime(time, 8) : null,
         },
@@ -272,36 +331,16 @@ export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?
       }
     };
 
-    /* 인도장 도착 이후: 인도 / 미인도 */
+    /* 인도장 도착: 접수(P13)까지만 여기서 만든다. 인도 / 미인도는 아래 창구 대기열에서 정한다 */
     const finishAtGate = (arrived: number) => {
       emit(arrived, 'P13', '02', '31');
-      const giveUpAt = flight.dep - 25 * MIN;
-      const gateQueue = (t0: number) => (flight.dlvGate === 'T1E' && active('gateT1EStaff', t0) ? uni(6, 18) : uni(1, 5)) * MIN;
-      const ret = (t0: number) => {
-        const reg = t0 + uni(40, 110) * MIN;
-        const cnf = reg + uni(20, 60) * MIN;
-        const center = saleType === '전시통물';
-        emit(reg, 'P16', '06', center ? '52' : '51');
-        emit(cnf, 'P17', '07', center ? '62' : '61');
-        b.segments[b.segments.length - 1].end = cnf + 1;
-      };
-      const delivered = (t1: number) => {
-        b.deliveredAt = t1;
-        emit(t1, 'P14', '04', '41');
-        b.segments[b.segments.length - 1].end = t1 + 1;
-      };
-      if (rnd() < 0.012) {
-        // 탑승구 변경·미방문 등
-        const t1 = Math.max(arrived + 2 * MIN, flight.dep - 15 * MIN);
-        emit(t1, 'P15', '05', '31');
-        ret(t1);
-      } else if (arrived <= pickupAt) delivered(pickupAt + gateQueue(pickupAt));
-      else if (arrived <= giveUpAt) delivered(arrived + uni(2, 6) * MIN + gateQueue(arrived));
-      else {
-        const t1 = arrived + uni(3, 8) * MIN;
-        emit(t1, 'P15', '05', '31');
-        ret(t1);
-      }
+      const noShow = rnd() < 0.012; // 탑승구 변경·미방문 등
+      // 예전에는 인도 · 미인도 시각을 여기서 주 난수로 뽑았다. 그 뒤에 만들어지는 빌 · 보세운송 도착이
+      // 달라지지 않도록 같은 개수의 난수를 소비만 한다 (값은 쓰지 않는다).
+      const oldPickupAt = flight.dep - (45 + 50 * leadU) * MIN;
+      const oldDraws = noShow ? 5 : arrived <= oldPickupAt ? 2 : arrived <= flight.dep - 25 * MIN ? 3 : 6;
+      for (let k = 0; k < oldDraws; k++) rnd();
+      atGate.push({ b, arrived, noShow, emit });
     };
 
     let now = saleAt;
@@ -351,9 +390,72 @@ export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?
   dispatch(pendingP12.filter((p) => p.gate !== 'T2'), (t) => (active('dispatchT1', t) ? 45 : 20), 3, (t) => (active('dispatchT1', t) ? 16 : 34), 13);
   dispatch(pendingP12.filter((p) => p.gate === 'T2'), () => 25, 10, () => 45, 18);
 
+  /* ── 인도장: 창구 대기열 ── (인도장 단계 전용 RNG. 창구 설정을 바꿔도 그 앞 단계는 달라지지 않는다) */
+  const gateRnd = mulberry32((seed ^ 0x2c9d41b7) >>> 0);
+  const gateUni = (a: number, b: number) => a + (b - a) * gateRnd();
+  const gateOps = {} as Record<GateCode, GateOps>;
+  for (const g of GATES) {
+    const o = opts.gateOps?.[g] ?? DEFAULT_GATE_OPS[g];
+    gateOps[g] = { counters: Math.max(1, Math.floor(o.counters)), perCounterPerHour: o.perCounterPerHour };
+  }
+  const truth: SimResult['truth'] = { customerArrivals: [], goodsArrivals: [], gateOps };
+  const staff = scen.get('gateT1EStaff');
+
+  for (const gate of GATES) {
+    const { counters, perCounterPerHour } = gateOps[gate];
+    const serviceMs = (60 / perCounterPerHour) * MIN;
+    // 시나리오: 그 시간대에 T1E 창구 절반(올림)만 연다. 닫힌 창구는 시간대가 끝나야 다음 고객을 받는다
+    const closing = gate === 'T1E' && staff ? { open: Math.ceil(counters / 2), from: at(staff.from), to: at(staff.to) } : null;
+    const freeAt = new Array<number>(counters).fill(-Infinity);
+    const startOn = (i: number, t: number) => {
+      const s = Math.max(freeAt[i], t);
+      return closing && i >= closing.open && s >= closing.from && s < closing.to ? closing.to : s;
+    };
+
+    const list = atGate
+      .filter((x) => x.b.flight.dlvGate === gate)
+      .map((x) => ({ ...x, joinAt: Math.max(x.b.customerAt, x.arrived) }))
+      .sort((x, y) => x.joinAt - y.joinAt || (x.b.billNo < y.b.billNo ? -1 : 1));
+
+    for (const { b, arrived, noShow, emit, joinAt } of list) {
+      const dep = actualDepOf.get(b.flight.no) ?? b.flight.dep;
+      const undelivered = (t1: number) => {
+        emit(t1, 'P15', '05', '31', gateRnd);
+        const reg = t1 + gateUni(40, 110) * MIN;
+        const cnf = reg + gateUni(20, 60) * MIN;
+        const center = b.saleType === '전시통물';
+        emit(reg, 'P16', '06', center ? '52' : '51', gateRnd);
+        emit(cnf, 'P17', '07', center ? '62' : '61', gateRnd);
+        b.segments[b.segments.length - 1].end = cnf + 1;
+      };
+      truth.goodsArrivals.push({ t: arrived, gate, billNo: b.billNo });
+      if (noShow) {
+        undelivered(Math.max(arrived + 2 * MIN, dep - 15 * MIN));
+        continue;
+      }
+      truth.customerArrivals.push({ t: b.customerAt, gate, billNo: b.billNo, flightNo: b.flight.no });
+      if (arrived > dep - GIVE_UP_BEFORE_DEP_MIN * MIN) {
+        // 물건이 너무 늦게 도착 → 고객은 이미 탑승하러 떠남
+        undelivered(arrived + gateUni(3, 8) * MIN);
+        continue;
+      }
+      // 가장 먼저 받을 수 있는 창구로 (온 순서대로)
+      let best = 0;
+      for (let i = 1; i < counters; i++) if (startOn(i, joinAt) < startOn(best, joinAt)) best = i;
+      const done = startOn(best, joinAt) + serviceMs;
+      freeAt[best] = done;
+      b.queuedAt = joinAt;
+      b.deliveredAt = done;
+      emit(done, 'P14', '04', '41', gateRnd);
+      b.segments[b.segments.length - 1].end = done + 1;
+    }
+  }
+  truth.customerArrivals.sort((a, b) => a.t - b.t || (a.billNo < b.billNo ? -1 : 1));
+  truth.goodsArrivals.sort((a, b) => a.t - b.t || (a.billNo < b.billNo ? -1 : 1));
+
   events.sort((a, b) => a.t - b.t || (a.row.BILL_NO < b.row.BILL_NO ? -1 : 1));
   const vocs = simulateVoc(bills, day0, at, rnd, active);
-  return { events, headers, vocs, bills: bills.length, flights: toFlightRows(flights, seed) };
+  return { events, headers, vocs, bills: bills.length, flights: flightRows, truth };
 }
 
 /* ───────── VOC 생성: 빌의 실제 상태 → 확률 ───────── */
@@ -406,7 +508,7 @@ function simulateVoc(
       const hint = pick(GATE_HINT[b.flight.dlvGate]);
 
       // ① 고객은 인도장에 왔는데 상품 미도착 (가장 강한 신호)
-      if (!atGate && m > b.pickupAt && ['P07', 'P08', 'P09', 'P10', 'P11', 'P12'].includes(seg.stateId)) {
+      if (!atGate && m > b.customerAt && ['P07', 'P08', 'P09', 'P10', 'P11', 'P12'].includes(seg.stateId)) {
         if (rnd() < 0.03) {
           push(m, b, 'C', pick([
             `${hint} 왔는데 상품이 아직 안 왔다고 기다리래요`,
@@ -428,11 +530,11 @@ function simulateVoc(
         }
         continue;
       }
-      // ③ 인도장 줄 (인도 대기)
-      if (atGate && m >= b.pickupAt && b.deliveredAt && b.deliveredAt - b.pickupAt > 7 * MIN && m < b.deliveredAt) {
+      // ③ 인도장 줄 (창구 대기)
+      if (atGate && b.queuedAt !== null && b.deliveredAt && m >= b.queuedAt && b.deliveredAt - b.queuedAt > 7 * MIN && m < b.deliveredAt) {
         if (rnd() < 0.02) {
           push(m, b, 'C', pick([
-            `${hint} 줄이 너무 길어요, ${Math.round((m - b.pickupAt) / MIN) + 10}분째 대기 중`,
+            `${hint} 줄이 너무 길어요, ${Math.round((m - b.queuedAt) / MIN) + 10}분째 대기 중`,
             `번호표 순서가 안 맞는 것 같아요 (${hint})`,
             `탑승 마감 임박인데 먼저 받을 수 없나요? ${hint}`,
           ]), 'GATE');

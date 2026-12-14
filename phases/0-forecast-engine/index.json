@@ -12,7 +12,9 @@
     {
       "step": 1,
       "name": "sim-pickup",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/mock-gateway/src/sim.ts 수정(GateOps · DEFAULT_GATE_OPS · simulateDay opts.gateOps(인도장 일부만 줘도 됨) · SimResult.truth{customerArrivals, goodsArrivals, gateOps}), 테스트 apps/mock-gateway/src/sim.test.ts. 결정: 고객이 오는 시각 = max(실제 출발시각(ESTM 있으면 그 시각) − 선행시간, 판매 + 15분), 선행시간은 삼각분포 40·100·165분(중앙값 약 100, 92%가 60~150; 이전 균등 45~95분에서 변경); P14 = 온 순서(max(고객, P13)) FIFO 창구 대기열의 처리 완료 시각(1건 60/perCounterPerHour분, 기본 1.5분); 미방문 1.2%와 '실제 출발 25분 전까지 물건 미도착 → P15' 규칙 유지; customerArrivals는 물건이 늦어 못 받은 고객 포함, 미방문 · 판매취소 제외; goodsArrivals는 P13 전부; truth.gateOps는 시나리오 적용 전 기준값; truth는 HTTP로 내보내지 않음. 인도장 단계는 별도 RNG라 창구 설정을 바꿔도 P13까지 이벤트는 불변이고, P13까지 이벤트는 이전 코드와 동일(해시 테스트). 이벤트 · VOC 수는 당일 24927 · 820, 평시 24565 · 393으로 변경(고객이 일찍 와서 '상품 미도착' VOC 증가). 주의: 기본 창구값에서는 이용률이 낮아 줄이 거의 생기지 않음(gateT1EStaff 시간대 T1E 대기 95% 약 3분, '대기 줄' VOC 0건); 평시 프로필(시드 7777777) 시뮬레이션도 고객은 지연된 출발시각을 따르는데 main.ts는 평시 운항 정보에서 지연을 지우므로 평시 이력으로 선행시간을 구하면 지연편(약 10%)만큼 어긋남.",
+      "completed_at": "2026-12-14T23:58:03+0900"
     },
     {
       "step": 2,
