@@ -40,7 +40,9 @@
     {
       "step": 5,
       "name": "queue-model",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/forecast/queue.ts(simulateQueue(inp: QueueInput): QueueBucket[], 타입 QueueInput{backlog, demand[], counters, perCounterPerHour, bucketMin, targetWaitMin} · QueueBucket{demand, served, backlogEnd, waitMin, requiredCounters}) + 테스트 queue.test.ts(12건). engine.ts · aggregate.ts에는 연결하지 않음. 결정: step 문서의 유체 근사식 그대로(cap = counters × perCounterPerHour × bucketMin/60, waitMin = backlogEnd ÷ 분당 처리량, requiredCounters = max(1, ceil((backlogStart + demand) ÷ (perCounterPerHour × (bucketMin + targetWaitMin)/60)))); 결과 구간 수 = demand 길이(빈 배열이면 []); 인도장 하나 단위라 호출하는 쪽이 인도장별로 forecastPickups의 backlog[gate] · buckets[gate]와 Settings.gates[gate] · targetWaitMin을 넣어 부름; 다음 구간으로 넘기는 잔량은 반올림하지 않은 값이고 served · backlogEnd · waitMin만 반환 때 소수 첫째 자리 반올림(demand는 입력값 그대로, 음수면 0); requiredCounters의 backlogStart는 현재 창구 수로 넘어온 잔량이라 뒤 구간 값은 '그 구간부터 늘렸을 때' 기준이며 구간별로 독립된 값(앞 구간부터 늘렸다면 더 적게 필요); counters · perCounterPerHour · bucketMin이 0 이하 · NaN이면 1로 올리고 음수 backlog · demand · targetWaitMin은 0으로 봄; ceil 전에 1e-9를 빼 부동소수 오차로 한 칸 더 올라가는 것을 막음; waitMin은 반올림 값이라 목표와 0.05분 안쪽으로 걸치면 목표와 같게 보일 수 있음; 물건이 아직 안 와서 못 주는 경우는 반영하지 않음(수요가 오면 창구 처리량만큼 바로 처리된다고 봄). 값은 모두 추정이므로 화면 · API에 낼 때 추정 표기 필요.",
+      "completed_at": "2026-12-15T00:09:32+0900"
     },
     {
       "step": 6,
