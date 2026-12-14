@@ -1,0 +1,36 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "1-forecast-ui",
+  "steps": [
+    {
+      "step": 0,
+      "name": "view-shell",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "forecast-settings-ui",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "gate-forecast-view",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "forecast-evidence",
+      "status": "pending"
+    },
+    {
+      "step": 4,
+      "name": "nextday-view",
+      "status": "pending"
+    },
+    {
+      "step": 5,
+      "name": "map-forecast",
+      "status": "pending"
+    }
+  ]
+}

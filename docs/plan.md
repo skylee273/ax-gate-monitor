@@ -1,7 +1,15 @@
 # 작업 계획 · 2차 (정체 예측)
 
 인터뷰(2026-12-14 2차, [`interview.md`](interview.md))에서 정한 방향을 작업 단위로 나눈 계획입니다.
-각 작업에는 **끝났는지 확인하는 방법**을 붙였습니다. 확인 방법을 통과하지 못하면 끝난 것이 아닙니다.
+이 문서는 전체 방향과 순서를 보는 용도입니다. **실행 단위는 하네스의 `phases/`** 에 step 파일로 나누어 두었습니다
+(`phases/index.json`, 실행: `python3 scripts/execute.py {phase}`).
+
+| 단계 | 하네스 phase |
+|---|---|
+| 1단계 · 예측 엔진 | `phases/0-forecast-engine` |
+| 2단계 · 화면 | `phases/1-forecast-ui` |
+| 3단계 · 믿고 쓸 수 있게 (일일 요약 포함) | `phases/2-reliability` |
+| 4단계 · 실데이터 전환 | Gateway 협의 결과가 나오면 phase로 작성 |
 
 ## 방향
 

@@ -1,0 +1,16 @@
+{
+  "phases": [
+    {
+      "dir": "0-forecast-engine",
+      "status": "pending"
+    },
+    {
+      "dir": "1-forecast-ui",
+      "status": "pending"
+    },
+    {
+      "dir": "2-reliability",
+      "status": "pending"
+    }
+  ]
+}

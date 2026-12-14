@@ -1,0 +1,46 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "2-reliability",
+  "steps": [
+    {
+      "step": 0,
+      "name": "history-store",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "forecast-accuracy",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "voc-masking",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "stale-data",
+      "status": "pending"
+    },
+    {
+      "step": 4,
+      "name": "settings-guard",
+      "status": "pending"
+    },
+    {
+      "step": 5,
+      "name": "daily-summary-api",
+      "status": "pending"
+    },
+    {
+      "step": 6,
+      "name": "daily-summary-view",
+      "status": "pending"
+    },
+    {
+      "step": 7,
+      "name": "deploy-bundle",
+      "status": "pending"
+    }
+  ]
+}

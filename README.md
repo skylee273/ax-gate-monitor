@@ -54,6 +54,30 @@ GATEWAY_MODE=gateway GATEWAY_BASE_URL=https://<gateway> GATEWAY_AUTH_HEADER="Aut
 ```
 규격: [docs/api/gateway-spec.md](docs/api/gateway-spec.md). 환경변수 전체: [.env.example](.env.example)
 
+## 작업 방식 (하네스)
+
+[harness_framework](https://github.com/jha0313/harness_framework)를 설치해 두었습니다. 작업은 `phases/`의 step 파일 단위로 나뉘고, step마다 독립된 Claude 세션이 실행합니다.
+
+| 경로 | 내용 |
+|---|---|
+| `CLAUDE.md`, `docs/PRD.md` · `ARCHITECTURE.md` · `ADR.md` · `UI_GUIDE.md` | 모든 step에 주입되는 규칙 (가드레일) |
+| `phases/index.json` | phase 현황 |
+| `phases/{phase}/index.json`, `step{N}.md` | step 목록과 지시서 (작업 · 완료 확인 명령 · 금지사항) |
+| `.claude/commands/harness.md`, `review.md` | `/harness` 계획 작성 규칙, `/review` 변경 검토 |
+| `scripts/execute.py` | step 순차 실행기 (실패 시 3회 재시도, step마다 커밋) |
+
+```bash
+python3 scripts/execute.py 0-forecast-engine
+```
+
+| phase | step | 내용 |
+|---|---|---|
+| `0-forecast-engine` | 9 | 운항 정보 API, 시뮬레이터 수령 행동, 예측 설정, 도착 · 수령 · 대기열 · 다음 날 예측, 스냅샷 연결, 정확도 검증 |
+| `1-forecast-ui` | 6 | 화면 전환 틀, 설정 입력, 인도장 예측 화면, 근거 표시, 다음 날 계획, 도면 예고 |
+| `2-reliability` | 8 | 이력 저장, 정확도 기록, 개인정보 가리기, 수집 이상 표시, 설정 보호, 일일 요약, 배포 묶음 |
+
+실행기는 `feat-{phase}` 브랜치를 만들어 커밋하고, Claude Code CLI를 권한 확인 없이(`--dangerously-skip-permissions`) 실행합니다. 전체 방향은 [docs/plan.md](docs/plan.md).
+
 ## 정체·원인 판정 방식
 - **체류**: 빌이 현재 처리상태에 들어온 뒤 지난 시간. 구간 평균 체류 ÷ SLA로 원활(≤1.1) · 주의(≤1.4) · 정체(>1.4) — 경계와 SLA는 설정 화면에서 변경
 - **평시 비교**: 같은 시간대의 평시 프로필(10분 간격 표본)과 비교. 시뮬레이터에서는 정체 원인이 없는 하루로 대신함 (실운영: 4주 이력 배치로 교체 예정)

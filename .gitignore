@@ -5,3 +5,9 @@ dist/
 !.env.example
 apps/server/data/
 *.log
+
+# harness 실행 출력
+phases/**/phase*-output.json
+phases/**/step*-output.json
+__pycache__/
+.pytest_cache/

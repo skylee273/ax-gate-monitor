@@ -1,0 +1,51 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "0-forecast-engine",
+  "steps": [
+    {
+      "step": 0,
+      "name": "flight-api",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "sim-pickup",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "forecast-settings",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "arrival-forecast",
+      "status": "pending"
+    },
+    {
+      "step": 4,
+      "name": "pickup-forecast",
+      "status": "pending"
+    },
+    {
+      "step": 5,
+      "name": "queue-model",
+      "status": "pending"
+    },
+    {
+      "step": 6,
+      "name": "nextday-forecast",
+      "status": "pending"
+    },
+    {
+      "step": 7,
+      "name": "snapshot-integration",
+      "status": "pending"
+    },
+    {
+      "step": 8,
+      "name": "backtest",
+      "status": "pending"
+    }
+  ]
+}
