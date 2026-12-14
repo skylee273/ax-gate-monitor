@@ -78,7 +78,9 @@
     {
       "step": 11,
       "name": "trigger",
-      "status": "pending"
+      "status": "completed",
+      "summary": "scripts/agents/watch.py — signature/should_run(순수 함수)/watch/main, runs/watch.log 기록. 30분 주기 + 등급 변화·VOC 급증 시 즉시(최소 5분). VOC 급증 판단은 feed의 context.vocBadgeMin·vocSpikeRatio와 congestion.clusters[].voc.{count1h, baseline}를 읽는다(step 1 agent-feed-api가 이 자리를 내보내야 하며, 없으면 급증 판단만 빼고 note를 남긴다).",
+      "completed_at": "2026-12-15T00:44:06+0900"
     },
     {
       "step": 12,
