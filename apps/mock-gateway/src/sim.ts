@@ -1,0 +1,384 @@
+/**
+ * 하루치 면세 인도 흐름 시뮬레이션.
+ * - 빌마다 판매형태·경로·출국편을 정하고, 처리상태별 소요시간을 확률적으로 뽑아 B00101H 이력 행을 만든다.
+ * - 정체는 "원인"으로 넣는다 (배차 간격 확대, 원패킹 일괄 처리, 세관 지연, 인도장 인력 부족).
+ *   결과(체류 증가)는 원인으로부터 자연스럽게 나온다.
+ * - VOC는 빌의 실제 상태(상품 미도착인데 고객이 인도장에 옴, 출국 임박인데 지연 중, 인도장 줄)로부터
+ *   확률적으로 생성한다. 정체 ↔ VOC 상관은 데이터에서 "발견"되어야 한다.
+ */
+import {
+  clusterOf, formatDbTime, kstDayStart, STANDARD_PATHS,
+  type B00101HRow, type ClusterId, type GateCode, type Route, type SaleBillHeader, type SaleType, type VocRow,
+} from '@ax/shared';
+
+const MIN = 60_000;
+
+export interface Scenario {
+  id: string;
+  label: string;
+  /** 시작·종료 (당일 HH:MM) */
+  from: string;
+  to: string;
+  enabled: boolean;
+}
+
+export const DEFAULT_SCENARIOS: Scenario[] = [
+  { id: 'dispatchT1', label: '통물→T1 보세운송 배차 간격 20분 → 45분 (소형 차량 대체, 적재 34 → 16건)', from: '13:20', to: '15:40', enabled: true },
+  { id: 'onePackBatch', label: '통합물류센터 원패킹 일괄 처리 (처리시간 2.4배)', from: '13:50', to: '15:10', enabled: true },
+  { id: 'customsSlow', label: '세관 면장확정 처리 지연 (1.5배)', from: '13:00', to: '14:30', enabled: true },
+  { id: 'gateT1EStaff', label: 'T1 인도장 동 접수·인도 인력 부족', from: '14:30', to: '16:00', enabled: true },
+  { id: 'shuttleCon', label: '탑승동 셔틀트레인 연계 지연 (+6분)', from: '13:40', to: '15:20', enabled: true },
+];
+
+export interface SimResult {
+  events: { t: number; row: B00101HRow }[];
+  headers: Map<string, SaleBillHeader>;
+  vocs: { t: number; row: VocRow }[];
+  bills: number;
+}
+
+/* ───────── RNG ───────── */
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface Flight { no: string; dest: string; dep: number; dlvGate: GateCode; boardingGate: string }
+
+interface Segment { start: number; end: number; stateId: string; bill: string; loc: string; cluster: ClusterId | null }
+
+interface SimBill {
+  billNo: string;
+  saleType: SaleType;
+  route: Route;
+  flight: Flight;
+  saleAt: number;
+  pickupAt: number;
+  segments: Segment[];
+  deliveredAt: number | null;
+  vocCount: number;
+  lastVocAt: number;
+}
+
+const DESTS: [string, string[]][] = [
+  ['KE', ['뉴욕', '파리', 'LA', '방콕', '싱가포르', '도쿄']],
+  ['OZ', ['프랑크푸르트', '홍콩', '오사카', '시드니', '상하이']],
+  ['7C', ['오사카', '후쿠오카', '다낭', '나리타', '세부']],
+  ['TW', ['후쿠오카', '방콕', '나트랑', '삿포로']],
+  ['LJ', ['나리타', '오키나와', '클라크']],
+  ['ZE', ['나리타', '타이베이', '다낭']],
+  ['JL', ['하네다', '나리타']],
+  ['CX', ['홍콩']],
+];
+
+const PGM: Record<string, string> = {
+  P01: 'SL_SALE_REG', P02: 'WM_PICK_REG', P03: 'WM_PICK_INSP', P04: 'BO_BOND_RCEP', P05: 'BO_RACK_STOR',
+  P06: 'BO_TRNS_DECL_REG', P07: 'BO_TRNS_DECL_CNFM', P08: 'BO_CNTR_CARI', P09: 'BO_RACK_CNTR', P10: 'WM_ONEPACK',
+  P11: 'BO_TRNS_DECL_REG', P12: 'BO_TRNS_DECL_CNFM', P13: 'DL_GATE_RCEP', P14: 'DL_CUST_DLV', P15: 'DL_UNDLV',
+  P16: 'BO_RETN_DECL_REG', P17: 'BO_RETN_DECL_CNFM', CXL: 'SL_SALE_CNCL',
+};
+
+export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?: number; scale?: number } = {}): SimResult {
+  const day0 = kstDayStart(dayMs);
+  const seed = opts.seed ?? Number(formatDbTime(day0, 12).slice(0, 8));
+  const rnd = mulberry32(seed);
+  const scale = opts.scale ?? 1;
+  const scen = new Map((opts.scenarios ?? DEFAULT_SCENARIOS).filter((s) => s.enabled).map((s) => [s.id, s]));
+  const at = (hm: string) => day0 + (+hm.slice(0, 2) * 60 + +hm.slice(3, 5)) * MIN;
+  const active = (id: string, t: number) => {
+    const s = scen.get(id);
+    return !!s && t >= at(s.from) && t < at(s.to);
+  };
+
+  const uni = (a: number, b: number) => a + (b - a) * rnd();
+  /** 평균 m(분)의 감마형(형상 3) 소요시간 — 꼬리가 있는 현실적인 분포 */
+  const dur = (m: number) => {
+    const k = 3;
+    let s = 0;
+    for (let i = 0; i < k; i++) s += -Math.log(1 - rnd());
+    return Math.max(0.5, (s / k) * m) * MIN;
+  };
+  const pick = <T,>(arr: readonly T[]) => arr[Math.floor(rnd() * arr.length)];
+  const nextSlot = (t: number, everyMin: number, offsetMin = 0) => {
+    const base = day0 + offsetMin * MIN;
+    const k = Math.ceil((t - base) / (everyMin * MIN) + 1e-9);
+    return base + k * everyMin * MIN;
+  };
+
+  /* ── 출국편 ── */
+  const flights: Flight[] = [];
+  for (let t = at('07:30'); t < at('23:55'); t += uni(3, 7) * MIN) {
+    const [air, dests] = pick(DESTS);
+    const r = rnd();
+    const dlvGate: GateCode = r < 0.3 ? 'T2' : r < 0.6 ? 'T1E' : r < 0.82 ? 'T1W' : 'CON';
+    const boardingGate = dlvGate === 'T2' ? `T2 ${200 + Math.floor(rnd() * 70)}` : dlvGate === 'CON' ? `T1 ${101 + Math.floor(rnd() * 32)}` : dlvGate === 'T1E' ? `T1 ${30 + Math.floor(rnd() * 21)}` : `T1 ${1 + Math.floor(rnd() * 29)}`;
+    flights.push({ no: `${air}${100 + Math.floor(rnd() * 900)}`, dest: pick(dests), dep: Math.round(t / MIN) * MIN, dlvGate, boardingGate });
+  }
+
+  /* ── 판매 도착률 (시간당) ── */
+  const rate = (h: number) => (h < 7 ? 50 : h < 9 ? 130 : h < 12 ? 220 : h < 14 ? 190 : h < 17 ? 230 : h < 20 ? 190 : h < 22 ? 110 : 0) * scale;
+
+  const bills: SimBill[] = [];
+  const events: SimResult['events'] = [];
+  const headers = new Map<string, SaleBillHeader>();
+  let seq = 0;
+  const pendingP12: { entry: number; gate: GateCode; finish: (arrive: number) => void }[] = [];
+  const workers = Array.from({ length: 40 }, (_, i) => `E${String(10231 + i * 7)}`);
+
+  for (let t = at('06:00'); t < at('22:00'); ) {
+    const h = Math.floor((t - day0) / 3_600_000);
+    const lam = rate(h) / 60; // per minute
+    if (lam <= 0) break;
+    t += (-Math.log(1 - rnd()) / lam) * MIN;
+    const saleAt = Math.round(t / 1000) * 1000;
+
+    const r = rnd();
+    const saleType: SaleType = r < 0.4 ? '대면' : r < 0.65 ? '전시점' : '전시통물';
+    const route: Route = saleType === '전시통물' ? 'viaCenter' : rnd() < 0.3 ? 'viaCenter' : 'direct';
+    // 통물 경유는 출국 3시간 10분 전까지, 점 직행은 1시간 50분 전까지 판매 (운영 정책 가정). 직행은 T1·탑승동 인도장만
+    const minLead = route === 'viaCenter' ? 190 : 110;
+    const candidates = flights.filter((f) => f.dep >= saleAt + minLead * MIN && f.dep <= saleAt + (minLead + 140) * MIN && (route === 'viaCenter' || f.dlvGate !== 'T2'));
+    if (!candidates.length) continue;
+    const flight = candidates[Math.floor(Math.pow(rnd(), 1.3) * candidates.length)];
+    const path = STANDARD_PATHS[saleType][route]!;
+
+    seq += 1;
+    const billNo = `B${formatDbTime(day0, 8).slice(2)}${String(seq).padStart(6, '0')}`;
+    const pickupAt = flight.dep - uni(45, 95) * MIN;
+    const b: SimBill = { billNo, saleType, route, flight, saleAt, pickupAt, segments: [], deliveredAt: null, vocCount: 0, lastVocAt: 0 };
+    bills.push(b);
+    headers.set(billNo, {
+      COMP_CD: '01', STOR_CD: '11', BILL_NO: billNo,
+      SALE_TYPE_CD: saleType === '대면' ? '1' : saleType === '전시점' ? '2' : '3',
+      SALE_DTTM: formatDbTime(saleAt, 14), DPTR_DTTM: formatDbTime(flight.dep, 12),
+      FLGT_NO: flight.no, DEST_NM: flight.dest, DLV_GATE_CD: flight.dlvGate, BRDG_GATE_NO: flight.boardingGate,
+    });
+
+    const emit = (time: number, stateId: string, bill: string, loc: string) => {
+      const prev = b.segments[b.segments.length - 1];
+      if (prev) prev.end = time;
+      b.segments.push({ start: time, end: Infinity, stateId, bill, loc, cluster: clusterOf(stateId, saleType, loc, flight.dlvGate) });
+      events.push({
+        t: time,
+        row: {
+          COMP_CD: '01', STOR_CD: '11', BILL_NO: billNo, CHG_HIST_TM: formatDbTime(time),
+          REG_PGM_ID: PGM[stateId] ?? null, FINA_REGR_ID: pick(workers), DATA_CHG_CLS_CD: b.segments.length === 1 ? 'I' : 'U',
+          BILL_BRCD: `${billNo}01`, BILL_PROC_CLS_CD: bill, GOOS_LOC_CLS_CD: loc,
+          BOND_RCEP_DT: stateId === 'P04' || stateId === 'P03' ? formatDbTime(time, 8) : null,
+        },
+      });
+    };
+
+    /** 처리상태별 체류시간 = 원인 모델 */
+    const stay = (stateId: string, loc: string, now: number): number => {
+      switch (stateId) {
+        case 'P01': return dur(saleType === '전시점' ? 3 : 4);
+        case 'P02': return dur(9);
+        case 'P03': return dur(7);
+        case 'P04': return dur(5);
+        case 'P05': return nextSlot(now, 15) - now + uni(0, 3) * MIN; // 면장 신고 배치 15분
+        case 'P06':
+        case 'P11': {
+          let m = stateId === 'P06' ? 10 : 12;
+          if (active('customsSlow', now)) m *= 1.5;
+          return dur(m);
+        }
+        case 'P07':
+          if (loc === '22') return nextSlot(now, 30, 5) - now + dur(14); // 점→통물 셔틀 30분 간격
+          return nextSlot(now, 15) - now + (8 + uni(0, 3)) * MIN + (flight.dlvGate === 'CON' && active('shuttleCon', now) ? 6 * MIN : 0);
+        case 'P08': return dur(8);
+        case 'P09': return dur(11);
+        case 'P10': return dur(active('onePackBatch', now) ? 16 * 2.4 : 16);
+        default: return dur(5);
+      }
+    };
+
+    /* 인도장 도착 이후: 인도 / 미인도 */
+    const finishAtGate = (arrived: number) => {
+      emit(arrived, 'P13', '02', '31');
+      const giveUpAt = flight.dep - 25 * MIN;
+      const gateQueue = (t0: number) => (flight.dlvGate === 'T1E' && active('gateT1EStaff', t0) ? uni(6, 18) : uni(1, 5)) * MIN;
+      const ret = (t0: number) => {
+        const reg = t0 + uni(40, 110) * MIN;
+        const cnf = reg + uni(20, 60) * MIN;
+        const center = saleType === '전시통물';
+        emit(reg, 'P16', '06', center ? '52' : '51');
+        emit(cnf, 'P17', '07', center ? '62' : '61');
+        b.segments[b.segments.length - 1].end = cnf + 1;
+      };
+      const delivered = (t1: number) => {
+        b.deliveredAt = t1;
+        emit(t1, 'P14', '04', '41');
+        b.segments[b.segments.length - 1].end = t1 + 1;
+      };
+      if (rnd() < 0.012) {
+        // 탑승구 변경·미방문 등
+        const t1 = Math.max(arrived + 2 * MIN, flight.dep - 15 * MIN);
+        emit(t1, 'P15', '05', '31');
+        ret(t1);
+      } else if (arrived <= pickupAt) delivered(pickupAt + gateQueue(pickupAt));
+      else if (arrived <= giveUpAt) delivered(arrived + uni(2, 6) * MIN + gateQueue(arrived));
+      else {
+        const t1 = arrived + uni(3, 8) * MIN;
+        emit(t1, 'P15', '05', '31');
+        ret(t1);
+      }
+    };
+
+    let now = saleAt;
+    let cancelled = false;
+    let queued = false;
+    for (let i = 0; i < path.length; i++) {
+      const [stateId, combo] = path[i];
+      const [bc, lc] = combo.split('/');
+      if (stateId === 'P13') break;
+      emit(now, stateId, bc, lc);
+      if (stateId === 'P12') {
+        // 보세운송 차량 배차 대기열로 (용량 제한) — 아래 dispatch()에서 도착 시각 결정
+        pendingP12.push({ entry: now, gate: flight.dlvGate, finish: finishAtGate });
+        queued = true;
+        break;
+      }
+      if (i <= 2 && rnd() < 0.001) { cancelled = true; break; }
+      now += stay(stateId, lc, now);
+    }
+    if (cancelled) {
+      const last = b.segments[b.segments.length - 1];
+      const cxlAt = now + dur(6);
+      emit(cxlAt, 'CXL', '08', last.loc);
+      b.segments[b.segments.length - 1].end = cxlAt + 1;
+      continue;
+    }
+    if (!queued) finishAtGate(now);
+  }
+
+  /** 통물→인도장 보세운송: 정해진 간격으로 출발, 1회 적재 용량 초과분은 다음 차량으로 이월 */
+  const dispatch = (list: typeof pendingP12, every: (t: number) => number, offsetMin: number, cap: (t: number) => number, travelMin: number) => {
+    list.sort((a, b) => a.entry - b.entry);
+    let i = 0;
+    let t = day0 + offsetMin * MIN;
+    while (i < list.length) {
+      let loaded = 0;
+      const arrive = t + travelMin * MIN * uni(0.85, 1.25); // 같은 차량 = 같은 도착 시각 (하차·스캔 편차만)
+      while (i < list.length && list[i].entry <= t - 2 * MIN && loaded < cap(t)) {
+        list[i].finish(arrive + uni(0, 3) * MIN);
+        i++;
+        loaded++;
+      }
+      t += every(t) * MIN;
+    }
+  };
+  // 시나리오: 차량 1대 정비 → 배차 간격 45분 + 소형 차량(적재 16건)으로 대체
+  dispatch(pendingP12.filter((p) => p.gate !== 'T2'), (t) => (active('dispatchT1', t) ? 45 : 20), 3, (t) => (active('dispatchT1', t) ? 16 : 34), 13);
+  dispatch(pendingP12.filter((p) => p.gate === 'T2'), () => 25, 10, () => 45, 18);
+
+  events.sort((a, b) => a.t - b.t || (a.row.BILL_NO < b.row.BILL_NO ? -1 : 1));
+  const vocs = simulateVoc(bills, day0, at, rnd, active);
+  return { events, headers, vocs, bills: bills.length };
+}
+
+/* ───────── VOC 생성: 빌의 실제 상태 → 확률 ───────── */
+const GATE_HINT: Record<GateCode, string[]> = {
+  T1E: ['T1 동편 인도장', '1터미널 동쪽 인도장', '인도장 동편'],
+  T1W: ['T1 서편 인도장', '1터미널 서쪽 인도장'],
+  CON: ['탑승동 인도장', '탑승동'],
+  T2: ['T2 인도장', '2터미널 인도장', '제2터미널'],
+};
+
+function simulateVoc(
+  bills: SimBill[], day0: number, at: (hm: string) => number, rnd: () => number,
+  active: (id: string, t: number) => boolean,
+): SimResult['vocs'] {
+  const out: SimResult['vocs'] = [];
+  let seq = 0;
+  const pick = <T,>(arr: readonly T[]) => arr[Math.floor(rnd() * arr.length)];
+  const push = (t: number, b: SimBill | null, type: VocRow['VOC_TYPE_CD'], text: string, chOverride?: VocRow['CHNL_CD']) => {
+    seq += 1;
+    const ch: VocRow['CHNL_CD'] = chOverride ?? pick(['APP', 'CALL', 'BOT', 'GATE'] as const);
+    // 빌번호는 로그인 채널(앱·챗봇)일수록 잘 붙음. 콜센터는 편명을 묻는 경우가 많음
+    const withBill = b && rnd() < (ch === 'APP' ? 0.7 : ch === 'BOT' ? 0.55 : ch === 'GATE' ? 0.35 : 0.2);
+    const withFlight = b && !withBill && rnd() < (ch === 'CALL' ? 0.6 : 0.25);
+    out.push({
+      t,
+      row: {
+        VOC_NO: `V${formatDbTime(day0, 8).slice(2)}${String(seq).padStart(5, '0')}`,
+        RCPT_DTTM: formatDbTime(t, 14), CHNL_CD: ch, VOC_TYPE_CD: type, VOC_CONT: text,
+        BILL_NO: withBill ? b!.billNo : null, FLGT_NO: withFlight ? b!.flight.no : null,
+      },
+    });
+    if (b) { b.vocCount += 1; b.lastVocAt = t; }
+  };
+
+  const start = at('06:00'), end = at('23:59');
+  const sorted = [...bills].sort((a, b) => a.saleAt - b.saleAt);
+  let lo = 0;
+  const live: SimBill[] = [];
+  for (let m = start; m < end; m += MIN) {
+    while (lo < sorted.length && sorted[lo].saleAt <= m) live.push(sorted[lo++]);
+    for (let i = live.length - 1; i >= 0; i--) {
+      const b = live[i];
+      const lastSeg = b.segments[b.segments.length - 1];
+      if (lastSeg.end <= m && (b.deliveredAt ?? Infinity) <= m) { live.splice(i, 1); continue; }
+      if (b.vocCount >= 2 || m - b.lastVocAt < 30 * MIN) continue;
+      const seg = b.segments.find((s) => s.start <= m && m < s.end);
+      if (!seg) continue;
+      const atGate = seg.stateId === 'P13';
+      const remain = (b.flight.dep - m) / MIN;
+      const hint = pick(GATE_HINT[b.flight.dlvGate]);
+
+      // ① 고객은 인도장에 왔는데 상품 미도착 (가장 강한 신호)
+      if (!atGate && m > b.pickupAt && ['P07', 'P08', 'P09', 'P10', 'P11', 'P12'].includes(seg.stateId)) {
+        if (rnd() < 0.03) {
+          push(m, b, 'C', pick([
+            `${hint} 왔는데 상품이 아직 안 왔다고 기다리래요`,
+            `탑승 시간이 다가오는데 상품 언제 도착하나요? (${b.flight.no})`,
+            `출발 ${Math.max(20, Math.round(remain / 10) * 10)}분 남았는데 앱에 아직 "운송 중"으로 나와요`,
+            `인도장에서 상품 준비 중이라고만 해요. 비행기 놓칠까 걱정됩니다`,
+          ]), rnd() < 0.5 ? 'GATE' : undefined);
+        }
+        continue;
+      }
+      // ② 출국 임박인데 창고 단계에서 오래 머무름
+      if (!atGate && remain < 140 && m - seg.start > 25 * MIN && ['P02', 'P05', 'P06', 'P09', 'P10', 'P11'].includes(seg.stateId)) {
+        if (rnd() < 0.006) {
+          push(m, b, 'C', pick([
+            `주문 상태가 1시간째 "출고 준비"에서 안 바뀌어요`,
+            `면세품 배송 상태 조회가 안 바뀌네요, 출국 ${Math.round(remain / 60)}시간 전입니다`,
+            `물류센터에서 출고 지연된다는데 시간 안에 받을 수 있나요?`,
+          ]), pick(['APP', 'BOT', 'CALL'] as const));
+        }
+        continue;
+      }
+      // ③ 인도장 줄 (인도 대기)
+      if (atGate && m >= b.pickupAt && b.deliveredAt && b.deliveredAt - b.pickupAt > 7 * MIN && m < b.deliveredAt) {
+        if (rnd() < 0.02) {
+          push(m, b, 'C', pick([
+            `${hint} 줄이 너무 길어요, ${Math.round((m - b.pickupAt) / MIN) + 10}분째 대기 중`,
+            `번호표 순서가 안 맞는 것 같아요 (${hint})`,
+            `탑승 마감 임박인데 먼저 받을 수 없나요? ${hint}`,
+          ]), 'GATE');
+        }
+        continue;
+      }
+      // ④ 일반 문의 (정체와 무관한 배경 VOC)
+      if (rnd() < 0.000025) {
+        const q = atGate
+          ? [`${hint} 위치를 못 찾겠어요`, `${hint} 운영 시간이 어떻게 되나요?`]
+          : seg.cluster === 'shop'
+            ? ['계산 대기 줄이 좀 있었어요', '결제 후 교환 가능한가요?']
+            : ['인도장 위치가 어디인가요?', '여권 정보 변경 가능한가요?'];
+        push(m, b, 'Q', pick(q), pick(['BOT', 'CALL', 'APP'] as const));
+      }
+    }
+    // ⑤ 반입 재수령 문의 (미인도 후속)
+    if (rnd() < 0.006) push(m, null, 'Q', pick(['반입된 상품 재수령 가능한가요?', '미인도 상품 다음 출국 때 받을 수 있나요?']), 'CALL');
+  }
+  void active;
+  return out.sort((a, b) => a.t - b.t);
+}

@@ -1,0 +1,206 @@
+/**
+ * 백엔드 없이 화면을 확인하기 위한 데모 스냅샷 (?fixture=1).
+ * 수치는 디자인 시안의 목업 데이터를 그대로 옮긴 것이며 실제 데이터가 아니다.
+ */
+import {
+  BILL_STATUS_SHORT,
+  CLUSTERS,
+  DEFAULT_SETTINGS,
+  GOODS_LOC_SHORT,
+  PROCESS_STATES,
+  STAGES,
+  levelOf,
+  stageOf,
+  toIsoKst,
+  type ClusterId,
+  type ClusterRow,
+  type ClusterSnapshot,
+  type EventItem,
+  type Level,
+  type SaleType,
+  type Snapshot,
+  type Stage,
+  type VocItem,
+} from '@ax/shared';
+
+type R = [string, string, string, string, number, number];
+const ROWS: Record<ClusterId, R[]> = {
+  shop: [['판매', '대면', '00', '00', 22, 6], ['판매', '전시점', '00', '01', 14, 7], ['Picking', '전시점', '00', '01', 11, 12], ['Picking 검수', '전시점', '00', '11', 9, 10]],
+  shopwh: [['상품보세접수', '대면', '00', '11', 12, 9], ['미래보세 Rack(점)', '대면', '00', '11', 21, 18], ['미래보세 Rack(점)', '전시점', '00', '11', 16, 22], ['최초운송면장등록(점)', '대면', '01', '11', 10, 26], ['최초운송면장등록(점)', '전시점', '01', '11', 9, 27], ['최초운송면장확정(점)', '대면', '02', '22', 6, 14]],
+  tcenter: [['판매', '전시통물', '00', '02', 24, 7], ['Picking', '전시통물', '00', '02', 19, 16], ['Picking 검수', '전시통물', '00', '12', 15, 14], ['점보세운송반입(통물)', '대면', '03', '12', 10, 21], ['점보세운송반입(통물)', '전시점', '03', '12', 8, 21], ['미래보세 Rack(통물)', '대면', '03', '12', 14, 26], ['미래보세 Rack(통물)', '전시통물', '00', '12', 27, 29], ['원패킹(통물)', '대면', '03', '13', 18, 41], ['원패킹(통물)', '전시점', '03', '13', 16, 41], ['원패킹(통물)', '전시통물', '00', '13', 35, 44], ['최초운송면장등록(통물)', '대면', '01', '13', 14, 38], ['최초운송면장등록(통물)', '전시점', '01', '13', 13, 38], ['최초운송면장등록(통물)', '전시통물', '01', '13', 19, 35]],
+  s2g: [['최초운송면장확정(점)', '대면', '02', '21', 21, 28], ['최초운송면장확정(점)', '전시점', '02', '21', 17, 33]],
+  t2g1: [['최초운송면장확정(통물)', '대면', '02', '23', 25, 64], ['최초운송면장확정(통물)', '전시점', '02', '23', 23, 64], ['최초운송면장확정(통물)', '전시통물', '02', '23', 53, 71]],
+  t2g2: [['최초운송면장확정(통물)', '대면', '02', '23', 12, 38], ['최초운송면장확정(통물)', '전시점', '02', '23', 10, 38], ['최초운송면장확정(통물)', '전시통물', '02', '23', 19, 42]],
+  gT1E: [['인도장접수및 Rack', '대면', '02', '31', 46, 72], ['인도장접수및 Rack', '전시점', '02', '31', 38, 78], ['인도장접수및 Rack', '전시통물', '02', '31', 41, 84], ['인도', '전체', '04', '41', 64, 0], ['미인도', '전체', '05', '31', 6, 0], ['인도장면장등록', '전체', '06', '51', 5, 0], ['인도장면장확정', '전체', '07', '61', 3, 0]],
+  gT1W: [['인도장접수및 Rack', '대면', '02', '31', 35, 52], ['인도장접수및 Rack', '전시점', '02', '31', 29, 49], ['인도장접수및 Rack', '전시통물', '02', '31', 24, 58], ['인도', '전체', '04', '41', 48, 0], ['미인도', '전체', '05', '31', 4, 0]],
+  gCon: [['인도장접수및 Rack', '대면', '02', '31', 18, 44], ['인도장접수및 Rack', '전시점', '02', '31', 12, 47], ['인도장접수및 Rack', '전시통물', '02', '31', 14, 52], ['인도', '전체', '04', '41', 22, 0], ['미인도', '전체', '05', '31', 2, 0]],
+  gT2: [['인도장접수및 Rack', '대면', '02', '31', 31, 55], ['인도장접수및 Rack', '전시점', '02', '31', 24, 58], ['인도장접수및 Rack', '전시통물', '02', '31', 29, 68], ['인도', '전체', '04', '41', 48, 0], ['미인도', '전체', '05', '31', 5, 0], ['인도장면장등록', '전체', '06', '52', 8, 0], ['인도장면장확정', '전체', '07', '62', 4, 0]],
+};
+const VOC: Record<ClusterId, [number, number, string[]]> = {
+  shop: [3, 3, ['결제 대기', 'Picking 지연']], shopwh: [2, 2, ['상품 확인']], tcenter: [6, 2, ['배송 상태 조회', '출고 지연']],
+  s2g: [2, 2, ['인도장 위치']], t2g1: [19, 4, ['상품 미도착', '탑승 시간', '대기 안내']], t2g2: [7, 3, ['상품 미도착', '지연 안내']],
+  gT1E: [24, 7, ['대기 줄', '번호표', '탑승 임박']], gT1W: [5, 5, ['인도장 위치']], gCon: [6, 3, ['셔틀 지연', '인도장 위치']], gT2: [11, 6, ['대기 줄', '반입 문의']],
+};
+const HOT: Record<string, [number, number]> = { '원패킹(통물)': [14, 1.1], '최초운송면장확정(통물)': [14.8, 1.25], '최초운송면장등록(통물)': [14.2, 0.8], '인도장접수및 Rack': [15.5, 0.6], '미인도': [16, 0.6], '최초운송면장등록(점)': [13.5, 0.4] };
+
+export function makeFixture(): Snapshot {
+  const s = DEFAULT_SETTINGS;
+  const lv = (r: number): Level => levelOf(r, s.thresholds);
+  const asOfMs = Date.parse('2026-12-14T14:32:07+09:00');
+  const pid = (name: string) => PROCESS_STATES.find((p) => p.name === name)!;
+
+  const clusters: ClusterSnapshot[] = CLUSTERS.map((def) => {
+    const sla = s.sla[def.id];
+    const rows: ClusterRow[] = ROWS[def.id].map(([state, type, bill, loc, n, d]) => {
+      const p = pid(state);
+      return { processStateId: p.id, processState: p.name, stage: stageOf(bill, loc), saleType: type as SaleType | '전체', bill, loc, count: n, avgDwellMin: d || null, level: d ? lv(d / sla) : null };
+    });
+    const active = rows.filter((r) => r.bill !== '04');
+    const wd = rows.filter((r) => r.avgDwellMin);
+    const wn = wd.reduce((a, r) => a + r.count, 0);
+    const dwell = wn ? wd.reduce((a, r) => a + r.count * r.avgDwellMin!, 0) / wn : 0;
+    const ratio = dwell / sla;
+    const seed = def.id.length;
+    return {
+      id: def.id, name: def.name, place: def.place, stage: def.stage, x: def.x, y: def.y, labelOffset: def.labelOffset, diamond: !!def.diamond, sla,
+      count: active.reduce((a, r) => a + r.count, 0), avgDwellMin: dwell, ratio, level: lv(ratio), rows,
+      trend: Array.from({ length: 8 }, (_, i) => ({ hour: 7 + i, avgDwellMin: Math.round(sla * (0.45 + 0.6 * Math.exp(-((i - 7) ** 2) / (4 + (seed % 3))) * Math.min(1.6, ratio) + 0.06 * Math.sin(i * 2 + seed))) })),
+      voc: { count1h: VOC[def.id][0], baseline: VOC[def.id][1], keywords: VOC[def.id][2] },
+      note: '데모 데이터 — 구간 분석 문구는 AI 인사이트에서 생성됩니다.',
+    };
+  });
+  const byId = Object.fromEntries(clusters.map((c) => [c.id, c])) as Record<ClusterId, ClusterSnapshot>;
+  const allRows = clusters.flatMap((c) => c.rows.map((r) => ({ ...r, sla: c.sla })));
+
+  const stages = STAGES.map((name, i) => {
+    const rs = allRows.filter((r) => r.stage === i);
+    const wd = rs.filter((r) => r.avgDwellMin);
+    const wn = wd.reduce((a, r) => a + r.count, 0);
+    const ratio = wn ? wd.reduce((a, r) => a + (r.count * r.avgDwellMin!) / r.sla, 0) / wn : 0;
+    const dwell = wn ? wd.reduce((a, r) => a + r.count * r.avgDwellMin!, 0) / wn : 0;
+    return { stage: i as Stage, name, count: rs.reduce((a, r) => a + r.count, 0), avgDwellMin: dwell, sla: wn ? dwell / (ratio || 1) : 0, ratio, level: lv(ratio) };
+  });
+
+  const NOW = 14;
+  const hours = Array.from({ length: 15 }, (_, i) => 8 + i);
+  const heatRows = PROCESS_STATES.map((p, ri) => {
+    const rs = allRows.filter((r) => r.processStateId === p.id && r.avgDwellMin);
+    const wn = rs.reduce((a, r) => a + r.count, 0);
+    const cur = wn ? rs.reduce((a, r) => a + (r.count * r.avgDwellMin!) / r.sla, 0) / wn : null;
+    return {
+      processStateId: p.id, processState: p.name, stage: p.stage,
+      cells: hours.map((h) => {
+        let r = 0.35 + 0.35 * Math.exp(-((h - 14) ** 2) / 16) + 0.07 * Math.sin(ri * 7.1 + h * 2.3);
+        const hot = HOT[p.name];
+        if (hot) r += hot[1] * Math.exp(-((h - hot[0]) ** 2) / 3.2);
+        if (h === NOW && cur != null) r = cur;
+        return Math.round(r * 100) / 100;
+      }),
+    };
+  });
+
+  const agg = new Map<string, { n: number; w: number; wn: number; st: Stage }>();
+  for (const r of allRows) {
+    const k = `${r.bill}-${r.loc}`;
+    const a = agg.get(k) ?? { n: 0, w: 0, wn: 0, st: r.stage };
+    a.n += r.count;
+    if (r.avgDwellMin) {
+      a.w += (r.count * r.avgDwellMin) / r.sla;
+      a.wn += r.count;
+    }
+    agg.set(k, a);
+  }
+  const cells = [...agg.entries()].map(([k, a]) => {
+    const [bill, loc] = k.split('-');
+    return { bill, loc, count: a.n, stage: a.st, level: a.wn ? lv(a.w / a.wn) : null };
+  });
+
+  const vocList = clusters.map((c) => ({ c, n: c.voc.count1h, base: c.voc.baseline }));
+  const total = vocList.reduce((a, v) => a + v.n, 0);
+  const base = vocList.reduce((a, v) => a + v.base, 0);
+  const jamV = vocList.filter((v) => v.c.level !== 'ok').reduce((a, v) => a + v.n, 0);
+  const xs = vocList.map((v) => v.c.ratio), ys = vocList.map((v) => v.n / v.base);
+  const mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
+  const corr = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / Math.sqrt(xs.reduce((a, x) => a + (x - mx) ** 2, 0) * ys.reduce((a, y) => a + (y - my) ** 2, 0));
+
+  const lagD = [0.8, 0.85, 0.95, 1.1, 1.3, 1.55, 1.75, 1.9, 1.95, 1.94, 1.95, byId.t2g1.ratio];
+  const lagV = [3, 3, 4, 3, 4, 5, 8, 11, 14, 16, 18, 19];
+  const msgs: [ClusterId, VocItem['channel'], VocItem['sentiment'], string, VocItem['matchedBy'], number][] = [
+    ['gCon', '챗봇', '문의', '탑승동 인도장 위치를 못 찾겠어요', 'inferred', 0.72],
+    ['tcenter', '인도장 현장', '부정', '주문 상태가 1시간째 "출고 준비"에서 안 바뀌어요', 'bill', 1],
+    ['t2g1', '앱 리뷰', '부정', '출발 1시간 남았는데 앱에 아직 "운송 중"으로 나와요', 'bill', 1],
+    ['gT2', '챗봇', '문의', '반입된 상품 재수령 가능한가요?', 'inferred', 0.58],
+    ['t2g1', '인도장 현장', '부정', '탑승 시간이 다가오는데 상품 언제 도착하나요?', 'inferred', 0.81],
+    ['gT1E', '콜센터', '부정', '인도장 동편 줄이 너무 길어요, 30분째 대기 중', 'none', 0],
+  ];
+  const feed: VocItem[] = msgs.map(([cid, channel, sentiment, text, matchedBy, confidence], i) => ({
+    id: `V${i}`, at: toIsoKst(asOfMs - i * 41_000), channel, sentiment, text, billNo: matchedBy === 'bill' ? `B2412-${4100 + i}` : null,
+    clusterId: matchedBy === 'none' ? null : cid, matchedBy, confidence, keywords: VOC[cid][2].slice(0, 1),
+  }));
+  const evMsgs: [EventItem['tag'], string][] = [
+    ['이동', 'B2412-9653 원패킹확정(13) → 면장등록(01)'], ['미인도', 'B2412-6789 미인도(05) 전환 · 탑승구 변경'],
+    ['정체', '통물→T1 상차 대기 53건 · 체류 68분'], ['이동', 'B2412-8370 면장확정 · 23 통물→인도장 T1'],
+    ['도착', 'B2412-3934 T1 인도장 동 접수·Rack (31)'], ['인도', 'B2412-1986 고객인도 완료 (04/41) · T2 인도장'],
+    ['주의', 'T1 인도장 동 체류 78분 · SLA 60분 초과'], ['도착', 'B2412-6240 T1 인도장 동 접수·Rack (31)'],
+  ];
+
+  return {
+    asOf: toIsoKst(asOfMs),
+    collector: { lastPollAt: toIsoKst(asOfMs - 20_000), lagSec: 20, mode: 'mock', error: null, billsTracked: 1105 },
+    kpi: { inProcess: allRows.filter((r) => r.bill !== '04').reduce((a, r) => a + r.count, 0), avgLeadMin: Math.round(stages.slice(0, 4).reduce((a, x) => a + x.avgDwellMin, 0)), delivered1h: 182 },
+    clusters,
+    stages,
+    heatmap: { hours, currentHour: NOW, rows: heatRows },
+    matrix: { bills: BILL_STATUS_SHORT, locs: GOODS_LOC_SHORT, cells },
+    voc: {
+      total1h: total, baseline1h: base, vsBaselinePct: Math.round((total / base - 1) * 100), congestedSharePct: Math.round((jamV / total) * 100), correlationR: Math.round(corr * 100) / 100,
+      byCluster: vocList.map((v) => ({ clusterId: v.c.id, count: v.n, baseline: v.base, keywords: v.c.voc.keywords, ratio: v.c.ratio, level: v.c.level })),
+      lag: { clusterId: 't2g1', buckets: lagD.map((d, i) => { const m = 12 * 60 + 40 + i * 10; return { label: `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, dwellRatio: d, voc: lagV[i], level: lv(d) }; }) },
+      feed,
+      mapping: { bill: 31, inferred: 42, none: 12 },
+    },
+    delay: { stageCompare: [{ stage: 0, name: '주문', currentMin: 8, baselineMin: 7 }, { stage: 1, name: '창고작업', currentMin: Math.round(stages[1].avgDwellMin), baselineMin: 26 }, { stage: 2, name: '보세운송신고', currentMin: Math.round(stages[2].avgDwellMin), baselineMin: 33 }, { stage: 3, name: '인도장 대기', currentMin: Math.round(stages[3].avgDwellMin), baselineMin: 58 }] },
+    saleTypes: [{ saleType: '대면', inProcess: 212, avgLeadMin: 52 }, { saleType: '전시점', inProcess: 168, avgLeadMin: 64 }, { saleType: '전시통물', inProcess: 241, avgLeadMin: 118 }],
+    undelivered: { total: 17, byGate: (['gT1E', 'gT1W', 'gCon', 'gT2'] as ClusterId[]).map((id) => ({ clusterId: id, name: byId[id].name, count: byId[id].rows.find((r) => r.bill === '05')?.count ?? 0 })), returnRegistered: 13, returnConfirmed: 7 },
+    departureRisk: {
+      windowMin: 120, total: 23,
+      items: [
+        { flightNo: 'KE081', depTime: '15:40', remainMin: 68, dest: '뉴욕', gate: 'T2 252', location: '통물→T2 보세운송', count: 4 },
+        { flightNo: 'OZ102', depTime: '15:55', remainMin: 83, dest: '도쿄', gate: 'T1 28', location: '통물센터 원패킹', count: 3 },
+        { flightNo: '7C1301', depTime: '16:05', remainMin: 93, dest: '오사카', gate: 'T1 113', location: '통물→T1 상차 대기', count: 5 },
+        { flightNo: 'TW213', depTime: '16:10', remainMin: 98, dest: '후쿠오카', gate: 'T1 120', location: '면장등록(통물)', count: 2 },
+        { flightNo: 'KE657', depTime: '16:25', remainMin: 113, dest: '방콕', gate: 'T2 236', location: '통물→T2 보세운송', count: 6 },
+        { flightNo: 'LJ201', depTime: '16:30', remainMin: 118, dest: '나리타', gate: 'T1 43', location: '점미래보세 Rack', count: 3 },
+      ],
+    },
+    events: evMsgs.map(([tag, message], i) => ({ at: toIsoKst(asOfMs - i * 23_000), tag, message })),
+    insight: {
+      generatedAt: toIsoKst(asOfMs - 120_000), source: 'llm', model: 'claude-opus-5-5',
+      headline: { title: `통물→T1 보세운송 체류 ${Math.round(byId.t2g1.avgDwellMin)}분 (SLA ${byId.t2g1.sla}분)`, clusterId: 't2g1' },
+      summary: '원패킹(13) 적체분이 14시대에 일괄 면장확정되면서 인도장행 차량 대기가 누적되고 있습니다. T1 인도장 동으로 정체가 전이되는 중입니다.',
+      causes: [
+        { title: '보세운송 배차 간격 확대', detail: `통물→T1 20분 → 45분, 체류 ${Math.round(byId.t2g1.avgDwellMin)}분`, sharePct: 41 },
+        { title: '원패킹 적체 후 일괄 면장확정', detail: '14시대 확정 건 평시 2.1배', sharePct: 27 },
+        { title: 'T1 출발편 집중', detail: '14–16시 58편, 4주 평균 +31%', sharePct: 19 },
+        { title: '세관 면장확정 대기', detail: '01→02 평균 38분', sharePct: 13 },
+      ],
+      actions: [
+        { title: '통물→T1 보세운송 1회 추가 배차', expectedEffect: '예상 체류 68 → 41분' },
+        { title: '원패킹 인력 2명 재배치', expectedEffect: '15:30 T1 인도장 동 정체 전이 차단' },
+      ],
+      cards: [
+        { tone: 'jam', title: '정체 발생 약 20분 후 VOC 급증', metric: '19건 · 평시 4건', body: '통물→T1 체류가 SLA 140%를 넘긴 13:30 이후 20분 뒤부터 "상품 미도착" VOC가 늘었습니다. 체류가 10분 늘 때마다 VOC는 약 2.4건 증가합니다.' },
+        { tone: 'warn', title: '인도장 동 VOC의 62%는 상류 지연 원인', metric: '24건', body: '"대기 줄·탑승 임박" VOC 빌을 추적하면 대부분 통물→T1 지연분입니다. 인도장 인력 증원보다 보세운송 추가 배차가 VOC 감소에 더 효과적입니다.' },
+        { tone: 'info', title: '앱 상태 미갱신이 문의를 키움', metric: '문의 31%', body: '면장확정(02)·23 상태가 앱에서 "운송 중"으로만 보여 위치 문의가 몰립니다. 예상 도착 시각을 노출하면 문의성 VOC 감소가 예상됩니다.' },
+      ],
+      clusterNotes: {
+        shop: '14시 대면 판매 피크로 판매 직후 Picking 대기가 소폭 늘었으나 SLA 이내입니다.',
+        shopwh: '면장등록(01) 단계 체류가 평시 대비 +6분. 세관 면장확정 처리 대기 영향입니다.',
+        tcenter: '원패킹(13) 체류 41~44분으로 SLA 2배. 14시대 면장등록 건이 평시 대비 2.1배 몰려 일괄 처리 중입니다.',
+        t2g1: '배차 간격이 평시 20분에서 45분으로 늘어 면장확정(23) 빌이 상차 대기 중입니다. 1회 추가 배차 시 체류 68→41분 예상.',
+        gT1E: '통물→T1 지연분 도착이 15시 전후 집중 예상. 접수·Rack 인력 1명 추가 권고.',
+      },
+    },
+    settings: s,
+  };
+}

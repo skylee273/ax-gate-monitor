@@ -1,0 +1,56 @@
+import { toIsoKst, type Snapshot } from '@ax/shared';
+import type { Conn } from '../api';
+import { num } from '../format';
+
+const STALE_SEC = 180;
+
+export function Header({ snap, now, conn, onSettings }: { snap: Snapshot | null; now: number; conn: Conn; onSettings: () => void }) {
+  const col = snap?.collector;
+  const stale = !!col && (!!col.error || col.lagSec > STALE_SEC);
+  const disconnected = conn === 'error' || conn === 'connecting';
+  const live = !!snap && !stale && !disconnected;
+  const iso = toIsoKst(now);
+  const tip = col?.error
+    ? `수집 오류: ${col.error}`
+    : stale
+      ? `마지막 수집 ${col?.lastPollAt ?? '-'} · 지연 ${col?.lagSec}초`
+      : disconnected
+        ? '서버 스트림 재연결 중'
+        : `마지막 수집 ${col?.lastPollAt ?? '-'} · 추적 빌 ${num(col?.billsTracked ?? 0)}건`;
+
+  return (
+    <header className="header">
+      <div className="col" style={{ gap: 2 }}>
+        <div className="title">
+          인천공항 면세 인도 흐름
+          {col?.mode === 'mock' && (
+            <span className="badge" style={{ background: 'oklch(0.95 0.03 295)', color: 'oklch(0.45 0.12 295)' }}>
+              시뮬레이터
+            </span>
+          )}
+        </div>
+        <div className="subtitle">주문 → 창고작업 → 보세운송신고 → 인도장 대기 → 수령 · 빌상태 × 상품위치 기준 실시간 집계</div>
+      </div>
+      <div className="kpis">
+        <div className="kpi"><span>처리 중 빌</span><span>{snap ? num(snap.kpi.inProcess) : '—'}</span></div>
+        <div className="kpi"><span>평균 리드타임</span><span>{snap ? `${num(snap.kpi.avgLeadMin)}분` : '—'}</span></div>
+        <div className="kpi"><span>1시간 인도</span><span>{snap ? num(snap.kpi.delivered1h) : '—'}</span></div>
+        <div className="live" title={tip}>
+          <span className="led" style={{ background: live ? 'var(--jam)' : 'oklch(0.7 0.01 250)', animation: live ? 'blink 1.4s infinite' : 'none' }} />
+          <span className="mono" style={{ fontWeight: 600, fontSize: 11, letterSpacing: 1, color: live ? 'var(--jam-t)' : 'var(--muted)' }}>
+            {live ? 'LIVE' : stale ? `수집 지연 ${col?.lagSec ?? '?'}초` : col?.error ? '수집 오류' : '연결 중'}
+          </span>
+          <span className="mono" style={{ fontWeight: 500, fontSize: 13 }}>
+            {iso.slice(0, 10)} {iso.slice(11, 19)}
+          </span>
+        </div>
+        <button className="gear" onClick={onSettings} aria-label="설정" title="정체 기준 · SLA 설정">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+  );
+}

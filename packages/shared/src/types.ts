@@ -1,0 +1,213 @@
+import type { ClusterId, GateCode } from './clusters.js';
+import type { SaleType, Stage } from './codes.js';
+
+/* ───────────── API Gateway DTO (docs/api/gateway-spec.md) ───────────── */
+
+/** B00101H 보세_빌위치변경이력 — 컬럼명 원본 유지 */
+export interface B00101HRow {
+  COMP_CD: string;
+  STOR_CD: string;
+  BILL_NO: string;
+  /** YYYYMMDDHH24MISS + 2자리 (KST) */
+  CHG_HIST_TM: string;
+  REG_PGM_ID: string | null;
+  FINA_REGR_ID: string | null;
+  DATA_CHG_CLS_CD: string | null;
+  BILL_BRCD: string | null;
+  BILL_PROC_CLS_CD: string;
+  GOOS_LOC_CLS_CD: string;
+  BOND_RCEP_DT: string | null;
+}
+
+/** 판매빌 헤더 — ⚠ 가정 스키마 (실제 테이블 수령 전) */
+export interface SaleBillHeader {
+  COMP_CD: string;
+  STOR_CD: string;
+  BILL_NO: string;
+  /** 1 대면 · 2 전시점 · 3 전시통물 */
+  SALE_TYPE_CD: '1' | '2' | '3';
+  SALE_DTTM: string;
+  /** 출국 예정일시 YYYYMMDDHH24MI */
+  DPTR_DTTM: string | null;
+  FLGT_NO: string | null;
+  DEST_NM: string | null;
+  /** 인도장 */
+  DLV_GATE_CD: GateCode | null;
+  BRDG_GATE_NO: string | null;
+}
+
+/** 사내 VOC — ⚠ 가정 스키마 (실제 테이블 수령 전). 빌번호는 없을 수 있음 */
+export interface VocRow {
+  VOC_NO: string;
+  /** YYYYMMDDHH24MISS */
+  RCPT_DTTM: string;
+  /** APP 앱 리뷰 · CALL 콜센터 · BOT 챗봇 · GATE 인도장 현장 */
+  CHNL_CD: 'APP' | 'CALL' | 'BOT' | 'GATE';
+  /** C 불만 · Q 문의 · P 칭찬 */
+  VOC_TYPE_CD: 'C' | 'Q' | 'P';
+  VOC_CONT: string;
+  BILL_NO: string | null;
+  FLGT_NO: string | null;
+}
+
+export interface Page<T> {
+  items: T[];
+  /** 다음 요청에 그대로 넘기는 불투명 커서 */
+  nextCursor: string;
+  hasMore: boolean;
+  /** 게이트웨이 기준 조회 시각 (ISO, KST 오프셋) */
+  asOf: string;
+}
+
+/* ───────────── 대시보드 스냅샷 DTO (server → web) ───────────── */
+
+export type Level = 'ok' | 'warn' | 'jam';
+
+export interface Settings {
+  /** 구간별 SLA(분) */
+  sla: Record<ClusterId, number>;
+  /** ratio 경계: ok ≤ warn < … ≤ jam < 정체 */
+  thresholds: { warn: number; jam: number };
+  /** VOC 배지 노출 최소 건수 */
+  vocBadgeMin: number;
+  /** 평시 대비 이 배수 초과면 VOC 배지 빨강 */
+  vocSpikeRatio: number;
+  /** 출국 임박 리스크 기준(분) */
+  riskWindowMin: number;
+}
+
+export interface ClusterRow {
+  processStateId: string;
+  processState: string;
+  stage: Stage;
+  saleType: SaleType | '미상' | '전체';
+  bill: string;
+  loc: string;
+  count: number;
+  /** 평균 체류(분). 인도·미인도·반입 행은 null */
+  avgDwellMin: number | null;
+  level: Level | null;
+}
+
+export interface ClusterSnapshot {
+  id: ClusterId;
+  name: string;
+  place: string;
+  stage: Stage;
+  x: number;
+  y: number;
+  labelOffset: number;
+  diamond: boolean;
+  sla: number;
+  /** 체류 빌 (04 고객인도 제외) */
+  count: number;
+  avgDwellMin: number;
+  ratio: number;
+  level: Level;
+  rows: ClusterRow[];
+  /** 최근 8시간 시간대별 평균 체류(분), 오래된 것부터 */
+  trend: { hour: number; avgDwellMin: number | null }[];
+  voc: { count1h: number; baseline: number; keywords: string[] };
+  note: string;
+}
+
+export interface StageSummary {
+  stage: Stage;
+  name: string;
+  /** 수령 단계는 최근 1시간 인도 건수 */
+  count: number;
+  avgDwellMin: number;
+  sla: number;
+  ratio: number;
+  level: Level;
+}
+
+export interface VocItem {
+  id: string;
+  at: string;
+  channel: '앱 리뷰' | '콜센터' | '챗봇' | '인도장 현장';
+  sentiment: '부정' | '문의' | '긍정';
+  text: string;
+  billNo: string | null;
+  clusterId: ClusterId | null;
+  /** bill: 빌번호로 당시 위치 매핑 · inferred: 키워드·시각·편명 추정 · none: 매핑 불가 */
+  matchedBy: 'bill' | 'inferred' | 'none';
+  confidence: number;
+  keywords: string[];
+}
+
+export interface EventItem {
+  at: string;
+  tag: '정체' | '주의' | '해소' | '이동' | '도착' | '인도' | '미인도';
+  message: string;
+}
+
+export interface InsightCard {
+  tone: 'jam' | 'warn' | 'info';
+  title: string;
+  metric: string;
+  body: string;
+}
+
+export interface Insight {
+  generatedAt: string;
+  source: 'llm' | 'rule';
+  model: string | null;
+  headline: { title: string; clusterId: ClusterId | null };
+  summary: string;
+  causes: { title: string; detail: string; sharePct: number }[];
+  actions: { title: string; expectedEffect: string }[];
+  cards: InsightCard[];
+  clusterNotes: Partial<Record<ClusterId, string>>;
+  error?: string;
+}
+
+export interface Snapshot {
+  asOf: string;
+  /** 마지막 수집 성공 시각과 수집 지연 */
+  collector: { lastPollAt: string | null; lagSec: number; mode: 'mock' | 'gateway'; error: string | null; billsTracked: number };
+  kpi: { inProcess: number; avgLeadMin: number; delivered1h: number };
+  clusters: ClusterSnapshot[];
+  stages: StageSummary[];
+  heatmap: {
+    hours: number[];
+    currentHour: number;
+    rows: { processStateId: string; processState: string; stage: Stage; cells: (number | null)[] }[];
+  };
+  matrix: {
+    bills: [string, string][];
+    locs: [string, string][];
+    cells: { bill: string; loc: string; count: number; stage: Stage; level: Level | null }[];
+  };
+  voc: {
+    total1h: number;
+    baseline1h: number;
+    vsBaselinePct: number;
+    /** 정체·주의 구간으로 매핑된 VOC 비중(%) */
+    congestedSharePct: number;
+    /** 구간별 (체류/SLA) vs (VOC/평시) Pearson r */
+    correlationR: number | null;
+    byCluster: { clusterId: ClusterId; count: number; baseline: number; keywords: string[]; ratio: number; level: Level }[];
+    lag: { clusterId: ClusterId; buckets: { label: string; dwellRatio: number | null; voc: number; level: Level | null }[] };
+    feed: VocItem[];
+    mapping: { bill: number; inferred: number; none: number };
+  };
+  delay: {
+    stageCompare: { stage: Stage; name: string; currentMin: number; baselineMin: number }[];
+  };
+  saleTypes: { saleType: SaleType; inProcess: number; avgLeadMin: number }[];
+  undelivered: {
+    total: number;
+    byGate: { clusterId: ClusterId; name: string; count: number }[];
+    returnRegistered: number;
+    returnConfirmed: number;
+  };
+  departureRisk: {
+    windowMin: number;
+    total: number;
+    items: { flightNo: string; depTime: string; remainMin: number; dest: string; gate: string; location: string; count: number }[];
+  };
+  events: EventItem[];
+  insight: Insight | null;
+  settings: Settings;
+}

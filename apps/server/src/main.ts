@@ -1,0 +1,99 @@
+/**
+ * 정체 분석 서버
+ *
+ * 환경변수 (.env.example 참고)
+ *   PORT=4000
+ *   GATEWAY_MODE=mock | gateway        mock이면 평시 기준선도 시뮬레이터에서 받음
+ *   GATEWAY_BASE_URL=http://localhost:4100
+ *   GATEWAY_AUTH_HEADER="Authorization: Bearer ..."
+ *   POLL_INTERVAL_SEC=60               Gateway 증분 조회 주기 (1분 지연 허용 합의)
+ *   BACKFILL_FROM=YYYYMMDDHH24MISSFF   최초 백필 시작 (기본: 오늘 06:00)
+ *   INSIGHT_MODE=auto | llm | rule     auto: AI 우선, 실패 시 규칙 기반
+ *   INSIGHT_MODEL=claude-opus-5-5
+ *   INSIGHT_EFFORT=high
+ *   INSIGHT_INTERVAL_MIN=10
+ *   ANTHROPIC_API_KEY=...              (또는 ant auth login 프로필)
+ */
+import cors from '@fastify/cors';
+import Fastify from 'fastify';
+import { ZodError } from 'zod';
+import type { Snapshot } from '@ax/shared';
+import { Engine } from './engine.js';
+import { GatewayClient } from './gateway.js';
+import { InsightService } from './insight.js';
+import { SettingsStore } from './settings.js';
+
+const env = process.env;
+const PORT = Number(env.PORT ?? 4000);
+const MODE = (env.GATEWAY_MODE ?? 'mock') as 'mock' | 'gateway';
+const BASE = env.GATEWAY_BASE_URL ?? 'http://localhost:4100';
+
+const settings = new SettingsStore(env.SETTINGS_FILE ?? new URL('../data/settings.json', import.meta.url).pathname);
+await settings.load();
+
+const engine = new Engine({
+  gateway: new GatewayClient({ baseUrl: BASE, authHeader: env.GATEWAY_AUTH_HEADER }),
+  baselineGateway: MODE === 'mock' ? new GatewayClient({ baseUrl: BASE, profile: 'normal' }) : null,
+  mode: MODE,
+  pollMs: Number(env.POLL_INTERVAL_SEC ?? 60) * 1000,
+  backfillFrom: env.BACKFILL_FROM ?? null,
+  settings,
+  insight: new InsightService({
+    mode: (env.INSIGHT_MODE ?? 'auto') as 'auto' | 'llm' | 'rule',
+    model: env.INSIGHT_MODEL ?? 'claude-opus-5-5',
+    effort: (env.INSIGHT_EFFORT ?? 'high') as 'low' | 'medium' | 'high',
+  }),
+  insightIntervalMs: Number(env.INSIGHT_INTERVAL_MIN ?? 10) * 60_000,
+});
+
+const app = Fastify({ logger: false });
+await app.register(cors, { origin: true });
+
+app.get('/api/health', async () => ({ ok: true, snapshot: !!engine.snapshot, asOf: engine.snapshot?.asOf ?? null }));
+
+app.get('/api/snapshot', async (_req, reply) => {
+  if (!engine.snapshot) return reply.status(503).send({ message: '초기 수집 중입니다' });
+  return engine.snapshot;
+});
+
+/** SSE: 수집 주기마다 스냅샷 전체를 푸시 */
+app.get('/api/stream', (req, reply) => {
+  reply.hijack();
+  const res = reply.raw;
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+  const send = (s: Snapshot) => res.write(`event: snapshot\ndata: ${JSON.stringify(s)}\n\n`);
+  if (engine.snapshot) send(engine.snapshot);
+  engine.on('snapshot', send);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+  req.raw.on('close', () => {
+    clearInterval(ping);
+    engine.off('snapshot', send);
+  });
+});
+
+app.get('/api/settings', async () => settings.get());
+app.put('/api/settings', async (req, reply) => {
+  try {
+    const saved = await settings.save(req.body);
+    engine.onSettingsChanged();
+    return saved;
+  } catch (e) {
+    if (e instanceof ZodError) return reply.status(400).send({ message: e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(', ') });
+    throw e;
+  }
+});
+
+app.post('/api/insight/refresh', async (_req, reply) => {
+  try {
+    return await engine.refreshInsight();
+  } catch (e) {
+    return reply.status(502).send({ message: e instanceof Error ? e.message : String(e) });
+  }
+});
+
+/** 원인 추정용 파생 신호 (디버깅·검증용) */
+app.get('/api/signals', async () => engine.signals());
+
+await app.listen({ port: PORT, host: '0.0.0.0' });
+console.log(`[server] http://localhost:${PORT} · gateway=${MODE} ${BASE}`);
+await engine.start();

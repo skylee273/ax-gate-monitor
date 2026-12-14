@@ -1,0 +1,140 @@
+import { STAGE_SHORT, STAGES, type Snapshot, type Stage } from '@ax/shared';
+import { num } from '../format';
+import { C, HEAT_PAL, LV, STAGE_C, heatIdx } from '../theme';
+
+export function Heatmap({ heat }: { heat: Snapshot['heatmap'] }) {
+  const cols = heat.hours.length;
+  const futureFrom = heat.hours.findIndex((h) => h > heat.currentHour);
+  return (
+    <div className="card col" style={{ gap: 6 }}>
+      <div className="hd" style={{ marginBottom: 4 }}>
+        <span className="ttl">처리상태 × 시간대 체류 히트맵</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, color: C.muted }}>
+          <span style={{ marginRight: 2 }}>SLA 대비 낮음</span>
+          {HEAT_PAL.map((p) => (
+            <span key={p} style={{ width: 14, height: 8, borderRadius: 2, background: p }} />
+          ))}
+          <span style={{ marginLeft: 2 }}>높음{futureFrom >= 0 ? ` · ${heat.hours[futureFrom]}시 이후 예측` : ''}</span>
+        </div>
+      </div>
+      <div className="scroll-x">
+        <div className="col" style={{ gap: 2, ['--cols' as string]: cols }}>
+          <div className="heat-grid">
+            <span />
+            {heat.hours.map((h) => (
+              <span
+                key={h}
+                className="mono"
+                style={{ fontSize: 9.5, textAlign: 'center', color: h === heat.currentHour ? 'oklch(0.2 0.015 250)' : C.text3, fontWeight: h === heat.currentHour ? 700 : 500 }}
+              >
+                {String(h).padStart(2, '0')}
+              </span>
+            ))}
+          </div>
+          {heat.rows.map((r) => (
+            <div key={r.processStateId} className="heat-grid">
+              <span style={{ fontSize: 11, color: 'oklch(0.35 0.015 250)', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ width: 3, height: 11, borderRadius: 1, background: STAGE_C[r.stage] }} />
+                {r.processState}
+              </span>
+              {r.cells.map((v, i) => {
+                const h = heat.hours[i];
+                return (
+                  <div
+                    key={h}
+                    className="cell"
+                    title={`${r.processState} ${h}시 · ${v == null ? '데이터 없음' : `SLA ${Math.round(v * 100)}%`}${h > heat.currentHour ? ' (예측)' : ''}`}
+                    style={{
+                      background: v == null ? 'oklch(0.985 0.002 250)' : HEAT_PAL[heatIdx(v)],
+                      opacity: h > heat.currentHour ? 0.5 : 1,
+                      outline: h === heat.currentHour ? '1.5px solid oklch(0.25 0.015 250)' : 'none',
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+      <StageKeys />
+    </div>
+  );
+}
+
+function StageKeys() {
+  return (
+    <div style={{ display: 'flex', gap: '4px 12px', marginTop: 6, fontSize: 10, color: C.muted, flexWrap: 'wrap' }}>
+      {STAGES.map((n, i) => (
+        <span key={n} style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <span style={{ width: 3, height: 10, borderRadius: 1, background: STAGE_C[i as Stage] }} />
+          {n}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function Matrix({ mx }: { mx: Snapshot['matrix'] }) {
+  const byKey = new Map(mx.cells.map((c) => [`${c.bill}-${c.loc}`, c]));
+  const cols = mx.locs.length;
+  return (
+    <div className="card col" style={{ gap: 6 }}>
+      <div className="hd" style={{ marginBottom: 4 }}>
+        <span className="ttl">빌상태 × 상품위치</span>
+        <span className="sub">체류 빌 건수 · 테두리 = 체류 상태 · 하단 = 구분</span>
+      </div>
+      <div className="scroll-x">
+        <div className="col" style={{ gap: 2, ['--cols' as string]: cols }}>
+          <div className="mx-grid mono" style={{ fontSize: 9, lineHeight: 1.25, color: C.muted, fontWeight: 500 }}>
+            <span />
+            {mx.locs.map(([code, name]) => (
+              <span key={code} style={{ textAlign: 'center' }}>
+                {code}
+                <br />
+                <span style={{ fontFamily: 'var(--sans)' }}>{name}</span>
+              </span>
+            ))}
+          </div>
+          {mx.bills.map(([code, name]) => (
+            <div key={code} className="mx-grid" style={{ alignItems: 'stretch' }}>
+              <span style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
+                <span className="mono" style={{ fontSize: 9.5, color: C.text3, fontWeight: 500 }}>{code}</span>
+                {name}
+              </span>
+              {mx.locs.map(([lc, lname]) => {
+                const a = byKey.get(`${code}-${lc}`);
+                if (!a || a.count === 0)
+                  return <div key={lc} className="mx-cell" style={{ background: 'oklch(0.985 0.002 250)', border: '1px solid oklch(0.96 0.003 250)' }} />;
+                const L = a.level ? LV[a.level] : null;
+                return (
+                  <div
+                    key={lc}
+                    className="mx-cell"
+                    title={`${code} ${name} × ${lc} ${lname} · ${num(a.count)}건${L ? ` · ${L.t}` : ''}`}
+                    style={{ background: L ? L.bg : 'oklch(0.97 0.004 250)', border: L ? `1.5px solid ${L.c}` : '1px solid oklch(0.88 0.005 250)' }}
+                  >
+                    <span className="mono" style={{ fontWeight: 700, fontSize: 10.5, lineHeight: 1, color: 'oklch(0.22 0.015 250)' }}>{num(a.count)}</span>
+                    <span style={{ fontSize: 8.5, lineHeight: 1, color: STAGE_C[a.stage] }}>{STAGE_SHORT[a.stage]}</span>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--line2)', fontSize: 10.5, color: 'oklch(0.5 0.012 250)' }}>
+        {[
+          ['주문', '00 매출 + 00 매장/01 점창고/02 통물창고'],
+          ['보세운송신고', '02 면장확정 + 21/23 →인도장'],
+          ['인도장 대기', '02 면장확정 + 31 인도장'],
+          ['수령', '04 고객인도 + 41 고객'],
+          ['창고작업', '그 외 전체'],
+        ].map(([k, v]) => (
+          <span key={k}>
+            <b style={{ color: 'oklch(0.3 0.015 250)' }}>{k}</b> {v}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

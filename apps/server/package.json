@@ -1,0 +1,8 @@
+{
+  "name": "@ax/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "tsx watch src/main.ts", "start": "tsx src/main.ts" },
+  "dependencies": { "@anthropic-ai/sdk": "^1.20.0", "@ax/shared": "*", "@fastify/cors": "^11.0.0", "fastify": "^5.2.0", "zod": "^4.0.0" }
+}

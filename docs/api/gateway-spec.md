@@ -1,0 +1,63 @@
+# API Gateway 연동 규격 (요청안 v0.1)
+
+정체 분석 서버가 API Gateway에서 받아올 데이터 규격입니다. **우리가 설계해서 요청**하는 안이며,
+`apps/mock-gateway`가 이 규격대로 응답하므로 실제 API가 나오면 `GATEWAY_BASE_URL`만 바꾸면 됩니다.
+
+## 공통
+- 인증: Gateway 표준 (예: `Authorization: Bearer <token>` 또는 `x-api-key`) — 서버는 `GATEWAY_AUTH_HEADER` 환경변수로 헤더를 그대로 붙임
+- 시각: DB 원본 문자열(`YYYYMMDDHH24MISS[FF]`, KST) 그대로. 응답 `asOf`는 ISO-8601(+09:00)
+- 페이지 응답 공통 형태
+  ```json
+  { "items": [...], "nextCursor": "opaque", "hasMore": true, "asOf": "2026-12-14T14:32:10+09:00" }
+  ```
+- 오류: HTTP 4xx/5xx + `{ "code": "...", "message": "..." }`. 429 시 `Retry-After` 헤더
+
+## 1. 빌 위치변경 이력 증분 조회 (B00101H) — 필수
+
+`GET /v1/bond/bill-loc-hist`
+
+| 파라미터 | 필수 | 설명 |
+|---|---|---|
+| `from` | 첫 호출 | `CHG_HIST_TM` 하한(포함). 예: `2026121406000000` |
+| `cursor` | 이후 호출 | 직전 응답의 `nextCursor` (from보다 우선) |
+| `limit` | | 페이지 크기. 기본 1000, 최대 5000 |
+
+### 대용량 대비 요구사항 (DB 부하)
+1. **키셋 페이지네이션**: `ORDER BY CHG_HIST_TM, BILL_NO` + `WHERE (CHG_HIST_TM, BILL_NO) > (:t, :k)` — OFFSET 금지
+2. **인덱스**: `(CHG_HIST_TM, BILL_NO)` 인덱스 필요 (없으면 DBA 협의). 전체 스캔 금지
+3. **안전 지연**: `CHG_HIST_TM <= SYSDATE - 30초` 까지만 반환 → 늦게 커밋되는 행 누락 방지
+4. **필요 컬럼만**: 아래 11개 컬럼만 SELECT
+5. 호출 주기: 분석 서버가 **60초마다 1회**(빈 페이지면 다음 주기까지 대기). 1분 지연 허용 합의
+6. 최초 기동 시 당일 06:00부터 백필 (한 번만, 페이지 단위)
+
+### 응답 items (B00101H 원본 컬럼명)
+| 컬럼 | 설명 |
+|---|---|
+| COMP_CD, STOR_CD, BILL_NO | 빌 키 |
+| CHG_HIST_TM | 변경이력시간 (정렬 키) |
+| BILL_PROC_CLS_CD | 빌상태 (00~08) |
+| GOOS_LOC_CLS_CD | 상품위치 (00~62) |
+| REG_PGM_ID, FINA_REGR_ID | 처리상태 구분 · 작업자 분석용 |
+| DATA_CHG_CLS_CD | 데이터변경구분 (I/U/D — 값 목록 확인 필요) |
+| BILL_BRCD, BOND_RCEP_DT | 보조 |
+
+## 2. 판매빌 헤더 일괄 조회 — ⚠ 테이블 미확정 (가정)
+
+`POST /v1/sales/bill-headers` · body `{ "billNos": ["B261214000123", ...] }` (최대 500건)
+
+응답: `SaleBillHeader[]` — `SALE_TYPE_CD`(1 대면/2 전시점/3 전시통물), `SALE_DTTM`, `DPTR_DTTM`(출국 예정),
+`FLGT_NO`, `DEST_NM`, `DLV_GATE_CD`(인도장 T1E/T1W/CON/T2), `BRDG_GATE_NO`
+
+> 이 테이블이 없으면: 판매형태는 이력의 판매 행 위치(00/01/02)로 추정 가능, **인도장·출국편은 추정 불가** → 도면의 보세운송·인도장 구간과 출국 임박 리스크가 비활성화됨.
+
+## 3. VOC 증분 조회 — ⚠ 테이블 미확정 (가정)
+
+`GET /v1/voc?from=YYYYMMDDHH24MISS&cursor=&limit=`
+
+응답 items: `VOC_NO, RCPT_DTTM, CHNL_CD(APP/CALL/BOT/GATE), VOC_TYPE_CD(C 불만/Q 문의/P 칭찬), VOC_CONT, BILL_NO?, FLGT_NO?`
+
+- `BILL_NO`가 있으면: 접수 시각 당시 그 빌의 위치(구간)로 **직접 매핑**
+- 없으면: 본문 키워드 · 편명 · 접수 시각 · 채널로 구간을 **추정 매핑**하고 신뢰도(0~1)를 함께 표시
+
+## 타입 정의
+`packages/shared/src/types.ts` — `B00101HRow`, `SaleBillHeader`, `VocRow`, `Page<T>`

@@ -1,0 +1,75 @@
+import { useCallback, useMemo, useState } from 'react';
+import { toIsoKst, type ClusterId, type Insight } from '@ax/shared';
+import { api, isFixture, useServerClock, useSnapshot } from './api';
+import { AirportMap, useEscape } from './components/AirportMap';
+import { DelayCause, DepartureRisk, EventLog, SaleTypesUndelivered } from './components/BottomPanels';
+import { Header } from './components/Header';
+import { Heatmap, Matrix } from './components/HeatMatrix';
+import { SettingsDrawer } from './components/SettingsDrawer';
+import { SidePanel } from './components/SidePanel';
+import { VocInsight } from './components/VocInsight';
+
+const newer = (a: Insight | null, b: Insight | null) => {
+  if (!a) return b;
+  if (!b) return a;
+  return Date.parse(b.generatedAt) > Date.parse(a.generatedAt) ? b : a;
+};
+
+export function App() {
+  const { snap, setSnap, conn, demo, offsetRef } = useSnapshot();
+  const now = useServerClock(offsetRef);
+  const [selId, setSelId] = useState<ClusterId | null>(null);
+  const [mapH, setMapH] = useState(560);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [insightOverride, setInsightOverride] = useState<Insight | null>(null);
+
+  const clear = useCallback(() => setSelId(null), []);
+  useEscape(clear);
+  const select = useCallback((id: ClusterId) => {
+    setSelId(id);
+    // 모바일·태블릿에서는 도면이 화면 밖일 수 있으므로 도면으로 스크롤
+    if (window.innerWidth < 1280) document.querySelector('.map')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  const insight = useMemo(() => newer(snap?.insight ?? null, insightOverride), [snap?.insight, insightOverride]);
+  const selected = snap?.clusters.find((c) => c.id === selId) ?? null;
+
+  const refreshInsight = useCallback(async () => {
+    if (isFixture()) {
+      if (insight) setInsightOverride({ ...insight, generatedAt: toIsoKst(now) });
+      return;
+    }
+    setInsightOverride(await api.refreshInsight());
+  }, [insight, now]);
+
+  return (
+    <div className="app" style={{ ['--map-h' as string]: `${mapH}px` }}>
+      <Header snap={snap} now={now} conn={conn} onSettings={() => setSettingsOpen(true)} />
+      {demo && <div className="banner">백엔드에 연결되지 않아 데모 데이터(디자인 시안 목업)를 표시합니다. 실제 집계가 아닙니다.</div>}
+      {!snap ? (
+        <div className="card full" style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
+          {conn === 'error' ? '서버에 연결할 수 없습니다. 분석 서버(:4000)가 실행 중인지 확인하세요.' : '실시간 집계를 불러오는 중…'}
+        </div>
+      ) : (
+        <>
+          <AirportMap clusters={snap.clusters} settings={snap.settings} selectedId={selId} onSelect={select} onClear={clear} onHeight={setMapH} />
+          <SidePanel snap={snap} insight={insight} selected={selected} onSelect={select} onClear={clear} />
+          <div className="row2">
+            <Heatmap heat={snap.heatmap} />
+            <Matrix mx={snap.matrix} />
+          </div>
+          <VocInsight snap={snap} insight={insight} onSelect={select} />
+          <div className="row4">
+            <DelayCause snap={snap} insight={insight} onRefresh={refreshInsight} />
+            <SaleTypesUndelivered snap={snap} />
+            <DepartureRisk risk={snap.departureRisk} />
+            <EventLog events={snap.events} />
+          </div>
+        </>
+      )}
+      {settingsOpen && snap && (
+        <SettingsDrawer initial={snap.settings} onClose={() => setSettingsOpen(false)} onSaved={(s) => setSnap({ ...snap, settings: s })} />
+      )}
+    </div>
+  );
+}
