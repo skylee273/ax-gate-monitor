@@ -5,7 +5,9 @@
     {
       "step": 0,
       "name": "flight-api",
-      "status": "pending"
+      "status": "completed",
+      "summary": "FlightRow(packages/shared/src/types.ts, ⚠ 가정 스키마) · GET /v1/flights?date=YYYYMMDD(docs/api/gateway-spec.md 4절, apps/mock-gateway/src/main.ts) · GatewayClient.flights(date)(apps/server/src/gateway.ts) · sim.ts에 SimResult.flights, scheduleFor(dayMs, seed?), flightsAsOf(rows, now, {noDelay}) 추가, 테스트 apps/mock-gateway/src/sim.test.ts. 결정: 편명은 하루 안에서 유일(겹치면 번호 +1, 난수 추가 소비 없음 → 빌·이벤트 수 불변)하므로 FLGT_NO로 조인 가능; scheduleFor(당일)은 SimResult.flights와 동일; 지연(~10%, 15~60분)은 별도 RNG로 정하고 하루 시작부터 알려진 것으로 단순화, CNL은 생성 안 함; 지연은 운항 정보에만 있고 빌의 수령·인도 시각(pickupAt)에는 아직 반영되지 않음; SimResult.flights의 상태는 SCH/DLY뿐이고 DEP는 flightsAsOf(조회 시각)가 계산; profile=normal은 ESTM_DPTR_DTTM이 모두 null.",
+      "completed_at": "2026-12-14T23:52:16+0900"
     },
     {
       "step": 1,

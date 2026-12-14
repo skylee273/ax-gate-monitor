@@ -7,8 +7,8 @@
  *   확률적으로 생성한다. 정체 ↔ VOC 상관은 데이터에서 "발견"되어야 한다.
  */
 import {
-  clusterOf, formatDbTime, kstDayStart, STANDARD_PATHS,
-  type B00101HRow, type ClusterId, type GateCode, type Route, type SaleBillHeader, type SaleType, type VocRow,
+  clusterOf, formatDbTime, kstDayStart, parseDbTime, STANDARD_PATHS,
+  type B00101HRow, type ClusterId, type FlightRow, type GateCode, type Route, type SaleBillHeader, type SaleType, type VocRow,
 } from '@ax/shared';
 
 const MIN = 60_000;
@@ -35,6 +35,8 @@ export interface SimResult {
   headers: Map<string, SaleBillHeader>;
   vocs: { t: number; row: VocRow }[];
   bills: number;
+  /** 당일 운항편 (계획 출발시각 순). 판매빌 헤더의 FLGT_NO · DPTR_DTTM과 일치한다 */
+  flights: FlightRow[];
 }
 
 /* ───────── RNG ───────── */
@@ -84,9 +86,87 @@ const PGM: Record<string, string> = {
   P16: 'BO_RETN_DECL_REG', P17: 'BO_RETN_DECL_CNFM', CXL: 'SL_SALE_CNCL',
 };
 
+/* ───────── 운항편 ───────── */
+const hmAt = (day0: number, hm: string) => day0 + (+hm.slice(0, 2) * 60 + +hm.slice(3, 5)) * MIN;
+const dateSeed = (day0: number) => Number(formatDbTime(day0, 8));
+
+/**
+ * 하루 출국편 생성. 난수 호출 순서는 기존 simulateDay의 출국편 루프와 같다 (빌 · 이벤트 수 유지).
+ * 편명이 겹치면 난수를 더 쓰지 않고 번호를 1씩 올려 하루 안에서 유일하게 만든다.
+ */
+function genFlights(day0: number, rnd: () => number): Flight[] {
+  const uni = (a: number, b: number) => a + (b - a) * rnd();
+  const pick = <T,>(arr: readonly T[]) => arr[Math.floor(rnd() * arr.length)];
+  const flights: Flight[] = [];
+  const used = new Set<string>();
+  for (let t = hmAt(day0, '07:30'); t < hmAt(day0, '23:55'); t += uni(3, 7) * MIN) {
+    const [air, dests] = pick(DESTS);
+    const r = rnd();
+    const dlvGate: GateCode = r < 0.3 ? 'T2' : r < 0.6 ? 'T1E' : r < 0.82 ? 'T1W' : 'CON';
+    const boardingGate = dlvGate === 'T2' ? `T2 ${200 + Math.floor(rnd() * 70)}` : dlvGate === 'CON' ? `T1 ${101 + Math.floor(rnd() * 32)}` : dlvGate === 'T1E' ? `T1 ${30 + Math.floor(rnd() * 21)}` : `T1 ${1 + Math.floor(rnd() * 29)}`;
+    let num = 100 + Math.floor(rnd() * 900);
+    while (used.has(`${air}${num}`)) num = num >= 999 ? 100 : num + 1;
+    const no = `${air}${num}`;
+    used.add(no);
+    flights.push({ no, dest: pick(dests), dep: Math.round(t / MIN) * MIN, dlvGate, boardingGate });
+  }
+  return flights;
+}
+
+/** 지연 비율과 지연 폭(분) — 시뮬레이터 가정 */
+const DELAY_RATE = 0.1;
+const DELAY_MIN: [number, number] = [15, 60];
+
+/**
+ * 내부 편 목록 → 운항 정보 행. 지연은 빌 생성과 섞이지 않게 별도 RNG(시드에서 파생)로 정한다.
+ * 상태는 조회 시각과 무관한 계획 기준(SCH/DLY)이며, 출발 여부는 flightsAsOf가 계산한다.
+ */
+function toFlightRows(flights: Flight[], seed: number): FlightRow[] {
+  const rnd = mulberry32((seed ^ 0x5f17a3c1) >>> 0);
+  return flights.map((f) => {
+    // 편마다 난수 2개를 항상 소비 (지연 여부, 지연 폭) → 앞 편의 지연 여부가 뒤 편에 영향을 주지 않는다
+    const delayed = rnd() < DELAY_RATE;
+    const lateMin = DELAY_MIN[0] + Math.floor(rnd() * (DELAY_MIN[1] - DELAY_MIN[0] + 1));
+    return {
+      FLGT_NO: f.no,
+      DPTR_DT: formatDbTime(f.dep, 8),
+      SCHD_DPTR_DTTM: formatDbTime(f.dep, 12),
+      ESTM_DPTR_DTTM: delayed ? formatDbTime(f.dep + lateMin * MIN, 12) : null,
+      TMNL_CD: f.dlvGate === 'T2' ? 'T2' : f.dlvGate === 'CON' ? 'CON' : 'T1',
+      BRDG_GATE_NO: f.boardingGate,
+      FLGT_STAT_CD: delayed ? 'DLY' : 'SCH',
+      DEST_NM: f.dest,
+    };
+  });
+}
+
+/**
+ * 날짜별 운항 스케줄. 시드를 생략하면 날짜 시드(simulateDay 기본값과 같음)를 쓰므로,
+ * 같은 날짜 · 같은 시드의 simulateDay(...).flights와 같은 결과를 준다. 다음 날 예측용.
+ */
+export function scheduleFor(dayMs: number, seed?: number): FlightRow[] {
+  const day0 = kstDayStart(dayMs);
+  const s = seed ?? dateSeed(day0);
+  return toFlightRows(genFlights(day0, mulberry32(s)), s);
+}
+
+/**
+ * 조회 시각(now, epoch ms) 기준 운항 상태를 채운 사본을 돌려준다.
+ * 출발시각(변경이 있으면 변경 시각)이 지났으면 DEP, 아니면 지연 여부에 따라 DLY/SCH. 결항(CNL)은 그대로.
+ * noDelay: 변경 출발시각을 지운 스케줄 (시뮬레이터 평시 프로필).
+ */
+export function flightsAsOf(rows: FlightRow[], now: number, opts: { noDelay?: boolean } = {}): FlightRow[] {
+  return rows.map((f) => {
+    const estm = opts.noDelay ? null : f.ESTM_DPTR_DTTM;
+    if (f.FLGT_STAT_CD === 'CNL') return { ...f, ESTM_DPTR_DTTM: estm };
+    const dep = parseDbTime(estm ?? f.SCHD_DPTR_DTTM);
+    return { ...f, ESTM_DPTR_DTTM: estm, FLGT_STAT_CD: now >= dep ? 'DEP' : estm ? 'DLY' : 'SCH' };
+  });
+}
+
 export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?: number; scale?: number } = {}): SimResult {
   const day0 = kstDayStart(dayMs);
-  const seed = opts.seed ?? Number(formatDbTime(day0, 12).slice(0, 8));
+  const seed = opts.seed ?? dateSeed(day0);
   const rnd = mulberry32(seed);
   const scale = opts.scale ?? 1;
   const scen = new Map((opts.scenarios ?? DEFAULT_SCENARIOS).filter((s) => s.enabled).map((s) => [s.id, s]));
@@ -111,15 +191,8 @@ export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?
     return base + k * everyMin * MIN;
   };
 
-  /* ── 출국편 ── */
-  const flights: Flight[] = [];
-  for (let t = at('07:30'); t < at('23:55'); t += uni(3, 7) * MIN) {
-    const [air, dests] = pick(DESTS);
-    const r = rnd();
-    const dlvGate: GateCode = r < 0.3 ? 'T2' : r < 0.6 ? 'T1E' : r < 0.82 ? 'T1W' : 'CON';
-    const boardingGate = dlvGate === 'T2' ? `T2 ${200 + Math.floor(rnd() * 70)}` : dlvGate === 'CON' ? `T1 ${101 + Math.floor(rnd() * 32)}` : dlvGate === 'T1E' ? `T1 ${30 + Math.floor(rnd() * 21)}` : `T1 ${1 + Math.floor(rnd() * 29)}`;
-    flights.push({ no: `${air}${100 + Math.floor(rnd() * 900)}`, dest: pick(dests), dep: Math.round(t / MIN) * MIN, dlvGate, boardingGate });
-  }
+  /* ── 출국편 ── (이 함수의 첫 난수 소비. scheduleFor가 같은 시드로 같은 스케줄을 재현한다) */
+  const flights = genFlights(day0, rnd);
 
   /* ── 판매 도착률 (시간당) ── */
   const rate = (h: number) => (h < 7 ? 50 : h < 9 ? 130 : h < 12 ? 220 : h < 14 ? 190 : h < 17 ? 230 : h < 20 ? 190 : h < 22 ? 110 : 0) * scale;
@@ -280,7 +353,7 @@ export function simulateDay(dayMs: number, opts: { scenarios?: Scenario[]; seed?
 
   events.sort((a, b) => a.t - b.t || (a.row.BILL_NO < b.row.BILL_NO ? -1 : 1));
   const vocs = simulateVoc(bills, day0, at, rnd, active);
-  return { events, headers, vocs, bills: bills.length };
+  return { events, headers, vocs, bills: bills.length, flights: toFlightRows(flights, seed) };
 }
 
 /* ───────── VOC 생성: 빌의 실제 상태 → 확률 ───────── */

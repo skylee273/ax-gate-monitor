@@ -50,6 +50,25 @@ export interface VocRow {
   FLGT_NO: string | null;
 }
 
+/**
+ * 항공편 운항 정보 — ⚠ 가정 스키마 (실제 테이블 · 연계 수령 전).
+ * 하루 안에서 FLGT_NO는 겹치지 않는다고 가정한다 (키: DPTR_DT + FLGT_NO).
+ */
+export interface FlightRow {
+  FLGT_NO: string;
+  /** 출발 예정일 YYYYMMDD (KST) */
+  DPTR_DT: string;
+  /** 계획 출발시각 YYYYMMDDHH24MI */
+  SCHD_DPTR_DTTM: string;
+  /** 변경 출발시각. 변경이 없으면 null */
+  ESTM_DPTR_DTTM: string | null;
+  TMNL_CD: 'T1' | 'CON' | 'T2';
+  BRDG_GATE_NO: string | null;
+  /** SCH 예정 · DLY 지연 · DEP 출발 · CNL 결항 */
+  FLGT_STAT_CD: 'SCH' | 'DLY' | 'DEP' | 'CNL';
+  DEST_NM: string | null;
+}
+
 export interface Page<T> {
   items: T[];
   /** 다음 요청에 그대로 넘기는 불투명 커서 */
