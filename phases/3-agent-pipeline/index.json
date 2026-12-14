@@ -38,7 +38,9 @@
     {
       "step": 5,
       "name": "root-cause-skill",
-      "status": "pending"
+      "status": "completed",
+      "summary": "`.claude/skills/root-cause/SKILL.md` + `scripts/agents/tests/test_root_cause.py` 생성 (pytest scripts/agents 338개 통과, lint_skill 종료 코드 0; npm typecheck·test는 이 step에서 실행하지 않음; skill을 Claude로 실제 실행해 보지는 않음 — 형식 · 내용 검사만; 스크립트는 새로 만들거나 고치지 않음). skill 결정: 읽는 파일은 in/shared/* + in/{congestion,signals,forecast,voc.classified,voc.samples}.json + (있을 때만) in/feedback.json, 쓰는 파일은 out/analysis.json 하나; stale: true면 다른 입력을 읽지 않고 headline '수집 지연으로 판단 보류' · findings/actions/requests 빈 목록 · caveats 1줄만 씀; 막힌 곳이 없으면 headline '특이사항 없음 …'과 빈 목록; forecast가 available:false면 예고 항목 · 창구 조치 없이 진행. evidence 경로 형식(verify_numbers.lookup이 풀어야 함, source 파일 이름은 path에 넣지 않음): `clusters[id=t2g1].ratio`, `dispatch.t2g1.recentMedianIntervalMin`(목록이면 clusterId로 찾음), `processTime[stateId=P10].ratio`, `gates.T1E.peak.waitMin`(목록이면 gate로 찾음), `gates.T1E.today[start=<입력의 start 그대로>].waitMin`, `byCluster[clusterId=gT1E].count` · `.types.wait`; 근거 하나에 값 하나, value는 반올림 없이 그대로; actions[].basis는 `source.path` 꼴(예: forecast.gates.T1E.peak). 문장 속 숫자는 입력 값만(배수 · 차이 · 개수 · 기대 효과 · 입력에 없는 시각 금지, 시각은 start · depTime의 HH:MM). 확신: 독립 신호 2개 이상 0.7 이상 / 1개 0.4~0.6 / 어긋나면 0.4 미만 + alternatives, 추정 신호만이면 0.8 이하. feedback.json은 형식이 정해지지 않아 '문제 목록(문장 또는 where가 있는 객체)'으로만 다룸 — 형식과 05 in/에 넣는 일(workdir.audit 허용 포함)은 orchestrator step 몫.",
+      "completed_at": "2026-12-15T00:11:32+0900"
     },
     {
       "step": 6,
