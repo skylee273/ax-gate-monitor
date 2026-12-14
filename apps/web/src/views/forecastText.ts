@@ -1,4 +1,4 @@
-import type { GateForecast, Level } from '@ax/shared';
+import type { ForecastBucket, GateForecast, Level } from '@ax/shared';
 import { timeHm } from '../format';
 
 /**
@@ -18,8 +18,10 @@ export function horizonText(g: GateForecast): string {
 }
 
 /**
- * 권고 한 줄. 모든 수치는 추정값이며 `peak`(대기가 가장 긴 구간)의 값을 그대로 옮긴다.
- * 필요 창구 수는 "그 구간부터 늘렸을 때" 기준이다 — 화면에서 문장 옆에 따로 밝힌다.
+ * 권고 한 줄. 모든 수치는 추정값이며 스냅샷 값을 그대로 옮긴다.
+ * "HH:MM부터"는 대기가 목표를 넘기 시작하는 구간(`firstOverStart`), 최대 대기와 필요 창구 수는 `peak`(대기가 가장 긴 구간)의 값이다.
+ * 두 구간이 다르면 최대 대기 앞에 peak 구간 시각을 붙이고, 같으면 시각을 한 번만 쓴다.
+ * 필요 창구 수는 "peak 구간부터 늘렸을 때" 기준이다 — 화면에서 문장 옆에 따로 밝힌다.
  * emphasis는 화면에서 굵게 보일 부분(text 안의 문자열)이다.
  */
 export function recommendation(g: GateForecast, targetWaitMin: number): { tone: Level; text: string; emphasis: string | null; shortBy: number } {
@@ -27,7 +29,9 @@ export function recommendation(g: GateForecast, targetWaitMin: number): { tone: 
   if (!p) {
     return { tone: 'ok', text: `${horizonText(g)} 대기 ${min(targetWaitMin)}분 이내 예상 · 현재 창구 ${g.counters}개로 충분`, emphasis: null, shortBy: 0 };
   }
-  const head = `${timeHm(p.start)}부터 대기 ${min(p.waitMin)}분 예상`;
+  const over = firstOverStart(g) ?? p.start;
+  const peakAt = over === p.start ? '' : `${timeHm(p.start)} `;
+  const head = `${timeHm(over)}부터 대기 목표 초과 예상 · ${peakAt}최대 ${min(p.waitMin)}분`;
   const shortBy = Math.max(0, p.requiredCounters - g.counters);
   if (shortBy === 0) {
     return { tone: p.level, text: `${head} · 필요 창구 ${p.requiredCounters}개 (현재 ${g.counters}개로 충분)`, emphasis: null, shortBy };
@@ -59,3 +63,23 @@ export function pickGate(gates: GateForecast[], g: string | undefined): GateFore
 
 /** 필요 창구 수가 현재 창구 수보다 클 때 붙이는 차이 ('+2'). 아니면 빈 문자열 */
 export const counterGap = (required: number, counters: number): string => (required > counters ? `+${required - counters}` : '');
+
+const dec = (n: number, digits: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: digits });
+
+/**
+ * 계산 기준 한 줄: '창구 4개 × 시간당 40건 = 30분에 80건 처리'.
+ * 설정값(창구 수 · 창구당 시간당 처리 건수)을 한 구간 처리량으로 환산한 것이며 예측 계산이 아니다.
+ */
+export function capacityText(g: GateForecast, bucketMin: number): string {
+  const perBucket = g.counters * g.perCounterPerHour * (bucketMin / 60);
+  return `창구 ${g.counters}개 × 시간당 ${g.perCounterPerHour}건 = ${bucketMin}분에 ${dec(perBucket, 1)}건 처리`;
+}
+
+/**
+ * 예상 대기 칸의 근거(title): '대기 건수 64건 ÷ 분당 처리량 4건 = 16분 (추정)'.
+ * 분당 처리량은 설정값의 단위 환산(창구 수 × 시간당 처리 건수 ÷ 60)이고, 결과는 다시 나누지 않고 스냅샷의 waitMin을 쓴다.
+ */
+export function waitBasisText(b: ForecastBucket, g: GateForecast): string {
+  const perMin = (g.counters * g.perCounterPerHour) / 60;
+  return `대기 건수 ${dec(b.backlog, 1)}건 ÷ 분당 처리량 ${dec(perMin, 2)}건 = ${dec(b.waitMin, 1)}분 (추정)`;
+}

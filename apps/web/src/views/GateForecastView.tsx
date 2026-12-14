@@ -1,7 +1,8 @@
 import { GATES, type Forecast, type GateForecast, type Snapshot } from '@ax/shared';
 import { cx, timeHm } from '../format';
 import { C, LV } from '../theme';
-import { counterGap, firstOverStart, horizonText, longestWait, pickGate, recommendation } from './forecastText';
+import { ForecastEvidence } from './ForecastEvidence';
+import { counterGap, horizonText, longestWait, pickGate, recommendation, waitBasisText } from './forecastText';
 import { toHash, useRoute } from './route';
 
 /** 건수 기댓값: 소수 첫째 자리까지 */
@@ -43,7 +44,6 @@ function Recommend({ g, targetWaitMin }: { g: GateForecast; targetWaitMin: numbe
   const r = recommendation(g, targetWaitMin);
   const lv = LV[r.tone];
   const at = r.emphasis ? r.text.indexOf(r.emphasis) : -1;
-  const over = firstOverStart(g);
   return (
     <section className="card fc-rec" style={{ borderLeftColor: lv.c }}>
       <div className="fc-rec-hd">
@@ -62,8 +62,7 @@ function Recommend({ g, targetWaitMin }: { g: GateForecast; targetWaitMin: numbe
       </p>
       <p className="sub">
         목표 대기 {targetWaitMin}분 기준 예측값입니다.
-        {g.peak && over && over !== g.peak.start && ` 대기는 ${timeHm(over)} 구간부터 목표를 넘고 ${timeHm(g.peak.start)} 구간에서 가장 깁니다.`}
-        {g.peak && ' 필요 창구 수는 그 구간부터 창구를 늘렸을 때 기준이며, 구간마다 따로 계산한 값입니다.'}
+        {g.peak && ` 최대 대기와 필요 창구 수는 대기가 가장 긴 ${timeHm(g.peak.start)} 구간의 값이고, 필요 창구 수는 그 구간부터 창구를 늘렸을 때 기준입니다 (구간마다 따로 계산).`}
       </p>
     </section>
   );
@@ -101,7 +100,7 @@ function Timeline({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
             <tr>
               <th scope="row">예상 대기 <small>분</small></th>
               {g.today.map((b) => (
-                <td key={b.start} className="fc-wait">
+                <td key={b.start} className="fc-wait" title={waitBasisText(b, g)}>
                   <span style={{ background: LV[b.level].bg, color: LV[b.level].tc }}>{wait(b.waitMin)}</span>
                 </td>
               ))}
@@ -128,7 +127,7 @@ function Timeline({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
 
 /** ④ 구간별 고객 수령(막대)과 처리 가능량(점선). 예측이라 막대는 옅은 채움 + 점선 테두리 */
 function PickupBars({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
-  // 처리 가능량 = 창구 수 × 창구당 시간당 처리 건수 × 구간 길이(시간). 설정값의 단위 환산일 뿐 예측 계산이 아니다
+  // 처리 가능량 = 창구 수 × 창구당 시간당 처리 건수 × 구간 길이(시간). 설정값의 단위 환산일 뿐 예측 계산이 아니다. 식은 예측 근거의 '계산 기준'에만 적는다
   const capacity = g.counters * g.perCounterPerHour * (bucketMin / 60);
   const W = 460, H = 210, L = 8, R = 8, T = 22, B = 24;
   const n = Math.max(1, g.today.length);
@@ -160,17 +159,16 @@ function PickupBars({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
       </svg>
       <div className="fc-legend">
         <span><i className="sw-bar" />고객 수령 예상 (추정)</span>
-        <span><i className="sw-line" />처리 가능량 <b className="mono">{cnt(capacity)}</b>건 = 창구 {g.counters}개 × 시간당 {g.perCounterPerHour}건 × {bucketMin}분</span>
+        <span><i className="sw-line" />처리 가능량 <b className="mono">{cnt(capacity)}</b>건 (계산식은 아래 예측 근거의 계산 기준)</span>
       </div>
     </section>
   );
 }
 
-/** ⑤ 안내 문구: 예측의 한계(caveats)와 입력 자료 상태 */
+/** ⑤ 안내 문구: 예측의 한계(caveats)와 입력 자료 상태. 선행시간 출처는 예측 근거(ForecastEvidence)에서 보여 준다 */
 function Notes({ f }: { f: Forecast }) {
   const lines = [
     ...f.caveats,
-    ...(f.leadSource === 'default' ? ['선행시간은 기본값 기준(추정)'] : []),
     ...(f.flightsMissing ? ['운항 변경 정보 없음 — 판매 시 출국 시각 기준'] : []),
   ];
   if (lines.length === 0) return null;
@@ -211,6 +209,7 @@ export function GateForecastView({ snap }: { snap: Snapshot }) {
         <Timeline g={sel} bucketMin={f.bucketMin} />
         <PickupBars g={sel} bucketMin={f.bucketMin} />
       </div>
+      <ForecastEvidence f={f} g={sel} />
       <Notes f={f} />
     </div>
   );
