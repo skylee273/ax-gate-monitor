@@ -17,7 +17,9 @@
     {
       "step": 2,
       "name": "export-inputs",
-      "status": "pending"
+      "status": "completed",
+      "summary": "scripts/agents/export_inputs.py + tests/test_export_inputs.py + tests/fixtures/feed.json 생성, .gitignore에 runs/ 추가 (pytest scripts/agents 201개 통과; npm typecheck·test는 이 step에서 실행하지 않음). 공개 함수: fetch_feed(base_url, window_min=120, timeout=10.0)->dict, new_run_id(as_of)->'YYYYMMDD-HHMMSS'(KST), split_feed(feed, run_dir, run_id, *, shared_src=None)->dict[str,list[Path]] (run_dir은 runs/{run-id} 자체; 키는 'shared'·'01-collect'·'02-congestion'·'03-forecast'), export(base_url, runs_dir, window_min=120, timeout=10.0)->Path(fetch 1회+split, 같은 run-id 폴더가 이미 있으면 실패), main(argv); 실패는 모두 ExportError. 쓰는 파일: shared/{context.json,glossary.md,clusters.json}, 01-collect/out/{bills.summary,voc.masked}.json, 02-congestion/out/{congestion,signals}.json, 03-forecast/out/forecast.json. 결정: step 1(서버 feed)이 아직 없어 step1.md의 AgentFeed 형식을 기준으로 함; 서버의 단계 번호(0~4)는 출력에서 단계 이름(주문…수령)으로 바꿈(check_output이 문자열 요구, clusters.json과 같음); voc는 id(v{seq:03d})·receivedAt·channel·type·text만 옮기고 나머지 필드는 버림; signals.dispatch는 목록 그대로 두고 항목마다 estimated:true; forecast는 available:true를 붙이고 accuracy가 없으면 null, feed.forecast가 null이면 {available:false, reason}; 그 밖의 값은 서버 값 그대로(재계산 없음).",
+      "completed_at": "2026-12-14T23:59:28+0900"
     },
     {
       "step": 3,

@@ -11,3 +11,6 @@ phases/**/phase*-output.json
 phases/**/step*-output.json
 __pycache__/
 .pytest_cache/
+
+# 에이전트 파이프라인 실행 폴더
+runs/
