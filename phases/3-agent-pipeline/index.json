@@ -31,7 +31,9 @@
     {
       "step": 4,
       "name": "voc-classify-skill",
-      "status": "pending"
+      "status": "completed",
+      "summary": "`.claude/skills/voc-classify/SKILL.md` + `scripts/agents/lint_skill.py` + `scripts/agents/tests/test_voc_classify.py` 생성 (pytest scripts/agents 304개 통과, lint_skill 종료 코드 0; npm typecheck·test는 이 step에서 실행하지 않음; skill을 Claude로 실제 실행해 보지는 않음 — 형식 · 내용 검사만). lint_skill 공개 함수: lint(skill_dir, agent_id, p)->list[str], forbidden_names(p, agent_id)->list[str](다른 에이전트 writes 중 자기 reads · shared · writes에 없는 파일 이름), split_frontmatter(text)->(dict|None, [(줄번호, 줄)]), main(argv); CLI는 `lint_skill.py <skill 폴더> --agent <id> [--pipeline 파일]`, 종료 코드 0 정상 · 1 문제 · 2 사용법 오류, 문제는 stdout에 한 줄씩(`폴더/SKILL.md:줄번호: ...`). 검사 규칙: 머리말은 `키: 값` 한 줄짜리만 읽음(여러 줄 description은 비어 있다고 봄); writes 언급은 본문에서만 셈(머리말 제외); 금지 파일 이름이 나오는 줄마다 '않는다' · '없다' · '말' 중 하나가 있어야 함(코드 블록 · 표의 줄도 같음); '하지 말 것'은 # 제목 줄이어야 함. voc.samples.json · analysis.claims.json처럼 pipeline.json의 writes에 없는 파생 파일은 금지 목록에 들어가지 않음. skill 결정: 읽는 파일은 in/shared/{context.json,glossary.md,clusters.json}과 in/voc.masked.json, 쓰는 파일은 out/voc.classified.json 하나; 유형이 섞이면 놓침 > 미도착 > 대기 > 나머지 순으로 고름; 미도착의 구간은 물건이 멈춘 곳이 드러나면 창고 · 보세운송 구간, 아니면 고객이 있는 인도장; 구간이 null일 때 confidence는 유형 판단의 확신; '하지 말 것'은 지침서 4항목을 그대로 두고 그 아래 '덧붙임' 항목을 더함; 머리말에는 name · description만 둠(허용 도구 제한은 실행기 몫).",
+      "completed_at": "2026-12-15T00:06:28+0900"
     },
     {
       "step": 5,
