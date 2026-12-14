@@ -11,7 +11,9 @@ import { AGENT_FEED_WINDOW_MIN, baselineRatiosAt, buildAgentFeed, type AgentFeed
 import { aggregate, type Baseline } from './aggregate.js';
 import { buildForecast, buildForecastModels, type ForecastModels } from './forecast/index.js';
 import type { GatewayClient } from './gateway.js';
+import { clustersSlot, type HistoryRecord, type HistoryStore } from './history.js';
 import type { InsightService } from './insight.js';
+import { maskPii } from './mask.js';
 import { computeProfile } from './profile.js';
 import type { SettingsStore } from './settings.js';
 import { computeSignals } from './signals.js';
@@ -28,7 +30,14 @@ export interface EngineConfig {
   settings: SettingsStore;
   insight: InsightService;
   insightIntervalMs: number;
+  /** 이력 저장소 (HISTORY_DIR). 없으면 이력을 남기지 않는다 */
+  history?: Pick<HistoryStore, 'append' | 'prune'> | null;
+  /** 이력 보관 일수 (HISTORY_KEEP_DAYS). 기본 35일 */
+  historyKeepDays?: number;
 }
+
+/** 이력 보관 일수 기본값 */
+export const DEFAULT_HISTORY_KEEP_DAYS = 35;
 
 /** 운항 정보를 다시 받는 주기: 당일분 5분, 다음 날분 30분 (수집 주기마다 받지 않는다) */
 const FLIGHTS_TODAY_MS = 5 * 60_000;
@@ -66,6 +75,10 @@ export class Engine extends EventEmitter {
   private baselineFlights: FlightRow[] | null = null;
   /** 평시 기준선에서 만든 예측 모델. 평시 기준선이 없으면 만들지 않고 매번 현재 스토어에서 계산한다 */
   private forecastModels: ForecastModels | null = null;
+  /** 마지막으로 구간 요약 이력을 쓴 10분 칸. 재시작하면 첫 수집 때 1건 쓴다 */
+  private historySlot: number | null = null;
+  /** 마지막으로 오래된 이력을 정리한 KST 날짜 (YYYYMMDD) */
+  private historyPrunedDay: string | null = null;
 
   constructor(private cfg: EngineConfig) {
     super();
@@ -119,6 +132,7 @@ export class Engine extends EventEmitter {
     // 수집 뒤에 받는다: 시뮬레이터 날짜는 첫 수집의 asOf로 알게 되므로 그 전에는 날짜가 어긋날 수 있다
     await this.refreshFlights();
     this.rebuild();
+    this.recordHistory();
     this.maybeInsight();
     this.timer = setTimeout(() => void this.tick(), this.cfg.pollMs);
   }
@@ -262,6 +276,48 @@ export class Engine extends EventEmitter {
     this.emit('snapshot', snap);
   }
 
+  /* ───────── 이력 ───────── */
+  /** 이력 쓰기. 실패해도 수집은 계속해야 하므로 기다리지 않고 경고만 남긴다 (기록 내용은 로그에 남기지 않는다) */
+  private writeHistory(rec: HistoryRecord) {
+    const h = this.cfg.history;
+    if (!h) return;
+    // append가 동기적으로 던지는 구현이어도 잡히도록 Promise 안에서 부른다
+    void Promise.resolve().then(() => h.append(rec)).catch((e) => {
+      console.warn(`[history] ${rec.kind} 기록 쓰기 실패 (수집은 계속):`, e instanceof Error ? e.message : e);
+    });
+  }
+
+  /**
+   * 수집 주기마다 불리지만 구간 요약은 시뮬레이터/Gateway 시각으로 10분 칸이 바뀔 때만 1건 쓰고,
+   * 오래된 파일 정리는 그 시각의 날짜가 바뀔 때 한 번 한다.
+   * Gateway 시각을 아직 모르면(첫 수집 실패) 서버 시계로 쓰거나 지우지 않는다: 시뮬레이터 날짜와 달라 엉뚱한 파일을 건드릴 수 있다.
+   */
+  private recordHistory() {
+    const h = this.cfg.history;
+    const snap = this.snapshot;
+    if (!h || !snap || !this.asOfMs) return;
+    const now = Date.parse(snap.asOf);
+    const slot = clustersSlot(now);
+    if (slot !== this.historySlot) {
+      this.historySlot = slot;
+      // 스냅샷 전체가 아니라 구간별 요약 수치만 남긴다
+      this.writeHistory({
+        kind: 'clusters', t: now,
+        items: snap.clusters.map((c) => ({ id: c.id, count: c.count, avgDwellMin: c.avgDwellMin, ratio: c.ratio, level: c.level, voc1h: c.voc.count1h })),
+      });
+    }
+    const day = formatDbTime(now, 8);
+    if (day !== this.historyPrunedDay) {
+      this.historyPrunedDay = day;
+      const keepDays = this.cfg.historyKeepDays ?? DEFAULT_HISTORY_KEEP_DAYS;
+      void Promise.resolve().then(() => h.prune(now, keepDays)).then((n) => {
+        if (n > 0) console.log(`[history] ${keepDays}일보다 오래된 이력 파일 ${n}개 삭제`);
+      }).catch((e) => {
+        console.warn('[history] 오래된 이력 정리 실패 (수집은 계속):', e instanceof Error ? e.message : e);
+      });
+    }
+  }
+
   private trimEvents() {
     const level = this.rawEvents.filter((e) => e.text).sort((a, b) => b.t - a.t).slice(0, 20);
     const moves = this.rawEvents.filter((e) => !e.text).sort((a, b) => b.t - a.t).slice(0, 60);
@@ -310,6 +366,8 @@ export class Engine extends EventEmitter {
         const signals = computeSignals(this.store, this.baselineStore, this.now());
         const ins = await this.cfg.insight.generate(snap, signals);
         this.insight = ins;
+        // 이력은 장기 보관되므로 머리 문장도 가리기를 거친다 (AI 문구에 번호 · 이름이 섞였을 때 대비)
+        this.writeHistory({ kind: 'insight', t: this.now(), headline: maskPii(ins.headline.title).text, source: ins.source });
         console.log(`[insight] ${ins.source}${ins.model ? ` (${ins.model})` : ''}: ${ins.headline.title}`);
         this.rebuild();
         return ins;

@@ -5,7 +5,9 @@
     {
       "step": 0,
       "name": "history-store",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/history.ts(HistoryRecord 4종 · HistoryStore(dir){append, read(fromDay, toDay, kind?), prune(now, keepDays)} · HISTORY_CLUSTERS_EVERY_MIN 10 · clustersSlot(t)) + 테스트 history.test.ts(11건, 임시 폴더) · engine.ts 연결(EngineConfig.history?: Pick<HistoryStore,'append'|'prune'> | null · historyKeepDays?, DEFAULT_HISTORY_KEEP_DAYS 35, private writeHistory(rec) · recordHistory()) + engine.test.ts 8건 · main.ts가 HISTORY_DIR(기본 apps/server/data/history) · HISTORY_KEEP_DAYS(1 미만 · 숫자 아님이면 35) 읽음 · .env.example. 결정: 파일은 t의 KST 날짜 YYYYMMDD.jsonl, 날짜 인자는 'YYYYMMDD' 문자열(양끝 포함); read는 t 오름차순(같은 t는 쓴 순서), kind가 4종이 아니거나 t가 숫자가 아닌 줄은 건너뜀(그 밖의 필드는 검사하지 않음), 폴더 없으면 []; append는 저장소 안에서 줄 세워 부른 순서대로 쓰고 t가 NaN이면 거부; prune은 오늘(now의 KST 날짜)과 그 앞 keepDays일을 남김(14일 · 3이면 11~14일 유지); 엔진은 tick에서 rebuild 뒤 recordHistory를 부르고 쓰기는 기다리지 않음(실패는 '[history]' 경고만) — 다른 기록(forecast · actual)도 writeHistory(rec)로 쓰면 됨; clusters는 스냅샷 asOf(초 단위로 잘린 Gateway 시각)의 10분 칸이 바뀔 때 1건(t = 그 asOf, 칸 경계 시각이 아님), 재시작하면 같은 칸에 1건 더 쓰일 수 있음; insight는 refreshInsight에서 새로 만들어질 때 1건(t = engine.now(), headline은 maskPii를 거친 title, source는 'llm' | 'rule'); prune은 Gateway 시각의 KST 날짜가 바뀔 때(와 기동 뒤 첫 수집 때) 1회; 수집에 한 번도 성공하지 못해 Gateway 시각을 모르면 쓰지도 지우지도 않음; 수집이 실패 중이어도(직전 자료) clusters는 계속 쓰임 — 오래된 자료 표시는 stale-data step 몫.",
+      "completed_at": "2026-12-15T03:44:02+0900"
     },
     {
       "step": 1,

@@ -13,6 +13,8 @@
  *   INSIGHT_EFFORT=high
  *   INSIGHT_INTERVAL_MIN=10
  *   AI_SEND_VOC_TEXT=true | false      false면 VOC 본문을 AI로 보내지 않음 (true여도 개인정보는 가린 뒤 전송)
+ *   HISTORY_DIR=apps/server/data/history   이력(JSONL) 저장 폴더
+ *   HISTORY_KEEP_DAYS=35               이력 보관 일수 (하루 한 번 오래된 파일 삭제)
  *   ANTHROPIC_API_KEY=...              (또는 ant auth login 프로필)
  */
 import cors from '@fastify/cors';
@@ -20,8 +22,9 @@ import Fastify from 'fastify';
 import { z, ZodError } from 'zod';
 import type { Snapshot } from '@ax/shared';
 import { AGENT_FEED_WINDOW_MIN } from './agentFeed.js';
-import { Engine } from './engine.js';
+import { DEFAULT_HISTORY_KEEP_DAYS, Engine } from './engine.js';
 import { GatewayClient } from './gateway.js';
+import { HistoryStore } from './history.js';
 import { InsightService } from './insight.js';
 import { SettingsStore } from './settings.js';
 
@@ -33,7 +36,12 @@ const BASE = env.GATEWAY_BASE_URL ?? 'http://localhost:4100';
 const settings = new SettingsStore(env.SETTINGS_FILE ?? new URL('../data/settings.json', import.meta.url).pathname);
 await settings.load();
 
+const keepDays = Number(env.HISTORY_KEEP_DAYS);
+const HISTORY_KEEP_DAYS = env.HISTORY_KEEP_DAYS && Number.isFinite(keepDays) && keepDays >= 1 ? Math.floor(keepDays) : DEFAULT_HISTORY_KEEP_DAYS;
+
 const engine = new Engine({
+  history: new HistoryStore(env.HISTORY_DIR || new URL('../data/history', import.meta.url).pathname),
+  historyKeepDays: HISTORY_KEEP_DAYS,
   gateway: new GatewayClient({ baseUrl: BASE, authHeader: env.GATEWAY_AUTH_HEADER }),
   baselineGateway: MODE === 'mock' ? new GatewayClient({ baseUrl: BASE, profile: 'normal' }) : null,
   mode: MODE,
