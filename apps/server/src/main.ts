@@ -12,6 +12,7 @@
  *   INSIGHT_MODEL=claude-opus-5-5
  *   INSIGHT_EFFORT=high
  *   INSIGHT_INTERVAL_MIN=10
+ *   AI_SEND_VOC_TEXT=true | false      false면 VOC 본문을 AI로 보내지 않음 (true여도 개인정보는 가린 뒤 전송)
  *   ANTHROPIC_API_KEY=...              (또는 ant auth login 프로필)
  */
 import cors from '@fastify/cors';

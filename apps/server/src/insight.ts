@@ -2,11 +2,14 @@
  * 정체 원인 · 해결 방안 인사이트.
  * - 기본: Claude(구조화 출력)로 생성. 근거 수치는 집계·파생 신호에서만 가져오도록 지시한다.
  * - AI 인증 정보가 없거나 오류·거절이면 같은 형식의 규칙 기반 인사이트로 대체한다.
+ * - VOC 본문은 개인정보를 가린 뒤에만 보낸다 (ADR-006). 가리기는 buildAiInput 한 곳에서 한다.
+ *   AI_SEND_VOC_TEXT=false이면 본문을 아예 보내지 않고 건수 · 키워드 집계만 보낸다.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { CLUSTER_BY_ID, CLUSTERS, LEVEL_LABEL, toIsoKst, type ClusterId, type Insight, type Snapshot } from '@ax/shared';
+import { addMaskCounts, emptyMaskCounts, MASK_LABEL, maskPii, type MaskKind } from './mask.js';
 import type { Signals } from './signals.js';
 
 /** 처리상태 → 작업이 일어나는 구간 (원인 → 도면 위치) */
@@ -39,6 +42,7 @@ const SYSTEM = `당신은 인천공항 면세점 인도 물류 관제 분석가�
 ## 입력
 JSON으로 현재 스냅샷 요약이 옵니다: 구간별 체류·SLA·VOC, 단계별 현재 vs 평시, 파생 신호(보세운송 배차 간격·적재량 추정, 처리상태별 처리시간 vs 평시), 체류–VOC 시간 지연 계열(10분 단위), 최근 VOC 본문(매핑 방식·신뢰도 포함), 출국 임박 리스크, 미인도 현황.
 VOC 매핑: bill=빌번호로 확정, inferred=편명·본문으로 추정(신뢰도 낮을 수 있음), none=매핑 불가.
+VOC 본문의 [전화] · [이메일] · [여권] · [주민번호] · [카드] · [번호] · [이름]은 개인정보를 가린 자리입니다. recentVoc가 null이면 본문 없이 recentVocStats(건수 · 키워드 집계)만 옵니다.
 
 ## 작성 규칙
 - 한국어, 관제 화면에 들어갈 짧은 문장. 숫자는 입력에 있는 값만 쓰고 새 수치를 지어내지 마세요. 추정이면 "추정", "예상"을 붙이세요.
@@ -54,6 +58,8 @@ export interface InsightOptions {
   mode: 'auto' | 'llm' | 'rule';
   model: string;
   effort: 'low' | 'medium' | 'high';
+  /** VOC 본문(가린 것)을 AI에 보낼지. 생략하면 환경변수 AI_SEND_VOC_TEXT를 따른다 (기본 true) */
+  sendVocText?: boolean;
 }
 
 export class InsightService {
@@ -89,6 +95,9 @@ export class InsightService {
 
   private async llm(snap: Snapshot, signals: Signals, now: number): Promise<Insight> {
     this.client ??= new Anthropic();
+    // 전송 본문은 여기서 한 번만 만든다. VOC 본문은 buildAiInput 안에서 가려진다
+    const input = buildAiInput(snap, signals, { sendVocText: this.o.sendVocText ?? sendVocTextFromEnv() });
+    console.log(formatMaskLog(input)); // 건수만. 본문은 로그에 남기지 않는다
     const res = await this.client.beta.messages.parse({
       model: this.o.model,
       max_tokens: 16000,
@@ -96,7 +105,7 @@ export class InsightService {
       fallbacks: 'default',
       output_config: { effort: this.o.effort, format: betaZodOutputFormat(InsightSchema) },
       system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
-      messages: [{ role: 'user', content: JSON.stringify(buildContext(snap, signals)) }],
+      messages: [{ role: 'user', content: JSON.stringify(input.context) }],
     });
     if (res.stop_reason === 'refusal') throw new Error(`AI가 요청을 거절함 (${res.stop_details?.category ?? 'unknown'})`);
     const out = res.parsed_output;
@@ -110,9 +119,46 @@ export class InsightService {
   }
 }
 
-/** AI에 넘기는 입력: 스냅샷을 판단에 필요한 만큼만 줄인다 */
-export function buildContext(snap: Snapshot, signals: Signals) {
-  return {
+/** 환경변수 AI_SEND_VOC_TEXT 해석: false · 0 · off · no이면 본문을 보내지 않는다 (기본은 가린 본문 전송) */
+export function sendVocTextFromEnv(env: Record<string, string | undefined> = process.env): boolean {
+  return !['false', '0', 'off', 'no'].includes((env.AI_SEND_VOC_TEXT ?? '').trim().toLowerCase());
+}
+
+export interface AiInputOptions {
+  /** false이면 VOC 본문을 넣지 않고 건수 · 키워드 집계만 넣는다. 생략하면 환경변수 AI_SEND_VOC_TEXT */
+  sendVocText?: boolean;
+}
+
+/** AI에 본문을 보내는 최근 VOC 건수 상한 */
+const RECENT_VOC_MAX = 15;
+
+/**
+ * AI로 보내는 내용과 가린 건수.
+ * VOC 본문이 전송 내용에 들어가는 곳은 여기 하나다 — 모든 본문은 maskPii를 거친다.
+ * vocTextSent: 본문을 보낸 VOC 건수 (본문을 보내지 않으면 null)
+ */
+export function buildAiInput(snap: Snapshot, signals: Signals, opts: AiInputOptions = {}) {
+  const sendVocText = opts.sendVocText ?? sendVocTextFromEnv();
+  const recent = snap.voc.feed.slice(0, RECENT_VOC_MAX);
+  let maskCounts = emptyMaskCounts();
+  const recentVoc = sendVocText
+    ? recent.map((v) => {
+        const masked = maskPii(v.text);
+        maskCounts = addMaskCounts(maskCounts, masked.counts);
+        return {
+          at: v.at.slice(11, 16), channel: v.channel, sentiment: v.sentiment, text: masked.text,
+          cluster: v.clusterId ? CLUSTER_BY_ID[v.clusterId].name : null, matchedBy: v.matchedBy, confidence: v.confidence,
+        };
+      })
+    : null;
+  // 본문을 보내지 않을 때: 건수와 표준 키워드(voc.ts의 고정 목록) 집계만
+  const kw = new Map<string, number>();
+  for (const v of recent) for (const k of v.keywords) kw.set(k, (kw.get(k) ?? 0) + 1);
+  const recentVocStats = sendVocText
+    ? null
+    : { count: recent.length, keywords: [...kw].map(([keyword, count]) => ({ keyword, count })).sort((a, b) => b.count - a.count || a.keyword.localeCompare(b.keyword, 'ko')) };
+
+  const context = {
     asOf: snap.asOf,
     thresholds: snap.settings.thresholds,
     kpi: snap.kpi,
@@ -130,13 +176,26 @@ export function buildContext(snap: Snapshot, signals: Signals) {
       congestedSharePct: snap.voc.congestedSharePct, correlationR: snap.voc.correlationR, mapping: snap.voc.mapping,
     },
     lagSeries: { cluster: CLUSTER_BY_ID[snap.voc.lag.clusterId].name, buckets: snap.voc.lag.buckets },
-    recentVoc: snap.voc.feed.slice(0, 15).map((v) => ({
-      at: v.at.slice(11, 16), channel: v.channel, sentiment: v.sentiment, text: v.text,
-      cluster: v.clusterId ? CLUSTER_BY_ID[v.clusterId].name : null, matchedBy: v.matchedBy, confidence: v.confidence,
-    })),
+    /** 가린 VOC 본문. 본문을 보내지 않으면 null */
+    recentVoc,
+    /** 본문을 보내지 않을 때의 건수 · 키워드 집계. 본문을 보내면 null */
+    recentVocStats,
     departureRisk: { windowMin: snap.departureRisk.windowMin, total: snap.departureRisk.total, flights: snap.departureRisk.items.slice(0, 5) },
     undelivered: snap.undelivered,
   };
+  return { context, vocTextSent: recentVoc ? recentVoc.length : null, maskCounts };
+}
+
+/** AI에 넘기는 입력: 스냅샷을 판단에 필요한 만큼만 줄인다 (VOC 본문은 가린 것만 들어간다) */
+export function buildContext(snap: Snapshot, signals: Signals, opts: AiInputOptions = {}) {
+  return buildAiInput(snap, signals, opts).context;
+}
+
+/** 요청 로그 한 줄: 가린 건수 합계만 담는다. 본문은 넣지 않는다 */
+export function formatMaskLog(input: { vocTextSent: number | null; maskCounts: Record<MaskKind, number> }): string {
+  if (input.vocTextSent === null) return '[insight] VOC 본문 미전송 (AI_SEND_VOC_TEXT=false), 건수 · 키워드 집계만 전송';
+  const parts = (Object.keys(MASK_LABEL) as MaskKind[]).filter((k) => input.maskCounts[k] > 0).map((k) => `${MASK_LABEL[k]} ${input.maskCounts[k]}`);
+  return `[insight] VOC ${input.vocTextSent}건 전송, 가림 ${parts.length ? parts.join(' · ') : '없음'}`;
 }
 
 /* ───────── 규칙 기반 인사이트 ───────── */

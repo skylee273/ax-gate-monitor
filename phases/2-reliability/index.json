@@ -15,7 +15,9 @@
     {
       "step": 2,
       "name": "voc-masking",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/server/src/mask.ts: maskPii(text) → { text, counts{phone,email,passport,rrn,card,bill,name} } 순수 함수 ([전화]·[이메일]·[여권]·[주민번호]·[카드]·[번호]·[이름], 편명·시각·인도장·금액 유지), emptyMaskCounts/addMaskCounts/MASK_LABEL 제공. insight.ts: buildAiInput(snap, signals, {sendVocText?}) → { context, vocTextSent, maskCounts } 한 곳에서 가림 (buildContext는 그 context), formatMaskLog로 건수만 로그. AI_SEND_VOC_TEXT=false면 context.recentVoc=null, recentVocStats={count, keywords[]}만 전송. 화면용 snapshot.voc.feed는 그대로(가리지 않음).",
+      "completed_at": "2026-12-15T03:34:08+0900"
     },
     {
       "step": 3,
