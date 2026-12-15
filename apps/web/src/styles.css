@@ -349,6 +349,44 @@ button { font-family: var(--sans); }
 
 /* ───── 인쇄 (다음 날 계획: A4 가로 한 장 · 일일 요약: A4 세로 한 장) ───── */
 @page { size: A4 landscape; margin: 10mm; }
+/* 받는 자료 · API 화면 (설정에서 들어간다) */
+.dc { gap: 12px; }
+.dc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dc-head .btn, .dc-link { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.dc-link { align-self: flex-start; margin-top: 6px; }
+.dc-lead { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text2); max-width: 900px; }
+.dc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 11.5px; color: var(--text2); }
+.dc-lg { display: inline-flex; align-items: center; gap: 6px; }
+.dc-st { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.dc-st.sm { margin-left: 6px; font-size: 10px; padding: 0 6px; }
+.dc-st.received { background: oklch(0.95 0.04 160); color: oklch(0.38 0.1 160); }
+.dc-st.assumed { background: oklch(0.96 0.05 85); color: oklch(0.42 0.1 70); }
+.dc-st.requested { background: var(--chip); color: var(--text2); border-color: var(--line); border-style: dashed; }
+.dc-erd { overflow-x: auto; padding: 4px 0; }
+.dc-erd svg { display: block; max-width: none; }
+.dc-box { fill: var(--panel); stroke: oklch(0.78 0.01 250); stroke-width: 1.2; }
+.dc-box.received { stroke: var(--ok); stroke-width: 1.6; }
+.dc-box.assumed { stroke: oklch(0.7 0.12 75); stroke-width: 1.6; }
+.dc-box.requested { stroke-dasharray: 5 4; fill: var(--hover); }
+.dc-sep { stroke: var(--line); }
+.dc-name { font: 700 13px var(--sans); fill: var(--text); }
+.dc-sub { font: 500 10.5px var(--sans); fill: var(--muted); }
+.dc-col { font: 500 11px var(--mono); fill: var(--text2); }
+.dc-col.key { fill: var(--text); font-weight: 700; }
+.dc-key { font: 700 9.5px var(--mono); fill: var(--info); }
+.dc-edge { fill: none; stroke: var(--info); stroke-width: 1.5; }
+.dc-edge.soft { stroke-dasharray: 5 4; stroke: oklch(0.6 0.02 250); }
+.dc-dot { fill: var(--panel); stroke: var(--info); stroke-width: 1.5; }
+.dc-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.dc-tbl th, .dc-tbl td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); line-height: 1.5; }
+.dc-tbl thead th { font-size: 11.5px; font-weight: 600; color: var(--text2); white-space: nowrap; }
+.dc-tbl tbody th { font-weight: 600; white-space: nowrap; }
+.dc-tbl tbody th small { display: block; font-weight: 500; font-size: 11px; color: var(--muted); white-space: normal; }
+.dc-tbl td.mono { font-size: 11.5px; white-space: nowrap; }
+.dc-m { display: inline-block; min-width: 40px; text-align: center; padding: 1px 6px; border-radius: 4px; font: 700 10.5px var(--mono); background: var(--chip); color: var(--text2); }
+.dc-m.GET { background: oklch(0.95 0.03 245); color: var(--info); }
+.dc-m.POST, .dc-m.PUT { background: oklch(0.96 0.05 85); color: oklch(0.42 0.1 70); }
+
 @media print {
   html, body { background: none; }
   .app { display: block; max-width: none; padding: 0; }

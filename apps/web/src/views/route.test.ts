@@ -42,6 +42,13 @@ describe('parseHash', () => {
   });
 });
 
+describe('탭에 없는 화면', () => {
+  it('받는 자료 화면은 주소로 들어갈 수 있지만 탭 목록에는 없다', () => {
+    expect(parseHash('#/data')).toEqual({ view: 'data', params: {} });
+    expect(VIEWS.some((v) => v.id === 'data')).toBe(false);
+  });
+});
+
 describe('toHash', () => {
   it('매개변수가 없으면 화면만 적는다', () => {
     expect(toHash('monitor')).toBe('#/monitor');

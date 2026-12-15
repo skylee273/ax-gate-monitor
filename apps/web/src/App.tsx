@@ -9,6 +9,7 @@ import { SettingsDrawer } from './components/SettingsDrawer';
 import { SidePanel } from './components/SidePanel';
 import { staleBanner } from './components/staleBanner';
 import { VocInsight } from './components/VocInsight';
+import { DataCatalogView } from './views/DataCatalogView';
 import { GateForecastView } from './views/GateForecastView';
 import { NextDayView } from './views/NextDayView';
 import { SummaryView } from './views/SummaryView';
@@ -55,7 +56,9 @@ export function App() {
       <Header snap={snap} now={now} conn={conn} view={view} onSettings={() => setSettingsOpen(true)} />
       {staleText && <div className="banner stale" role="alert" style={{ background: LV.jam.bg, color: LV.jam.tc }}>{staleText}</div>}
       {demo && <div className="banner">백엔드에 연결되지 않아 데모 데이터(디자인 시안 목업)를 표시합니다. 실제 집계가 아닙니다.</div>}
-      {!snap ? (
+      {view === 'data' ? (
+        <DataCatalogView />
+      ) : !snap ? (
         <div className="card full" style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
           {conn === 'error' ? '서버에 연결할 수 없습니다. 분석 서버(:4000)가 실행 중인지 확인하세요.' : '실시간 집계를 불러오는 중…'}
         </div>
