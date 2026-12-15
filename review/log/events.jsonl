@@ -63,3 +63,5 @@
 {"ts": "2026-12-15T14:50:11+09:00", "type": "note", "key": "review-missing", "summary": "b76860f의 review-missing 경고 바로잡음: scripts/review/test_review.py는 step-reviewer 검토 범위에 있었으나 log.py review의 --files에 적지 않아 경고가 났다 (검토는 받았음)"}
 {"ts": "2026-12-15T15:16:40+09:00", "type": "note", "key": "bypass-permissions", "summary": "하네스 기능 테스트 20261215-full: 시나리오 10개 모두 통과(숨긴 테스트 68건), 새 execute.py 방식으로 실제 step 14개 실행 확인. 권한 거절 41건(묶음 명령 · heredoc 쓰기) — 허용 범위 · step 지침 보완 필요"}
 {"ts": "2026-12-15T15:16:49+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 67}
+{"ts": "2026-12-16T07:02:52+09:00", "type": "note", "key": "bypass-permissions", "summary": "사용자 결정(2026-12-15): step 세션 허용 도구에 읽기 전용 명령(tail · head · grep · cat) 추가. 기능 테스트의 권한 거절 41건 대부분이 이 명령이 섞인 묶음 명령이었다. 추가 뒤 기능 테스트는 다시 돌리지 않음"}
+{"ts": "2026-12-16T07:02:54+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/test_execute.py -q", "files": 3}

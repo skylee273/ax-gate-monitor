@@ -236,6 +236,8 @@ class StepExecutor:
         "Bash(python3 -m pytest *)", "Bash(python3 scripts/*)", "Bash(bash scripts/*)",
         "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)",
         "Bash(ls *)", "Bash(mkdir *)",
+        # 읽기 전용 명령 — 허용된 명령의 출력을 파이프로 줄여 보는 묶음이 통째로 거절되지 않게 한다 (사용자 결정 2026-12-15)
+        "Bash(tail *)", "Bash(head *)", "Bash(grep *)", "Bash(cat *)",
         "Bash(curl http://localhost:*)", "Bash(curl -s http://localhost:*)",
         "Bash(curl http://127.0.0.1:*)", "Bash(curl -s http://127.0.0.1:*)",
     )

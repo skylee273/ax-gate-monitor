@@ -442,6 +442,8 @@ class TestInvokeClaude:
         assert "Edit" in allowed and "Write" in allowed and "Bash(npm run *)" in allowed
         assert not any(a.startswith("Bash(curl *") or a in ("Bash(python3 *)", "Bash(node *)", "Bash(npx *)") for a in allowed)  # 앞에서부터 맞춘다
         assert not any(a in ("Bash", "Bash(*)") or a.startswith("Bash(git commit") or a.startswith("Bash(git push") for a in allowed)
+        assert all(f"Bash({c} *)" in allowed for c in ("tail", "head", "grep", "cat"))  # 읽기 전용 명령
+        assert not any(a.startswith(("Bash(sed", "Bash(rm", "Bash(git checkout")) for a in allowed)
         assert "--output-format" in cmd
         prompt = mock_run.call_args[1]["input"]                # 프롬프트는 표준 입력
         assert "PREAMBLE" in prompt
