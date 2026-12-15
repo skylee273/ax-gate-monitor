@@ -45,3 +45,4 @@
 {"ts": "2026-12-15T08:47:39+09:00", "type": "knowledge", "key": "spec-gap", "summary": "제안 P-003: 강화 `spec-gap` (2번)", "proposal": "P-003"}
 {"ts": "2026-12-15T08:47:39+09:00", "type": "knowledge", "key": "usage-limit", "summary": "제안 P-004: 새 항목 `usage-limit` (4번)", "proposal": "P-004"}
 {"ts": "2026-12-15T08:47:58+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, python3 -m pytest scripts/review -q", "files": 21}
+{"ts": "2026-12-15T14:42:30+09:00", "type": "note", "key": "threshold-miss", "summary": "사용자 결정(2026-12-15): 합격선 유지 — 30분 × 인도장 4곳, WAPE 20% 그대로. step 8은 error로 두고 실데이터가 들어온 뒤 다시 잰다", "phase": "0-forecast-engine", "step": "8"}
