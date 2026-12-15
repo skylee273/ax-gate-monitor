@@ -65,3 +65,4 @@
 {"ts": "2026-12-15T15:16:49+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 67}
 {"ts": "2026-12-16T07:02:52+09:00", "type": "note", "key": "bypass-permissions", "summary": "사용자 결정(2026-12-15): step 세션 허용 도구에 읽기 전용 명령(tail · head · grep · cat) 추가. 기능 테스트의 권한 거절 41건 대부분이 이 명령이 섞인 묶음 명령이었다. 추가 뒤 기능 테스트는 다시 돌리지 않음"}
 {"ts": "2026-12-16T07:02:54+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/test_execute.py -q", "files": 3}
+{"ts": "2026-12-16T07:08:17+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 scripts/review/check_steps.py", "files": 10}

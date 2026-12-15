@@ -1,0 +1,41 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "4-onepack-split",
+  "steps": [
+    {
+      "step": 0,
+      "name": "customer-key",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "sim-split",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "split-metrics",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "split-compare",
+      "status": "pending"
+    },
+    {
+      "step": 4,
+      "name": "split-api",
+      "status": "pending"
+    },
+    {
+      "step": 5,
+      "name": "split-gate-panel",
+      "status": "pending"
+    },
+    {
+      "step": 6,
+      "name": "split-summary-view",
+      "status": "pending"
+    }
+  ]
+}
