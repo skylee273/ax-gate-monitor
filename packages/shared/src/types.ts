@@ -392,3 +392,82 @@ export interface ServerMeta {
   /** 설정 변경에 관리 토큰(x-admin-token)이 필요한가 */
   settingsProtected: boolean;
 }
+
+/**
+ * 원패킹 분석 — 고객 집단 하나의 집계.
+ * 원패킹 = 물건이 한 번에(접수일시 하나) 접수된 고객, 분할 = 접수일시가 둘 이상인 고객.
+ */
+export interface GroupStat {
+  customers: number;
+  bills: number;
+  /** 미인도 고객 비율 (0~1, 빌이 한 건이라도 미인도인 고객 ÷ 고객). customers가 0이면 null */
+  undeliveredRate: number | null;
+  /**
+   * 물건이 다 모인 뒤 인도까지(분) 중앙값 · 90번째 백분위. 전부 접수 · 전부 인도된 고객만 잰다. 그런 고객이 없으면 null.
+   * 고객이 기다린 시간이 아니다 (고객이 온 시각은 이력에 없다)
+   */
+  handoverMedianMin: number | null;
+  handoverP90Min: number | null;
+}
+
+/** 두 집단의 비율 차와 그 범위 (추정) */
+export interface RateDiff {
+  /** 분할 − 원패킹 (비율 차) */
+  value: number;
+  /** 95% 구간 (정규 근사). 표본이 적거나 비율이 0 · 1에 가까우면 맞지 않는다 */
+  low: number;
+  high: number;
+}
+
+/**
+ * 미인도 비율 비교 판정. 두 집단의 비율이 다른지만 말한다 — 분할이 미인도의 원인인지는 말하지 않는다 (상관관계).
+ * split-worse = 분할 쪽 비율이 높다(구간이 0보다 위), onepack-worse = 원패킹 쪽이 높다,
+ * no-difference = 구간이 0을 포함한다, insufficient = 표본이 모자라 판정하지 않는다
+ */
+export type SplitVerdict = 'split-worse' | 'no-difference' | 'onepack-worse' | 'insufficient';
+
+/** 원패킹 분석 결과 (하루치) */
+export interface OnePackAnalysis {
+  /** YYYYMMDD — 출국일 기준 */
+  date: string;
+  /**
+   * 고객 묶음을 만들지 못해 뺀 빌 수. 고객번호가 없는 빌과, 인도장 · 출국 시각을 몰라 키를 만들지 못한 빌을 합친 값이다.
+   * ⚠ 이 출국일만의 값이 아니다 — 조회 시점에 서버가 가진 빌 전체 기준이다 (출국일을 모르는 빌은 날짜로 나눌 수 없다)
+   */
+  noKey: number;
+  /**
+   * 비교는 빌 2건 이상이고 출국이 지난 고객만 (1건 고객은 분할될 수 없다).
+   * 물건이 한 건도 접수되지 않은 고객은 어느 쪽에도 넣지 않는다
+   */
+  onePack: GroupStat;
+  split: GroupStat;
+  /** 미인도 비율 차 (분할 − 원패킹). 한쪽 집단이 비어 있으면 null */
+  undeliveredDiff: RateDiff | null;
+  verdict: SplitVerdict;
+  /** 빌 수가 같은 고객끼리 비교 */
+  byBillCount: { bucket: '2-3' | '4-8' | '9+'; onePack: GroupStat; split: GroupStat; undeliveredDiff: RateDiff | null }[];
+  /** 발생 현황 — 물건이 하나라도 접수된 빌 2건 이상 고객 전체 (출국 전 포함) */
+  occurrence: {
+    customers: number;
+    splitCustomers: number;
+    /** 분할 고객 ÷ 고객. customers가 0이면 null */
+    splitRate: number | null;
+    lateBills: number;
+    byGate: { gate: GateCode; customers: number; splitCustomers: number; lateBills: number }[];
+    /** 늦은 빌이 접수된 시각 기준, KST 시(0~23)별 늦은 빌 수 */
+    byHour: { hour: number; lateBills: number }[];
+    /** 회차 수 분포 */
+    byBatches: { batches: '1' | '2' | '3+'; customers: number }[];
+  };
+  /** 합치기 작업량 추정 = 늦은 빌 수 × 건당 작업시간. 추정값이다 (건당 작업시간은 설정값, 현장 확인 전) */
+  workload: {
+    /** 실측이 아니라 추정임을 응답에 싣는다 (화면은 이 값으로 "추정" 표기) */
+    estimated: true;
+    lateBills: number;
+    minPerBill: number;
+    totalMin: number;
+    /** totalMin ÷ 60 (소수 1자리) */
+    personHours: number;
+    byGate: { gate: GateCode; totalMin: number }[];
+  };
+}

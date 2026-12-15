@@ -208,5 +208,6 @@ describe('runBacktest — 성분 · 시드', () => {
     const text = formatSeeds(r);
     expect(text).toContain('여러 시드 (3개');
     expect(text).toContain('60분 × 인도장 합산');
-  });
+    // 하루치 시뮬레이션을 6번 돌린다 — 전체 검사 부하에서 기본 5초를 넘겨 제한 시간만 늘린다 (기대값은 그대로)
+  }, 30_000);
 });

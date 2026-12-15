@@ -35,6 +35,8 @@ export interface CustomerGroup {
 export interface SplitInfo {
   key: string;
   gate: GateCode;
+  /** 출국 시각(ms). 묶음의 첫 빌 값 — 모르면 null */
+  depAt: number | null;
   billCount: number;
   receivedCount: number;
   /** 서로 다른 접수일시(분)의 수. 접수된 빌이 없으면 0 */
@@ -49,6 +51,8 @@ export interface SplitInfo {
   spreadMin: number;
   /** 가장 이른 접수일시가 아닌 빌 수 — 인도장이 다시 합쳐야 하는 대상 */
   lateBills: number;
+  /** 늦은 빌 각각의 접수 시각(ms, 시간순). 길이는 lateBills와 같다 */
+  lateAt: number[];
   /** 모든 빌이 접수됐는가 (빌이 0건이면 false) */
   complete: boolean;
   /** 한 건이라도 미인도면 true */
@@ -106,6 +110,7 @@ export function splitInfo(g: CustomerGroup): SplitInfo {
   return {
     key: g.key,
     gate: g.gate,
+    depAt: g.depAt,
     billCount,
     receivedCount: received.length,
     batches: batches.length,
@@ -114,6 +119,7 @@ export function splitInfo(g: CustomerGroup): SplitInfo {
     lastAt,
     spreadMin,
     lateBills: received.length - firstBatch.length,
+    lateAt: batches.slice(1).flat(),
     complete,
     undelivered: g.bills.some((b) => b.undelivered),
     deliveredAt,

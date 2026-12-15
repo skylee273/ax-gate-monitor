@@ -45,6 +45,9 @@ describe('splitInfo — 손계산 예제', () => {
     expect(r.complete).toBe(true);
     expect(r.key).toBe('T1E|20261215|A0024');
     expect(r.gate).toBe('T1E');
+    // 출국 시각은 묶음 값을 그대로, 늦은 빌의 접수 시각은 시간순으로 6건 (모두 00:23)
+    expect(r.depAt).toBe(at('20261215090000'));
+    expect(r.lateAt).toEqual(['02', '10', '20', '30', '40', '50'].map((s) => at(`202612150023${s}`)));
   });
 
   it('2. 10:00:10, 10:00:55 → 같은 분이라 1회 (원패킹)', () => {
@@ -52,6 +55,7 @@ describe('splitInfo — 손계산 예제', () => {
     expect(r.batches).toBe(1);
     expect(r.split).toBe(false);
     expect(r.lateBills).toBe(0);
+    expect(r.lateAt).toEqual([]);
     expect(r.spreadMin).toBe(0);
   });
 
