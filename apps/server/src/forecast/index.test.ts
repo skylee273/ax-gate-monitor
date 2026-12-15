@@ -19,7 +19,7 @@ const row = (bill: string, t: number, b: string, l: string): B00101HRow => ({
 });
 const header = (bill: string, flight: string, dep: number, saleAt: number): SaleBillHeader => ({
   COMP_CD: '01', STOR_CD: '11', BILL_NO: bill, SALE_TYPE_CD: '3', SALE_DTTM: formatDbTime(saleAt, 14), DPTR_DTTM: formatDbTime(dep, 12),
-  FLGT_NO: flight, DEST_NM: '도쿄', DLV_GATE_CD: 'T1E', BRDG_GATE_NO: 'T1 30',
+  FLGT_NO: flight, DEST_NM: '도쿄', DLV_GATE_CD: 'T1E', BRDG_GATE_NO: 'T1 30', DLV_CUST_NO: null,
 });
 const flight = (no: string, schd: number, estm: number | null): FlightRow => ({
   FLGT_NO: no, DPTR_DT: formatDbTime(schd, 8), SCHD_DPTR_DTTM: formatDbTime(schd, 12), ESTM_DPTR_DTTM: estm === null ? null : formatDbTime(estm, 12),

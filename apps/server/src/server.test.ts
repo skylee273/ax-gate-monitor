@@ -12,7 +12,7 @@ const row = (bill: string, t: number, b: string, l: string): B00101HRow => ({
 });
 const header = (bill: string, gate: SaleBillHeader['DLV_GATE_CD'], flight = 'KE081'): SaleBillHeader => ({
   COMP_CD: '01', STOR_CD: '11', BILL_NO: bill, SALE_TYPE_CD: '3', SALE_DTTM: formatDbTime(T0, 14), DPTR_DTTM: formatDbTime(T0 + 300 * MIN, 12),
-  FLGT_NO: flight, DEST_NM: '뉴욕', DLV_GATE_CD: gate, BRDG_GATE_NO: 'T1 30',
+  FLGT_NO: flight, DEST_NM: '뉴욕', DLV_GATE_CD: gate, BRDG_GATE_NO: 'T1 30', DLV_CUST_NO: null,
 });
 
 describe('BillStore', () => {

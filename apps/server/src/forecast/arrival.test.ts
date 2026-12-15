@@ -12,7 +12,7 @@ const row = (bill: string, t: number, b: string, l: string): B00101HRow => ({
 });
 const header = (bill: string, type: SaleBillHeader['SALE_TYPE_CD'], gate: GateCode | null): SaleBillHeader => ({
   COMP_CD: '01', STOR_CD: '11', BILL_NO: bill, SALE_TYPE_CD: type, SALE_DTTM: formatDbTime(T0, 14), DPTR_DTTM: null,
-  FLGT_NO: null, DEST_NM: null, DLV_GATE_CD: gate, BRDG_GATE_NO: null,
+  FLGT_NO: null, DEST_NM: null, DLV_GATE_CD: gate, BRDG_GATE_NO: null, DLV_CUST_NO: null,
 });
 
 const PATHS = {

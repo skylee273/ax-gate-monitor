@@ -37,7 +37,7 @@ function addBill(store: BillStore, billNo: string, o: BillOpts = {}) {
   const h: SaleBillHeader = {
     COMP_CD: '01', STOR_CD: '11', BILL_NO: billNo, SALE_TYPE_CD: '1', SALE_DTTM: formatDbTime(saleAt, 14),
     DPTR_DTTM: o.dep == null ? null : formatDbTime(o.dep, 12), FLGT_NO: o.flightNo === undefined ? 'KE001' : o.flightNo,
-    DEST_NM: null, DLV_GATE_CD: o.gate === undefined ? 'T1E' : o.gate, BRDG_GATE_NO: null,
+    DEST_NM: null, DLV_GATE_CD: o.gate === undefined ? 'T1E' : o.gate, BRDG_GATE_NO: null, DLV_CUST_NO: null,
   };
   store.applyHeader(h);
   if (o.arrivedAt !== undefined) store.apply(row(billNo, o.arrivedAt, '02', '31'));

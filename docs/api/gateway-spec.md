@@ -46,7 +46,10 @@
 `POST /v1/sales/bill-headers` · body `{ "billNos": ["B261214000123", ...] }` (최대 500건)
 
 응답: `SaleBillHeader[]` — `SALE_TYPE_CD`(1 대면/2 전시점/3 전시통물), `SALE_DTTM`, `DPTR_DTTM`(출국 예정),
-`FLGT_NO`, `DEST_NM`, `DLV_GATE_CD`(인도장 T1E/T1W/CON/T2), `BRDG_GATE_NO`
+`FLGT_NO`, `DEST_NM`, `DLV_GATE_CD`(인도장 T1E/T1W/CON/T2), `BRDG_GATE_NO`, `DLV_CUST_NO`(인도장 고객번호, 예: `A0024`. 없으면 null)
+
+> ⚠ 가정: `DLV_CUST_NO`는 화면 One Pack분류[BOPD030_T01_A]의 '고객번호'에 해당하는 값. 여권번호 · 고객명은 받지 않는다. 이 값이 없으면 원패킹 분할 분석은 비활성화된다.
+> 실제 컬럼명 · 채번 규칙 · 고객번호가 붙는 시점은 미확인 (`docs/data-requests.md`). 고객 묶음 키는 인도장 · 출국일 · 고객번호로 본다.
 
 > 이 테이블이 없으면: 판매형태는 이력의 판매 행 위치(00/01/02)로 추정 가능, **인도장·출국편은 추정 불가** → 도면의 보세운송·인도장 구간과 출국 임박 리스크가 비활성화됨.
 

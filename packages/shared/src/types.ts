@@ -34,6 +34,8 @@ export interface SaleBillHeader {
   /** 인도장 */
   DLV_GATE_CD: GateCode | null;
   BRDG_GATE_NO: string | null;
+  /** 인도장 고객번호 (여권 · 출국시간 · 시간대로 채번한 번호, 예: 'A0024') — ⚠ 가정 스키마: 실제 컬럼명 미확인. 없으면 null */
+  DLV_CUST_NO: string | null;
 }
 
 /** 사내 VOC — ⚠ 가정 스키마 (실제 테이블 수령 전). 빌번호는 없을 수 있음 */

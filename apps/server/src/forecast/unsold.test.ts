@@ -23,7 +23,7 @@ function addBill(store: BillStore, billNo: string, o: BillOpts) {
   const h: SaleBillHeader = {
     COMP_CD: '01', STOR_CD: '11', BILL_NO: billNo, SALE_TYPE_CD: '3', SALE_DTTM: formatDbTime(o.saleAt, 14),
     DPTR_DTTM: o.dep == null ? null : formatDbTime(o.dep, 12), FLGT_NO: o.flightNo ?? 'KE001',
-    DEST_NM: null, DLV_GATE_CD: o.gate === undefined ? 'T1E' : o.gate, BRDG_GATE_NO: null,
+    DEST_NM: null, DLV_GATE_CD: o.gate === undefined ? 'T1E' : o.gate, BRDG_GATE_NO: null, DLV_CUST_NO: null,
   };
   store.applyHeader(h);
   if (o.arrivedAt !== undefined) store.apply(row(billNo, o.arrivedAt, '02', '31'));
@@ -69,7 +69,7 @@ describe('buildSalesModel', () => {
   s.apply(row('FACE', T0, '00', '00'));
   s.applyHeader({
     COMP_CD: '01', STOR_CD: '11', BILL_NO: 'FACE', SALE_TYPE_CD: '1', SALE_DTTM: formatDbTime(T0, 14),
-    DPTR_DTTM: formatDbTime(T0 + 155 * MIN, 12), FLGT_NO: 'KE001', DEST_NM: null, DLV_GATE_CD: 'T1E', BRDG_GATE_NO: null,
+    DPTR_DTTM: formatDbTime(T0 + 155 * MIN, 12), FLGT_NO: 'KE001', DEST_NM: null, DLV_GATE_CD: 'T1E', BRDG_GATE_NO: null, DLV_CUST_NO: null,
   });
   const flights = [
     flight('KE001', T0 + 155 * MIN), flight('KE002', T0 + 215 * MIN), flight('KE003', T0 + 300 * MIN),
