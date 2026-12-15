@@ -45,6 +45,8 @@ def plan_checks(staged: list[str]) -> list[list[str]]:
         cmds.append(["python3", "-m", "pytest", "scripts/agents", "-q"])
     if any_(lambda f: f.startswith(("scripts/review/", "scripts/githooks/", "knowledge/")) or f == "review/config.json"):
         cmds.append(["python3", "-m", "pytest", "scripts/review", "-q"])
+    if any_(lambda f: f.startswith("phases/") and f.endswith(".md")):
+        cmds.append(["python3", "scripts/review/check_steps.py"])
     if any_(lambda f: f in ("scripts/execute.py", "scripts/test_execute.py")):
         cmds.append(["python3", "-m", "pytest", "scripts/test_execute.py", "-q"])
     return cmds

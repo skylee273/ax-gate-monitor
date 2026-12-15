@@ -1,12 +1,13 @@
 ---
 id: P-003
 title: K-001 `spec-gap`가 항목을 만든 뒤에도 반복 — 장치로 강화
-status: proposed
+status: applied
 kind: 강화
 key: spec-gap
 item: K-001
 created: 2026-12-15
-decided_by:
+decided_by: 사용자 (2026-12-15)
+applied: 2026-12-15 scripts/review/check_steps.py를 커밋 검사에 연결, harness 작성 규칙 3번에 추가, K-001 갱신
 ---
 
 ## 근거 (로그에서 2번)

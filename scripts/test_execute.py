@@ -248,6 +248,7 @@ class TestBuildPreamble:
     def test_includes_commit_example(self, executor):
         result = executor._build_preamble("", "")
         assert "feat(mvp):" in result
+        assert "커밋하지 마라" in result and "모든 변경사항을 커밋하라" not in result  # 커밋은 실행기가 한다
 
     def test_includes_rules(self, executor):
         result = executor._build_preamble("", "")
@@ -435,10 +436,16 @@ class TestInvokeClaude:
         cmd = mock_run.call_args[0][0]
         assert cmd[0] == "claude"
         assert "-p" in cmd
-        assert "--dangerously-skip-permissions" in cmd
+        assert "--dangerously-skip-permissions" not in cmd      # 권한 검사를 끄지 않는다 (P-001)
+        assert cmd[cmd.index("--permission-prompts") + 1] == "none"
+        allowed = cmd[cmd.index("--allowedTools") + 1:]
+        assert "Edit" in allowed and "Write" in allowed and "Bash(npm run *)" in allowed
+        assert not any(a.startswith("Bash(curl *") or a in ("Bash(python3 *)", "Bash(node *)", "Bash(npx *)") for a in allowed)  # 앞에서부터 맞춘다
+        assert not any(a in ("Bash", "Bash(*)") or a.startswith("Bash(git commit") or a.startswith("Bash(git push") for a in allowed)
         assert "--output-format" in cmd
-        assert "PREAMBLE" in cmd[-1]
-        assert "UI를 구현하세요" in cmd[-1]
+        prompt = mock_run.call_args[1]["input"]                # 프롬프트는 표준 입력
+        assert "PREAMBLE" in prompt
+        assert "UI를 구현하세요" in prompt
 
     def test_saves_output_json(self, executor):
         mock_result = MagicMock(returncode=0, stdout='{"ok": true}', stderr="")

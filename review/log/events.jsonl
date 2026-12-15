@@ -46,3 +46,17 @@
 {"ts": "2026-12-15T08:47:39+09:00", "type": "knowledge", "key": "usage-limit", "summary": "제안 P-004: 새 항목 `usage-limit` (4번)", "proposal": "P-004"}
 {"ts": "2026-12-15T08:47:58+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, python3 -m pytest scripts/review -q", "files": 21}
 {"ts": "2026-12-15T14:42:30+09:00", "type": "note", "key": "threshold-miss", "summary": "사용자 결정(2026-12-15): 합격선 유지 — 30분 × 인도장 4곳, WAPE 20% 그대로. step 8은 error로 두고 실데이터가 들어온 뒤 다시 잰다", "phase": "0-forecast-engine", "step": "8"}
+{"ts": "2026-12-15T14:44:35+09:00", "type": "knowledge", "key": "bypass-permissions", "summary": "P-001 approved — 사용자", "proposal": "P-001"}
+{"ts": "2026-12-15T14:44:35+09:00", "type": "knowledge", "key": "guard-false-positive", "summary": "P-002 approved — 사용자", "proposal": "P-002"}
+{"ts": "2026-12-15T14:44:35+09:00", "type": "knowledge", "key": "spec-gap", "summary": "P-003 approved — 사용자", "proposal": "P-003"}
+{"ts": "2026-12-15T14:44:35+09:00", "type": "knowledge", "key": "usage-limit", "summary": "P-004 approved — 사용자", "proposal": "P-004"}
+{"ts": "2026-12-15T14:44:35+09:00", "type": "knowledge", "key": "bypass-permissions", "summary": "P-001 반영: scripts/execute.py가 허용 도구 목록으로 실행, 테스트로 고정. 실제 step 실행은 미확인", "proposal": "P-001"}
+{"ts": "2026-12-15T14:44:35+09:00", "type": "knowledge", "key": "guard-false-positive", "summary": "P-002 반영: 지식 항목 K-010", "proposal": "P-002"}
+{"ts": "2026-12-15T14:44:35+09:00", "type": "knowledge", "key": "spec-gap", "summary": "P-003 반영: scripts/review/check_steps.py를 커밋 검사에 연결, harness 작성 규칙 3번에 추가, K-001 갱신", "proposal": "P-003"}
+{"ts": "2026-12-15T14:44:35+09:00", "type": "knowledge", "key": "usage-limit", "summary": "P-004 반영: 지식 항목 K-011", "proposal": "P-004"}
+{"ts": "2026-12-15T14:44:35+09:00", "type": "note", "key": "gate-change", "summary": "사용자 결정(2026-12-15): review/config.json의 위험 경로 · gate 목록을 지금 내용대로 확정"}
+{"ts": "2026-12-15T14:50:02+09:00", "type": "review", "key": "review", "summary": "승인된 제안 P-001~P-004 반영 검토: 고쳐야 함 5건(지식 항목 머리말 뒤바뀜, 실행기 커밋 지시 모순, curl 허용 범위, 작업 구역 경계, 앞 phase 산출물) 수정. 남은 것: 실행기 허용 도구 범위는 사람이 정할 일, 새 실행 방식은 실제 step으로 확인하지 못함", "verdict": "issues", "files": ["scripts/execute.py", "scripts/test_execute.py", "scripts/review/check_steps.py", "scripts/review/precommit.py", "knowledge/items/K-010-guard-false-positive.md", "knowledge/items/K-011-usage-limit.md"], "hashes": {"scripts/execute.py": "8d3a26b336ed95a5", "scripts/test_execute.py": "3729b60916c27568", "scripts/review/check_steps.py": "5b70684b53b90c83", "scripts/review/precommit.py": "5f7f6cb94ef4ad4e", "knowledge/items/K-010-guard-false-positive.md": "e77536a9b18bd0ad", "knowledge/items/K-011-usage-limit.md": "4a8913ec5b467df0"}, "fixed": 5, "remaining": 1}
+{"ts": "2026-12-15T14:50:02+09:00", "type": "deviation", "key": "bypass-permissions", "summary": "검토에서 발견: bypass-permissions", "source": "review"}
+{"ts": "2026-12-15T14:50:02+09:00", "type": "deviation", "key": "spec-gap", "summary": "검토에서 발견: spec-gap", "source": "review"}
+{"ts": "2026-12-15T14:50:03+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q, python3 -m pytest scripts/test_execute.py -q", "files": 18}
+{"ts": "2026-12-15T14:50:03+09:00", "type": "review-missing", "key": "review-missing", "summary": "검토 기록 없는 위험 경로 1개", "files": ["scripts/review/test_review.py"]}

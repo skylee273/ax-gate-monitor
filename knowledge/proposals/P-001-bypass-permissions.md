@@ -1,12 +1,13 @@
 ---
 id: P-001
 title: 하네스 실행기의 권한 우회 실행을 범위를 좁힌 실행으로 바꾸기
-status: proposed
+status: applied
 kind: 강화
 key: bypass-permissions
 item: K-008
 created: 2026-12-14
-decided_by:
+decided_by: 사용자 (2026-12-15)
+applied: 2026-12-15 scripts/execute.py가 허용 도구 목록으로 실행, 테스트로 고정. 실제 step 실행은 미확인
 ---
 
 ## 근거

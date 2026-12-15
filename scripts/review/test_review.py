@@ -155,6 +155,27 @@ def test_unreviewed_risk_files():
     assert precommit.unreviewed(["packages/shared/src/a.ts"], CONFIG, [ev], {"packages/shared/src/a.ts": text + "//수정\n"}.get) == ["packages/shared/src/a.ts"]
 
 
+# ── step 문서 입력 확인 (K-001) ──
+def test_step_docs_missing_inputs():
+    import check_steps
+    doc = lambda reads, work="": "# Step\n\n## 읽어야 할 파일\n\n" + "".join(f"- `/{r}`\n" for r in reads) + "\n글 속의 `/x/not-listed.ts`는 목록이 아니다\n\n## 작업\n" + work
+    exists = {"docs/A.md", "apps/a.ts"}.__contains__
+    steps = [
+        (0, "completed", doc(["gone/old.ts"])),                               # 끝난 step은 보지 않는다
+        (1, "pending", doc(["docs/A.md", "apps/new.ts"], "`apps/new.ts`를 만든다")),  # 이 step이 만드는 파일
+        (2, "pending", doc(["apps/new.ts", "apps/a.ts", "apps/server/src/mask.ts"])),  # 앞 step이 만든 것 / 있는 것 / 어디에도 없는 것
+    ]
+    assert check_steps.missing_inputs(steps, exists) == [(2, "apps/server/src/mask.ts")]
+    assert check_steps.missing_inputs([(0, "error", doc(["gone/old.ts"]))], exists) == [(0, "gone/old.ts")]       # 다시 실행할 step도 본다
+    assert check_steps.missing_inputs([(0, "pending", doc(["apps/b.ts"]))], exists, "`apps/b.ts`를 만든다") == []  # 앞 phase가 만든 것
+    tail = doc(["apps/c.ts"], "작업 내용\n\n## 금지사항\n- `apps/c.ts`를 건드리지 마라")
+    assert check_steps.missing_inputs([(0, "pending", tail)], exists) == [(0, "apps/c.ts")]                        # "작업" 구역 밖의 언급은 세지 않는다
+    assert check_steps.phase_order({"phases": [{"dir": "1-b"}, {"dir": "0-a"}]}, ["0-a", "1-b", "2-c"]) == ["1-b", "0-a", "2-c"]
+    assert check_steps.read_list(doc(["phases/{phase}/step{N}.md", "docs/A.md"])) == ["docs/A.md"]  # 자리표시 경로는 뺀다
+    assert precommit.plan_checks(["phases/x/step1.md"]) == [["python3", "scripts/review/check_steps.py"]]
+    assert check_steps.main() == 0  # 실제 저장소의 step 문서
+
+
 # ── 지식 DB ──
 def _ev(key, ts="2026-12-20T10:00:00+09:00", type_="deviation", **kw):
     return {"ts": ts, "type": type_, "key": key, "summary": key, **kw}

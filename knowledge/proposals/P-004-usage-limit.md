@@ -1,12 +1,13 @@
 ---
 id: P-004
 title: 반복되는 문제 `usage-limit`를 지식 항목으로 만들기
-status: proposed
+status: applied
 kind: 새 항목
 key: usage-limit
 item: 
 created: 2026-12-15
-decided_by:
+decided_by: 사용자 (2026-12-15)
+applied: 2026-12-15 지식 항목 K-011
 ---
 
 ## 근거 (로그에서 4번)
