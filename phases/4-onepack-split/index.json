@@ -9,32 +9,22 @@
     },
     {
       "step": 1,
-      "name": "sim-split",
-      "status": "pending"
-    },
-    {
-      "step": 2,
       "name": "split-metrics",
       "status": "pending"
     },
     {
+      "step": 2,
+      "name": "split-analysis",
+      "status": "pending"
+    },
+    {
       "step": 3,
-      "name": "split-compare",
+      "name": "onepack-api",
       "status": "pending"
     },
     {
       "step": 4,
-      "name": "split-api",
-      "status": "pending"
-    },
-    {
-      "step": 5,
-      "name": "split-gate-panel",
-      "status": "pending"
-    },
-    {
-      "step": 6,
-      "name": "split-summary-view",
+      "name": "onepack-view",
       "status": "pending"
     }
   ]

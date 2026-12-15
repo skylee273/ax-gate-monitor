@@ -1,6 +1,6 @@
-# Step 3: split-compare
+# Step 3: onepack-api
 
-**원패킹 vs 분할 비교 통계 (순수 함수)**
+**설정 · 이력 · 분석 API 연결**
 
 ## 읽어야 할 파일
 
@@ -12,9 +12,18 @@
 - `/docs/plan.md` ("5단계 · 원패킹 분할 도착 분석" 절)
 - `/knowledge/INDEX.md`
 - `/apps/server/src/onepack/split.ts`
-- `/apps/server/src/onepack/split.test.ts`
+- `/apps/server/src/onepack/analysis.ts`
 - `/packages/shared/src/types.ts`
-- `/apps/server/src/forecast/accuracy.ts`
+- `/packages/shared/src/levels.ts`
+- `/apps/server/src/settings.ts`
+- `/apps/server/src/settings.test.ts`
+- `/apps/server/src/engine.ts`
+- `/apps/server/src/engine.test.ts`
+- `/apps/server/src/history.ts`
+- `/apps/server/src/summary.ts`
+- `/apps/server/src/main.ts`
+- `/apps/server/src/server.test.ts`
+- `/review/README.md`
 
 이전 step에서 만들어진 코드를 꼼꼼히 읽고, 설계 의도를 이해한 뒤 작업하라.
 
@@ -22,56 +31,40 @@
 
 물류창고의 DAS는 고객(여권)별로 물건을 모아(원패킹) 인도장으로 보낸다. 그런데 한 고객의 물건이 인도장에 **여러 번에 나뉘어 접수**되는 경우가 있다
 (예: 고객번호 A0024의 빌 13건 중 7건은 12-14 20:54, 6건은 12-15 00:23 접수). 인도장은 나뉘어 온 물건을 고객번호별로 다시 합치는 작업을 해야 하고, 현장은 이 일에 시간과 인력이 많이 든다고 말한다.
-확인하려는 가설: **한 번에 도착한 고객(원패킹)은 나뉘어 도착한 고객(분할)보다 미인도 비율과 인도 대기가 낮다.**
+확인하려는 가설: **한 번에 도착한 고객(원패킹)은 나뉘어 도착한 고객(분할)보다 미인도 비율이 낮고 인도까지 걸리는 시간이 짧다.**
 
-용어:
+용어 (사용자 결정 2026-12-15):
 - 고객 묶음: 같은 인도장 · 같은 출국일 · 같은 고객번호(`DLV_CUST_NO`)의 빌들.
-- 접수 시각: 빌이 인도장접수(처리상태 P13, 빌상태/위치 `02/31`)가 된 `CHG_HIST_TM`.
-- 회차: 한 고객 묶음의 접수 시각을 시간순으로 놓고, 앞 빌과의 간격이 `Settings.onePack.splitGapMin`(분)을 넘으면 새 회차로 센다. 회차가 2 이상이면 "분할".
-- 늦은 빌: 2회차 이후에 접수된 빌 (인도장이 다시 합쳐야 하는 대상).
+- 접수일시: 빌이 인도장접수(처리상태 P13, 빌상태/위치 `02/31`)가 된 `CHG_HIST_TM`을 **분 단위로 자른 값** (현장 화면 One Pack분류의 '접수일시'와 같은 단위).
+- 회차: 한 고객 묶음에서 서로 다른 접수일시의 개수. **접수일시가 두 가지 이상이면 "분할"**, 하나면 "원패킹". 간격 기준값은 두지 않는다.
+- 늦은 빌: 가장 이른 접수일시가 아닌 빌 (인도장이 다시 합쳐야 하는 대상).
+- 이번 범위: 계산과 분석 화면(장표)까지. 인도장 화면 패널, 일일 요약 연결, 시뮬레이터의 합치기 작업 모델과 검증 스크립트는 하지 않는다.
 
 ## 작업
 
-`apps/server/src/onepack/compare.ts`와 테스트. 출국이 지난(결과가 정해진) 고객 묶음만 비교한다.
+1. `Settings`에 추가 (`packages/shared/src/types.ts`, 기본값은 `packages/shared/src/levels.ts`):
+   ```ts
+   /** 원패킹 분할 분석 기준 — 임시값 */
+   onePack: { /** 비교에 필요한 집단별 최소 고객 수 */ minSample: number; /** 늦은 빌 1건을 다시 합치는 데 드는 시간(분) — 현장 확인 전 임시값 */ mergeMinPerBill: number };
+   ```
+   기본값 `{ minSample: 30, mergeMinPerBill: 4 }`. 저장된 예전 설정 파일에 없으면 기본값으로 채운다 (`apps/server/src/settings.ts`의 기존 보정 방식). 범위: minSample 5~1000, mergeMinPerBill 0.5~60.
+   - CRITICAL: `DEFAULT_SETTINGS`와 설정 범위는 gate(`review/config.json`의 default-settings · settings-range)다. 사람 승인 없이는 수정이 거절된다. **수정이 거절되면 다른 방법으로 넣지 말고 `blocked`로 끝내고, blocked_reason에 "사용자가 `python3 scripts/review/log.py approve-gate default-settings` 와 `approve-gate settings-range` 를 실행해야 함"이라고 적어라.**
+2. 엔진: `engine.onePack(date?: string): OnePackAnalysis | null` — 스토어에서 `groupCustomers` → `splitInfo` → `analyzeOnePack`. 고객번호가 있는 빌이 하나도 없으면 null. `date`가 없으면 오늘(Gateway 시각의 KST 날짜), 출국일이 그 날짜인 고객만.
+3. 이력: `clusters` 기록과 같은 10분 주기로 `{ kind: 'onepack', t, analysis: OnePackAnalysis }`를 쓴다 (`apps/server/src/history.ts`의 기록 종류에 추가). 고객 단위 자료는 쓰지 않는다.
+4. 라우트 (`apps/server/src/main.ts`, 일일 요약 라우트와 같은 방식):
+   - `GET /api/onepack?date=YYYYMMDD` — 오늘이면 엔진의 현재 계산, 지난 날짜면 그날의 마지막 `onepack` 기록. 자료가 없으면 404, 날짜 형식이 틀리면 400.
+   - `GET /api/onepack/days` — `onepack` 기록이 있는 날짜 목록.
+   - `GET /api/onepack/range?from=YYYYMMDD&to=YYYYMMDD` — 날짜별 `{ date, splitRate, lateBills, onePackUndeliveredRate, splitUndeliveredRate }` 목록 (추이 표용). 최대 31일.
 
-```ts
-export interface GroupStat {
-  customers: number; bills: number;
-  /** 미인도 고객 비율 (0~1). customers가 0이면 null */ undeliveredRate: number | null;
-  /** 마지막 접수 → 인도(분) 중앙값. 인도된 고객이 없으면 null */ handoverMedianMin: number | null;
-  /** 마지막 접수 → 출국(분) 중앙값 */ marginMedianMin: number | null;
-}
-export interface RateDiff { /** 분할 − 원패킹 (비율 차) */ value: number; /** 95% 구간 (정규 근사) */ low: number; high: number }
-export interface SplitCompare {
-  onePack: GroupStat; split: GroupStat;
-  /** 전체 고객 중 분할 비율 */ splitRate: number | null;
-  /** 분할 고객의 늦은 빌 합계 = 인도장이 다시 합친 빌 수 */ lateBills: number;
-  undeliveredDiff: RateDiff | null;
-  /** 빌 수가 같은 고객끼리 비교 (빌이 많을수록 분할도 미인도도 늘 수 있어서) */
-  byBillCount: { bucket: '1' | '2-3' | '4+'; onePack: GroupStat; split: GroupStat; undeliveredDiff: RateDiff | null }[];
-  /** 두 집단 모두 minSample 이상인가. false면 화면은 차이를 결론처럼 말하지 않는다 */
-  enough: boolean;
-  /** 'split-worse' | 'no-difference' | 'onepack-worse' | 'insufficient' — 구간이 0을 포함하면 no-difference */
-  verdict: 'split-worse' | 'no-difference' | 'onepack-worse' | 'insufficient';
-}
-export function compareSplit(infos: SplitInfo[], minSample: number): SplitCompare;
-```
-
-- 비율 차의 95% 구간: `d ± 1.96 × sqrt(p1(1−p1)/n1 + p2(1−p2)/n2)`.
-- 빌 1건 고객은 분할될 수 없으므로 `byBillCount`의 '1' 칸은 split.customers가 0이다. **전체 비교(`undeliveredDiff`, `verdict`)는 빌 2건 이상 고객만으로 계산한다** — 1건 고객을 원패킹 쪽에 넣으면 비교가 한쪽으로 기운다. `onePack`/`split`/`splitRate`도 2건 이상 기준이고, 이 사실을 타입 주석에 적는다.
-
-손계산 예제 (테스트):
-1. 원패킹 200명 중 미인도 10명(5%), 분할 100명 중 미인도 12명(12%) → value 0.07, 표준오차 sqrt(0.05×0.95/200 + 0.12×0.88/100) = 0.03597, 구간 [−0.0005, 0.1405] → 0을 포함하므로 verdict 'no-difference'.
-2. 원패킹 400명 중 20명, 분할 200명 중 24명 → value 0.07, 표준오차 0.02543, 구간 [0.0202, 0.1198] → 'split-worse'.
-3. 분할 12명, minSample 30 → enough false, verdict 'insufficient'.
-4. 중앙값: handoverMin [10, 20, 90] → 20, 짝수 개 [10, 20, 30, 90] → 25.
+테스트: 설정 보정 · 범위 밖 값 거절 · 손으로 만든 스토어(고객 3명: 원패킹 인도 / 분할 인도 / 분할 미인도)로 `engine.onePack()` 값 · 고객번호가 전부 없으면 null · 라우트 200/400/404 · range가 날짜별 마지막 기록을 고른다.
 
 ## Acceptance Criteria
 
 ```bash
-npx vitest run apps/server/src/onepack/compare.test.ts
+npx vitest run apps/server/src/settings.test.ts apps/server/src/engine.test.ts apps/server/src/server.test.ts
 npm run typecheck
 npm test
+npm run build
 ```
 
 ## 검증 절차
@@ -83,6 +76,7 @@ npm test
 
 ## 금지사항
 
-- 표본이 모자란데 verdict를 'split-worse'로 내지 마라. 이유: 추정값을 실제처럼 보이게 하지 않는다.
-- "분할 때문에 미인도가 늘었다" 같은 인과 문장을 코드 · 주석 · 타입 설명에 쓰지 마라. 이 비교는 상관관계다. 이유: 빌 수 · 판매 시점 같은 다른 원인이 섞여 있다.
+- gate 수정이 거절됐을 때 기본값을 다른 파일에 숨겨 넣지 마라. 이유: 묻기가 거절되면 다른 길로 바꾸지 않는다 (CLAUDE.md 검토 절).
+- 고객번호(`DLV_CUST_NO`)나 고객 단위 행을 API · 이력 · 로그로 내보내지 마라. 집계 수치만 내보낸다. 이유: 화면에 필요 없는 식별자는 밖으로 내지 않는다.
+- 스냅샷(`/api/snapshot`)과 일일 요약에 이 분석을 넣지 마라. 이유: 이번 범위는 별도 분석 화면뿐이다 (사용자 결정).
 - 기존 테스트를 깨뜨리지 마라.

@@ -1,6 +1,6 @@
-# Step 2: split-metrics
+# Step 2: split-analysis
 
-**고객 묶음 · 회차 · 분할 지표 계산 (순수 함수)**
+**원패킹 vs 분할 비교 · 발생 현황 · 합치기 작업량 추정 (순수 함수)**
 
 ## 읽어야 할 파일
 
@@ -11,12 +11,10 @@
 - `/docs/ADR.md`
 - `/docs/plan.md` ("5단계 · 원패킹 분할 도착 분석" 절)
 - `/knowledge/INDEX.md`
+- `/apps/server/src/onepack/split.ts`
+- `/apps/server/src/onepack/split.test.ts`
 - `/packages/shared/src/types.ts`
-- `/packages/shared/src/process.ts`
-- `/packages/shared/src/time.ts`
-- `/apps/server/src/store.ts`
-- `/apps/server/src/aggregate.ts`
-- `/apps/mock-gateway/src/sim.ts`
+- `/apps/server/src/forecast/accuracy.ts`
 
 이전 step에서 만들어진 코드를 꼼꼼히 읽고, 설계 의도를 이해한 뒤 작업하라.
 
@@ -24,55 +22,63 @@
 
 물류창고의 DAS는 고객(여권)별로 물건을 모아(원패킹) 인도장으로 보낸다. 그런데 한 고객의 물건이 인도장에 **여러 번에 나뉘어 접수**되는 경우가 있다
 (예: 고객번호 A0024의 빌 13건 중 7건은 12-14 20:54, 6건은 12-15 00:23 접수). 인도장은 나뉘어 온 물건을 고객번호별로 다시 합치는 작업을 해야 하고, 현장은 이 일에 시간과 인력이 많이 든다고 말한다.
-확인하려는 가설: **한 번에 도착한 고객(원패킹)은 나뉘어 도착한 고객(분할)보다 미인도 비율과 인도 대기가 낮다.**
+확인하려는 가설: **한 번에 도착한 고객(원패킹)은 나뉘어 도착한 고객(분할)보다 미인도 비율이 낮고 인도까지 걸리는 시간이 짧다.**
 
-용어:
+용어 (사용자 결정 2026-12-15):
 - 고객 묶음: 같은 인도장 · 같은 출국일 · 같은 고객번호(`DLV_CUST_NO`)의 빌들.
-- 접수 시각: 빌이 인도장접수(처리상태 P13, 빌상태/위치 `02/31`)가 된 `CHG_HIST_TM`.
-- 회차: 한 고객 묶음의 접수 시각을 시간순으로 놓고, 앞 빌과의 간격이 `Settings.onePack.splitGapMin`(분)을 넘으면 새 회차로 센다. 회차가 2 이상이면 "분할".
-- 늦은 빌: 2회차 이후에 접수된 빌 (인도장이 다시 합쳐야 하는 대상).
+- 접수일시: 빌이 인도장접수(처리상태 P13, 빌상태/위치 `02/31`)가 된 `CHG_HIST_TM`을 **분 단위로 자른 값** (현장 화면 One Pack분류의 '접수일시'와 같은 단위).
+- 회차: 한 고객 묶음에서 서로 다른 접수일시의 개수. **접수일시가 두 가지 이상이면 "분할"**, 하나면 "원패킹". 간격 기준값은 두지 않는다.
+- 늦은 빌: 가장 이른 접수일시가 아닌 빌 (인도장이 다시 합쳐야 하는 대상).
+- 이번 범위: 계산과 분석 화면(장표)까지. 인도장 화면 패널, 일일 요약 연결, 시뮬레이터의 합치기 작업 모델과 검증 스크립트는 하지 않는다.
 
 ## 작업
 
-`apps/server/src/onepack/split.ts`와 `apps/server/src/onepack/split.test.ts`를 새로 만든다. I/O 없는 순수 함수, 시각은 인자로 받는다.
+`apps/server/src/onepack/analysis.ts`와 테스트. 화면이 쓰는 결과 타입은 `packages/shared/src/types.ts`에 두고 서버는 거기서 import한다.
 
 ```ts
-export interface CustomerBill { billNo: string; /** 인도장접수(P13) 시각 */ receivedAt: number | null; /** 고객인도(P14) 시각 */ deliveredAt: number | null; /** 미인도(P15) 여부 */ undelivered: boolean }
-export interface CustomerGroup { key: string; gate: GateCode; custNo: string; depAt: number | null; bills: CustomerBill[] }
-export type SplitState = 'waiting' | 'partial' | 'ready' | 'delivered' | 'undelivered';
-export interface SplitInfo {
-  key: string; gate: GateCode; billCount: number; receivedCount: number;
-  /** 회차 수 (접수된 빌이 없으면 0) */ batches: number; /** 회차 2 이상 */ split: boolean;
-  firstAt: number | null; lastAt: number | null; /** 첫 접수 ~ 마지막 접수(분) */ spreadMin: number;
-  /** 2회차 이후에 접수된 빌 수 — 인도장이 다시 합쳐야 하는 대상 */ lateBills: number;
-  /** waiting: 접수 0건 · partial: 일부만 접수 · ready: 전부 접수, 인도 전 · delivered · undelivered(한 건이라도 미인도) */
-  state: SplitState;
-  /** 마지막 접수 → 인도(분). 인도 전이면 null. 고객이 기다린 시간이 아니라 물건이 인도장에 완비된 뒤 나갈 때까지의 시간이다 */
-  handoverMin: number | null;
-  /** 마지막 접수 → 출국(분). 음수면 출국 뒤에 접수 */ marginMin: number | null;
+export interface GroupStat {
+  customers: number; bills: number;
+  /** 미인도 고객 비율 (0~1). customers가 0이면 null */ undeliveredRate: number | null;
+  /** 물건이 다 모인 뒤 인도까지(분) 중앙값 · 90번째 백분위. 인도된 고객이 없으면 null */ handoverMedianMin: number | null; handoverP90Min: number | null;
 }
-/** 접수 시각 목록을 회차로 나눈다. 앞 시각과의 간격이 gapMin을 넘으면 새 회차 */
-export function batchesOf(times: number[], gapMin: number): number[][];
-export function splitInfo(g: CustomerGroup, gapMin: number): SplitInfo;
-/** 스토어의 빌 이력 + 헤더에서 고객 묶음을 만든다. 고객번호가 없는 빌은 묶지 않고 noKey로 센다 */
-export function groupCustomers(bills: Iterable<...스토어의 빌 형태>, headers: ...): { groups: CustomerGroup[]; noKey: number };
+export interface RateDiff { /** 분할 − 원패킹 (비율 차) */ value: number; /** 95% 구간 (정규 근사) */ low: number; high: number }
+export type SplitVerdict = 'split-worse' | 'no-difference' | 'onepack-worse' | 'insufficient';
+export interface OnePackAnalysis {
+  /** YYYYMMDD — 출국일 기준 */ date: string;
+  /** 고객번호가 없어 뺀 빌 수 */ noKey: number;
+  /** 비교는 빌 2건 이상이고 출국이 지난 고객만 (1건 고객은 분할될 수 없다) */
+  onePack: GroupStat; split: GroupStat;
+  undeliveredDiff: RateDiff | null; verdict: SplitVerdict;
+  /** 빌 수가 같은 고객끼리 비교 */
+  byBillCount: { bucket: '2-3' | '4-8' | '9+'; onePack: GroupStat; split: GroupStat; undeliveredDiff: RateDiff | null }[];
+  /** 발생 현황 — 물건이 하나라도 접수된 빌 2건 이상 고객 전체 (출국 전 포함) */
+  occurrence: {
+    customers: number; splitCustomers: number; splitRate: number | null; lateBills: number;
+    byGate: { gate: GateCode; customers: number; splitCustomers: number; lateBills: number }[];
+    /** 늦은 빌이 접수된 시각 기준, KST 시(0~23)별 늦은 빌 수 */ byHour: { hour: number; lateBills: number }[];
+    /** 회차 수 분포 */ byBatches: { batches: '1' | '2' | '3+'; customers: number }[];
+  };
+  /** 합치기 작업량 추정 = 늦은 빌 수 × 건당 작업시간. 추정값이다 */
+  workload: { lateBills: number; minPerBill: number; totalMin: number; /** totalMin ÷ 60 */ personHours: number; byGate: { gate: GateCode; totalMin: number }[] };
+}
+export function analyzeOnePack(date: string, infos: SplitInfo[], now: number, opts: { minSample: number; mergeMinPerBill: number }, depAtOf: (key: string) => number | null): OnePackAnalysis;
 ```
 
-- 묶음 키: `${DLV_GATE_CD}|${출국일 YYYYMMDD}|${DLV_CUST_NO}`. 출국일은 `DPTR_DTTM`에서, 시각 변환은 `packages/shared/src/time.ts`만 쓴다.
-- `groupCustomers`의 입력 형태는 `apps/server/src/store.ts`가 실제로 들고 있는 빌 이력 구조에 맞춘다 (시그니처의 `...`은 그 타입으로 채운다). 접수 · 인도 · 미인도 판별은 `packages/shared/src/process.ts`의 처리상태 판별 결과(P13 · P14 · P15)를 쓴다.
-- 같은 빌이 P13을 두 번 거치면 첫 시각을 쓴다.
+- 비율 차의 95% 구간: `d ± 1.96 × sqrt(p1(1−p1)/n1 + p2(1−p2)/n2)`. 구간이 0을 포함하면 'no-difference'. 두 집단 중 하나라도 `minSample` 미만이면 'insufficient'.
+- `depAtOf`가 필요 없도록 `SplitInfo`에 출국 시각을 더하는 편이 단순하면 그렇게 하고 앞 step 파일을 고친다 (summary에 적는다).
 
-손계산 예제 (테스트에 그대로 넣는다):
-1. 접수 시각이 12-14 20:54인 빌 7건 + 12-15 00:23인 빌 6건, gapMin 30 → 회차 2, 분할, spreadMin 209, lateBills 6.
-2. 접수 10:00, 10:20, 10:45, gapMin 30 → 회차 1 (앞 빌과의 간격이 20분, 25분). gapMin 20이면 회차 2, lateBills 1.
-3. 빌 3건 중 2건만 접수(10:00, 10:05) → 회차 1, state 'partial', receivedCount 2.
-4. 전부 접수(마지막 11:00), 인도 11:40, 출국 14:00 → state 'delivered', handoverMin 40, marginMin 180.
-5. 고객번호가 null인 빌 2건 → groups에 없고 noKey 2.
+손계산 예제 (테스트):
+1. 원패킹 200명 중 미인도 10명(5%), 분할 100명 중 12명(12%) → value 0.07, 표준오차 sqrt(0.05×0.95/200 + 0.12×0.88/100) = 0.03597, 구간 [−0.0005, 0.1405] → 'no-difference'.
+2. 원패킹 400명 중 20명, 분할 200명 중 24명 → value 0.07, 표준오차 0.02543, 구간 [0.0202, 0.1198] → 'split-worse'.
+3. 분할 12명, minSample 30 → 'insufficient', undeliveredDiff는 그대로 계산해 준다.
+4. 중앙값: [10, 20, 90] → 20, [10, 20, 30, 90] → 25. P90은 정렬 후 `ceil(0.9 × n)`번째 값: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100] → 90.
+5. 작업량: 늦은 빌 45건, 건당 4분 → totalMin 180, personHours 3.
+6. 빌 1건 고객 50명은 onePack · split · occurrence 어디에도 세지 않는다.
 
 ## Acceptance Criteria
 
 ```bash
-npx vitest run apps/server/src/onepack/split.test.ts
+npx vitest run apps/server/src/onepack/analysis.test.ts
 npm run typecheck
 npm test
 ```
@@ -86,7 +92,7 @@ npm test
 
 ## 금지사항
 
-- `Date.now()`를 부르지 마라. 이유: 시뮬레이터 시각으로 재현 · 검증해야 한다.
-- 회차를 나누는 간격을 코드에 숫자로 박지 마라. 이유: 운영 기준값은 Settings에 둔다 (인자로 받는다).
-- `handoverMin`을 "대기시간"이라고 부르지 마라. 이유: 고객이 온 시각을 모르므로 대기시간이 아니다 — 추정값을 실제 값처럼 보이게 하지 않는다.
+- 표본이 모자란데 verdict를 'split-worse'로 내지 마라. 이유: 추정값을 실제처럼 보이게 하지 않는다.
+- "분할 때문에 미인도가 늘었다" 같은 인과 문장을 코드 · 주석 · 타입 설명에 쓰지 마라. 이 비교는 상관관계다. 이유: 빌 수 · 판매 시점 같은 다른 원인이 섞여 있다.
+- 건당 작업시간을 코드에 숫자로 박지 마라. 이유: 운영 기준값은 Settings에 둔다 (인자로 받는다).
 - 기존 테스트를 깨뜨리지 마라.
