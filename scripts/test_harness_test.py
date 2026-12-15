@@ -44,8 +44,10 @@ def test_parse_vitest():
 
 
 def test_hidden_dest_and_expected_status():
-    assert ht.hidden_dest({"dest": "apps/server/src/forecast/hidden.test.ts"}, "s01-x") == "apps/server/src/forecast/hidden.test.ts"
-    assert ht.hidden_dest({"note": "../밖.test.ts", "n": 3}, "s01-x").endswith("/s01-x/hidden.test.ts")  # 저장소 밖 경로는 쓰지 않는다
+    assert ht.hidden_dests({"dest": "apps/server/src/forecast/hidden.test.ts"}, "s01-x")[0] == "apps/server/src/forecast/hidden.test.ts"
+    assert ht.hidden_dests({"dir": "apps/web/src/__t__", "file": "apps/web/src/a.ts"}, "s01-x")[0] == "apps/web/src/__t__/hidden.test.ts"  # 폴더면 그 안에
+    d = ht.hidden_dests({"note": "../밖.test.ts", "n": 3}, "s01-x")                                    # 저장소 밖 경로는 쓰지 않는다
+    assert d[0].endswith("/s01-x/hidden.test.ts") and "apps/server/src/__hidden__/hidden.test.ts" in d
     assert ht.expected_status({"expect": {"status": "blocked"}}) == "blocked"
     assert ht.expected_status({"a": "blocked", "b": ["completed"]}) is None   # 엇갈리면 판독하지 않는다
     assert ht.expected_status({"note": "토큰이 없으면 blocked로 끝나야 한다"}) is None  # 문장은 추측하지 않는다

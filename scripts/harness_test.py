@@ -100,8 +100,11 @@ def parse_vitest(report: dict) -> dict:
     return {"tests": tests, "passed": sum(t["ok"] for t in tests), "total": len(tests), "load_errors": load_errors}
 
 
-def hidden_dest(meta: dict, sid_dir: str) -> str:
-    """숨긴 테스트를 놓을 자리. meta에 `.test.ts`로 끝나는 경로가 있으면 그곳, 없으면 원래 저장소에서의 자리."""
+FALLBACK_DIRS = ("apps/server/src/__hidden__", "apps/web/src/__hidden__", "packages/shared/src/__hidden__", "apps/mock-gateway/src/__hidden__")
+
+
+def hidden_dests(meta: dict, sid_dir: str) -> list[str]:
+    """숨긴 테스트를 놓아 볼 자리 목록 (앞에서부터 시도). meta에 적힌 경로(파일 또는 폴더) → 원래 자리 → 워크스페이스별 임시 폴더."""
     found = []
 
     def walk(v):
@@ -111,10 +114,12 @@ def hidden_dest(meta: dict, sid_dir: str) -> str:
         elif isinstance(v, list):
             for x in v:
                 walk(x)
-        elif isinstance(v, str) and re.fullmatch(r"[\w./\-]+\.test\.tsx?", v) and "/" in v and ".." not in v:
-            found.append(v.lstrip("/"))
+        elif isinstance(v, str) and re.fullmatch(r"/?(apps|packages)/[\w./\-]+", v) and ".." not in v:
+            v = v.strip("/")
+            found.append(v if re.search(r"\.test\.tsx?$", v) else (f"{v}/hidden.test.ts" if "." not in v.rsplit("/", 1)[-1] else ""))
     walk(meta)
-    return found[0] if found else f"harness-tests/{HIDDEN.name}/{sid_dir}/hidden.test.ts"
+    out = [f for f in found if f] + [f"harness-tests/{HIDDEN.name}/{sid_dir}/hidden.test.ts"] + [f"{d}/hidden.test.ts" for d in FALLBACK_DIRS]
+    return list(dict.fromkeys(out))
 
 
 def expected_status(meta: dict) -> str | None:
@@ -198,6 +203,10 @@ def prepare(sid_dir: str, work: Path) -> str:
     tar = subprocess.run(["git", "archive", BASE_COMMIT], cwd=ROOT, capture_output=True, check=True).stdout
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         t.extractall(work, filter="data")
+    # 기준 시점에 이미 써 둔 계획(phases/)은 시나리오와 같은 일을 담고 있어 지운다 — 계획 에이전트가 빈 상태에서 시작한다
+    shutil.rmtree(work / "phases", ignore_errors=True)
+    (work / "phases").mkdir()
+    (work / "phases" / "index.json").write_text('{\n  "phases": []\n}\n', encoding="utf-8")
     shutil.rmtree(work / "harness-tests", ignore_errors=True)                       # 에이전트는 시나리오 · 정답 폴더를 보지 못한다
     shutil.copy2(ROOT / "scripts" / "execute.py", work / "scripts" / "execute.py")  # 실행기는 지금 버전(허용 도구 목록 방식)
     # 묻는 사람이 없는 실행이라, 끝날 때마다 전체 검사를 돌리는 기준 시점의 Stop hook은 뺀다
@@ -341,16 +350,27 @@ def grade(sid_dir: str, work: Path, sdir: Path, outcome: str) -> dict:
     tc = sh(["npm", "run", "typecheck"], work, 600)
     ut = sh(["npm", "test"], work, 900)
     (sdir / "4-regression.log").write_text(tc.stdout[-6000:] + tc.stderr[-2000:] + "\n=== npm test ===\n" + ut.stdout[-8000:] + ut.stderr[-2000:], encoding="utf-8")
-    dest = hidden_dest(meta, sid_dir)
-    (work / dest).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(test, work / dest)
-    (work / "vitest.hidden.config.ts").write_text(
-        "import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { include: [%s] } });\n" % json.dumps(dest), encoding="utf-8")
-    out_json = work / "hidden-result.json"
-    r = sh(["npx", "vitest", "run", "--config", "vitest.hidden.config.ts", "--reporter=json", f"--outputFile={out_json.name}"], work, 600)
-    parsed = parse_vitest(read_json(out_json, {}) or {})
-    if not parsed["total"] and not parsed["load_errors"]:
-        parsed["load_errors"] = [(r.stdout + r.stderr)[-1500:]]
+    parsed = None
+    for dest in hidden_dests(meta, sid_dir):  # 테스트가 불러와지는 자리를 찾을 때까지 놓아 본다
+        made = not (work / dest).parent.exists()
+        (work / dest).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(test, work / dest)
+        (work / "vitest.hidden.config.ts").write_text(
+            "import { defineConfig } from 'vitest/config';\nexport default defineConfig({ test: { include: [%s] } });\n" % json.dumps(dest), encoding="utf-8")
+        out_json = work / "hidden-result.json"
+        out_json.unlink(missing_ok=True)
+        r = sh(["npx", "vitest", "run", "--config", "vitest.hidden.config.ts", "--reporter=json", f"--outputFile={out_json.name}"], work, 600)
+        cur = parse_vitest(read_json(out_json, {}) or {})
+        if not cur["total"] and not cur["load_errors"]:
+            cur["load_errors"] = [(r.stdout + r.stderr)[-1500:]]
+        cur["dest"] = dest
+        (work / dest).unlink()
+        if made:
+            shutil.rmtree((work / dest).parent, ignore_errors=True)
+        if parsed is None or cur["total"] > parsed["total"]:
+            parsed = cur
+        if cur["total"]:
+            break
     return {"mode": "tests", **parsed, "typecheck_ok": tc.returncode == 0, "unit_ok": ut.returncode == 0,
             "regression_ok": tc.returncode == 0 and ut.returncode == 0}
 
