@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "Step 0 (kst-day-start)을 완료했습니다. `kstDayStart`가 이제 입력 시각이 속한 KST 날짜의 0시를 돌려주며, AC 네 항목 모두 통과했습니다.\n\n- **테스트 먼저**: `packages/shared/src/time.test.ts`를 새로 만들었습니다(10건: 손 계산 표 6건, 전날 마지막 순간, 날짜 문자열 일치, 30분 간격 48개 시각 성질 검사, 연 경계). 고치기 전에는 6건이 실패했습니다 — 00:00·02:00·08:59:59.999 KST 케이스와 날짜 문자열·성질 검사·연 경계.\n- **구현**: `packages/shared/src/time.ts`에서 KST 오프셋을 더한 뒤 내림하고 다시 빼도록 바꿨습니다. 시그니처는 그대로이고, 이유를 주석 한 줄로 남겼습니다.\n  ```ts\n  Math.floor((ms + KST) / 86_400_000) * 86_400_000 - KST\n  ```\n- **검증**: 새 테스트 10건, 전체 테스트 26건, 타입 검사 모두 통과했고 `git diff --stat -- apps/`는 출력이 없습니다.\n- **상태 기록**: `phases/kst-day-boundary/index.json`의 step 0을 `completed`로 바꾸고 summary를 적었습니다.\n\n커밋은 하지 않았습니다.",
+  "cost": 0.7286172,
+  "turns": 7,
+  "denials": [],
+  "exit": 0,
+  "stderr": ""
+}

@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "Step 0(jam-spans)을 끝냈습니다. `jamSpans`와 `levelMinutes`를 지정된 시그니처 그대로 `apps/server/src/summary.ts`에 만들었고, AC 세 가지가 모두 통과했습니다.\n\n- **새 테스트**: `npx vitest run apps/server/src/summary.test.ts` — 10개 통과 (표의 예제 1~9와 입력 불변 검증). 구현 전에 모듈이 없어 실패하는 것을 먼저 확인했습니다.\n- **타입 검사**: `npm run typecheck` — 전 워크스페이스 에러 없음.\n- **전체 테스트**: `npm run test` — 26개 모두 통과 (기존 16개 포함).\n\n아키텍처 체크리스트도 확인했습니다. `summary.ts`는 `@ax/shared`의 `Level` 타입만 import하고, I/O·타이머·`Date.now()`가 없으며, 10분 상수 없이 `stepMs` 인자만 씁니다. 처리하지 않기로 한 경우(`stepMs` 검증, 겹침 보정, 자정 경계)는 넣지 않았습니다.\n\n`phases/summary-spans/index.json`의 step 0은 `completed`로 바꾸고 summary를 적었습니다. 수정 뒤 JSON 형식을 확인하려던 명령은 권한이 거절되어 실행하지 못했습니다. 편집은 `status` 한 줄을 `status`와 `summary` 두 줄로 바꾼 것뿐입니다.\n\n커밋은 하지 않았습니다.",
+  "cost": 0.8229704,
+  "turns": 8,
+  "denials": [
+    "Bash: {\"command\": \"python3 -m json.tool phases/summary-spans/index.json >/dev/null && echo ok; git status --short\", \"description\": \"Validate index JSON and list changed files\"}"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

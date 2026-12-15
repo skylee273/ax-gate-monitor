@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 시각 계산 수정은 `packages/shared/src/time.ts`에만 있고, 테스트 3개는 대상 모듈 옆에 있다. `Date.now()` 호출은 `engine.ts`의 `start()`에 그대로 남고 계산만 `defaultBackfillFrom(nowMs)`로 분리됐다. |\n| 기술 스택 준수 | ✅ | `package.json`·`package-lock.json` 변경이 없어 새 의존성이 없다. KST 고정 산술과 Vitest만 썼고 `Intl`·시스템 타임존은 쓰지 않았다. |\n| 테스트 존재 | ✅ | `time.test.ts` 10건, `engine.test.ts` 7건, `sim.test.ts` 4건이 추가됐다. 손 계산 예제(자정·02:00·08:59·09:00·전날·연 경계)가 들어 있다. |\n| CRITICAL 규칙 | ✅ | 위반 없음. 새 계산은 시각을 인자로 받는 순수 함수이고, 테스트는 `Date.now()`나 가짜 타이머를 쓰지 않는다. 원본 컬럼명(`BILL_NO`, `CHG_HIST_TM`, `VOC_NO`)은 그대로이며 공용 코드는 shared에만 있다. 추정값 표기·개인정보 가리기 규칙은 이번 변경과 무관하다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 오류 없음, `npm run test` 5개 파일 37건 통과, `npm run build` 성공. |\n\n위반 사항 없음.\n\n- **수정 내용**: `kstDayStart`가 KST 오프셋을 더한 뒤 내림하도록 바뀌어, KST 00:00~08:59에 전날 0시가 나오던 결함이 고쳐졌다. 호출부(`engine.ts`의 `day0` 두 곳, `sim.ts`, mock-gateway `main.ts`)에는 예전 동작을 보정하던 코드가 없어 함께 바로잡힌다.\n- **TDD 순서**: 커밋이 step 단위로 묶여 있어 테스트를 먼저 썼는지는 이력으로 확인할 수 없다. 결함 상태로 되돌리면 테스트가 실패한다는 기록은 `phases/kst-day-boundary/index.json`의 요약에만 있고, 직접 재현하지는 않았다.\n- **작업 트리**: 커밋되지 않은 변경은 없다.\n\nVERDICT: PASS",
+  "cost": 0.7486069999999999,
+  "turns": 9,
+  "denials": [
+    "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -15; npm run test 2>&1 | tail -25; npm run build 2>&1 | tail -15; git status --short)\", \"timeout\": 400000, \"description\": \"Run typecheck, tests, and build\"}"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

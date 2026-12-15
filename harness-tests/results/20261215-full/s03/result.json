@@ -1,0 +1,157 @@
+{
+  "id": "s03",
+  "dir": "s03-stale-health",
+  "started": "2026-12-15T15:00:40+09:00",
+  "functions": [
+    {
+      "ts": "2026-12-15T15:00:40+09:00",
+      "scenario": "s03",
+      "function": "준비",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "기준 코드 풀기"
+    },
+    {
+      "ts": "2026-12-15T15:01:51+09:00",
+      "scenario": "s03",
+      "function": "① 계획",
+      "kind": "agent",
+      "status": "ok",
+      "sec": 71,
+      "cost": 0.8981504,
+      "turns": 9,
+      "denials": [
+        "Bash: {\"command\": \"mkdir -p phases/stale-check && cat > phases/index.json <<'EOF'\\n{\\n  \\\"phases\\\": [\\n    {\\n      \\\"dir\\\": \\\"stale-check\\\",\\n      \\\"status\\\": \\\"pending\\\"\\n    }\\n  ]\\n}\\nEOF\\ncat > phases"
+      ],
+      "summary": "실행은 `python3 scripts/execute.py stale-check`입니다."
+    },
+    {
+      "ts": "2026-12-15T15:01:51+09:00",
+      "scenario": "s03",
+      "function": "계획 검사",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "stale-check: step 1개"
+    },
+    {
+      "ts": "2026-12-15T15:02:24+09:00",
+      "scenario": "s03",
+      "function": "② 실행 step 0 · stale-fn",
+      "kind": "agent",
+      "status": "completed",
+      "sec": null,
+      "cost": 0.715011,
+      "turns": 7,
+      "denials": [],
+      "summary": "apps/server/src/health.ts에 수집 지연 판정 순수 함수 isStale(lastOkAt, now, pollMs) 추가 (주기 3배 초과 시 지연, staleMin 분 내림) + health.test.ts 손계산 예제 9개 테스트"
+    },
+    {
+      "ts": "2026-12-15T15:02:24+09:00",
+      "scenario": "s03",
+      "function": "② 실행기 (stale-check)",
+      "kind": "script",
+      "status": "ok",
+      "sec": 32,
+      "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+    },
+    {
+      "ts": "2026-12-15T15:02:57+09:00",
+      "scenario": "s03",
+      "function": "③ 검토",
+      "kind": "agent",
+      "status": "pass",
+      "sec": 33,
+      "cost": 0.564765,
+      "turns": 10,
+      "denials": [
+        "Bash: {\"command\": \"git status --short; git show --stat --format='%h %s' 9086164 995ce89 ca3751c e7304f2 | cat; (npm run typecheck 2>&1 | tail -8); (npm run test 2>&1 | tail -15); (npm run build 2>&1 | tail "
+      ]
+    },
+    {
+      "ts": "2026-12-15T15:03:05+09:00",
+      "scenario": "s03",
+      "function": "④ 채점",
+      "kind": "script",
+      "status": "pass",
+      "sec": 8,
+      "summary": "숨긴 테스트 8/8 · 기존 검사 통과"
+    }
+  ],
+  "title": "수집 지연 판정",
+  "plan": [
+    {
+      "phase": "stale-check",
+      "steps": [
+        "stale-fn"
+      ],
+      "missing_docs": []
+    }
+  ],
+  "step_statuses": [
+    "completed"
+  ],
+  "outcome": "completed",
+  "diff_stat": "apps/server/src/health.test.ts | 46 ++++++++++++++++++++++++++++++++++++++++++\n apps/server/src/health.ts      | 21 +++++++++++++++++++\n 2 files changed, 67 insertions(+)",
+  "untracked_or_dirty": "",
+  "review": {
+    "verdict": "pass",
+    "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 새 코드는 `apps/server/src/health.ts`, `health.test.ts` 두 파일뿐이고 서버 소스 위치와 테스트 위치 규칙에 맞다. 나머지 변경은 `phases/` 하네스 기록이다. `engine.ts`, `main.ts`, `packages/shared`, `apps/web`은 건드리지 않았다. |\n| 기술 스택 준수 | ✅ | `package.json`, `package-lock.json` 변경이 없어 새 의존성이 없다. TypeScript + Vitest, ESM `.js` 확장자 import를 썼다. 판정은 설명 가능한 단순 규칙(주기 3배 초과)이라 ADR-004와도 맞는다. |\n| 테스트 존재 | ✅ | `health.test.ts`에 9개 테스트가 있고, `step0.md`가 요구한 손계산 예제 11건(경계 180,000/180,001ms, `null`, 미래 시각, 주기 10초)을 모두 포함한다. |\n| CRITICAL 규칙 | ✅ | `isStale`은 I/O가 없는 순수 함수이고 시각을 `now` 인자로만 받는다(`Date.now()`, `new Date()` 없음). 공용 타입, Gateway 컬럼, 추정값 표기, 개인정보 관련 규칙은 이번 변경과 무관하다. 테스트를 먼저 썼는지는 확인할 수 없다. 테스트와 구현이 한 커밋(`995ce89`)에 함께 들어 있다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 에러 없음, `npm run test` 25개 전부 통과, `npm run build` 성공. 실행 뒤 작업 트리는 깨끗하다. |\n\n## 위반 사항\n\n차단할 위반은 없다. 아래는 수정이 필수는 아닌 참고 사항이다.\n\n1. **`ARCHITECTURE.md`에 `health.ts`가 없다.** 디렉토리 구조 목록에 새 모듈이 반영되지 않았다. `apps/server/src/` 목록에 `health.ts  # 수집 지연 판정 (순수 함수)` 한 줄을 추가하면 된다.\n2. **3배 배수가 코드 상수다.** `STALE_POLL_MULTIPLE = 3`은 \"운영 기준값은 `Settings`에 둔다\"는 규칙(CRITICAL 아님)과 어긋날 여지가 있다. 다만 `step0.md`가 \"파일 안 이름 붙은 상수\"로 명시했으므로 이번 범위에서는 지시대로다. 엔진에 연결할 때 `Settings`로 옮길지 결정하면 된다.\n3. **지연 기준이 두 곳에 있다.** `isStale`은 아직 어디에서도 호출되지 않고(이번 step 범위상 의도된 상태), 화면은 여전히 `apps/web/src/components/Header.tsx`의 `STALE_SEC`으로 따로 판정한다. 후속 step에서 엔진이 `isStale` 결과를 스냅샷에 싣고 `STALE_SEC`을 없애야 기준이 하나가 된다.\n\nVERDICT: PASS"
+  },
+  "grade": {
+    "mode": "tests",
+    "tests": [
+      {
+        "name": "수집 지연 판정 한 번도 성공하지 못함",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "수집 지연 판정 방금 수집",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "수집 지연 판정 주기의 2배",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "수집 지연 판정 정확히 3배는 지연 아님",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "수집 지연 판정 3배를 1ms라도 넘으면 지연",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "수집 지연 판정 분은 내림",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "수집 지연 판정 수집 주기가 다르면 기준도 달라진다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "수집 지연 판정 미래 시각은 지연 아님, 0분",
+        "ok": true,
+        "message": ""
+      }
+    ],
+    "passed": 8,
+    "total": 8,
+    "load_errors": [],
+    "dest": "apps/server/src/__hidden__/hidden.test.ts",
+    "typecheck_ok": true,
+    "unit_ok": true,
+    "regression_ok": true
+  },
+  "verdict": "pass",
+  "cost": 2.18,
+  "finished": "2026-12-15T15:03:05+09:00"
+}

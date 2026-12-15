@@ -108,7 +108,7 @@ step별 상태와 요약은 `phases/{phase}/index.json`이 기준입니다.
 
 **예측 정확도 검증은 기준을 통과하지 못했습니다.** `npm run backtest`(시뮬레이터 정답과 비교, 완료 기준 전체 WAPE 20% 이내)의 측정값은 **수령 오차 14.3% · 도착 오차 22.1%로, 도착이 기준 20%를 넘습니다** (예측 모델을 고친 뒤의 값. 고치기 전 18.3% · 27.6%). 같은 시나리오 · 다른 시드 20개의 평균은 수령 15.1% ± 1.6 · 도착 23.3% ± 1.6입니다 (`npm run backtest -- --seeds 20`). 스크립트는 종료 코드 1로 끝나고 `0-forecast-engine` step 8은 `error` 상태입니다. 기준과 비교 방식은 바꾸지 않았습니다. 표 · 성분별 오차 · 한계 · 다른 단위에서의 참고값은 [docs/plan.md](docs/plan.md).
 
-실행기는 `feat-{phase}` 브랜치를 만들어 커밋하고, Claude Code CLI를 미리 허용한 도구만으로(`--allowedTools`, 권한 검사는 끄지 않음) 실행합니다. 허용 목록에 없는 일은 거절되고 step이 `blocked`로 끝날 수 있습니다 (이 방식의 실제 step 실행은 아직 확인하지 못했습니다). 전체 방향은 [docs/plan.md](docs/plan.md).
+실행기는 `feat-{phase}` 브랜치를 만들어 커밋하고, Claude Code CLI를 미리 허용한 도구만으로(`--allowedTools`, 권한 검사는 끄지 않음) 실행합니다. 허용 목록에 없는 일은 거절되고 step이 `blocked`로 끝날 수 있습니다 (기능 테스트에서 실제 step 14개로 확인 — [보고서](harness-tests/results/20261215-full/report.html)). 전체 방향은 [docs/plan.md](docs/plan.md).
 
 ## 정체·원인 판정 방식
 - **체류**: 빌이 현재 처리상태에 들어온 뒤 지난 시간. 구간 평균 체류 ÷ SLA로 원활(≤1.1) · 주의(≤1.4) · 정체(>1.4) — 경계와 SLA는 설정 화면에서 변경

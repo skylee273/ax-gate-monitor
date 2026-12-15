@@ -47,6 +47,7 @@ python3 -m pytest scripts/test_execute.py   # 하네스 실행기 테스트
 python3 -m pytest scripts/agents -q          # 에이전트 스크립트 테스트
 python3 -m pytest scripts/review -q          # 검토 장치 테스트
 python3 scripts/review/log.py summary        # 실행 로그 집계
+python3 scripts/harness_test.py run          # 하네스 기능 테스트 (실제 Claude 호출, 비용 발생 — harness-tests/README.md)
 
 ## 하네스
 - 작업 단위는 `phases/{phase}/step{N}.md`, 현황은 `phases/index.json`. 작성 규칙은 `/harness` 명령(`.claude/commands/harness.md`).

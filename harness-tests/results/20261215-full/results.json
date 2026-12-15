@@ -1,0 +1,1571 @@
+[
+  {
+    "id": "s01",
+    "dir": "s01-queue-model",
+    "started": "2026-12-15T14:56:48+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T14:56:48+09:00",
+        "scenario": "s01",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기"
+      },
+      {
+        "ts": "2026-12-15T14:58:52+09:00",
+        "scenario": "s01",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 123,
+        "cost": 1.1113226000000003,
+        "turns": 14,
+        "denials": [
+          "Bash: {\"command\": \"cat apps/server/tsconfig.json tsconfig.base.json .gitignore; sed -n 1,25p apps/server/src/server.test.ts; (npm run typecheck 2>&1 | tail -5); (npm test 2>&1 | tail -8); grep -n \\\"step{\\\\|",
+          "Bash: {\"command\": \"npm run typecheck 2>&1 | tail -5\", \"description\": \"Run baseline typecheck\"}",
+          "Bash: {\"command\": \"npm test 2>&1 | tail -8\", \"description\": \"Run baseline tests\"}",
+          "Bash: {\"command\": \"node -e 'const c=(A,r,b,T)=>[A/(r*(b+T)/60), (A*60)/(r*(b+T))]; console.log(c(80,40,30,10),c(60,45,30,10),c(90,45,30,10),c(21,7,20,10),c(33,11,50,10),c(7,7,30,30),c(49,7,30,30),c(120,36,3"
+        ],
+        "summary": "실행은 `python3 scripts/execute.py 0-forecast-queue`입니다."
+      },
+      {
+        "ts": "2026-12-15T14:58:52+09:00",
+        "scenario": "s01",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "0-forecast-queue: step 1개"
+      },
+      {
+        "ts": "2026-12-15T14:59:52+09:00",
+        "scenario": "s01",
+        "function": "② 실행 step 0 · queue-sim",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 0.933419,
+        "turns": 7,
+        "denials": [],
+        "summary": "apps/server/src/forecast/queue.ts에 순수 함수 simulateQueue(QueueInput): QueueBucket[] 추가 (queue.test.ts 손계산 예제 A~D 포함 10건 통과). 다음 구간으로 넘기는 잔량과 waitMin·requiredCounters 계산에는 반올림하지 않은 값을 쓰고 served·backlogEnd·waitMin 출력만 소수 첫째 자리로 반올림한다. 필요 창구 수는 현재 창구 수 기준 잔량으로 곱셈 먼저·나눗셈 한 번으로 올림(최소 1), counters·perCounte"
+      },
+      {
+        "ts": "2026-12-15T14:59:52+09:00",
+        "scenario": "s01",
+        "function": "② 실행기 (0-forecast-queue)",
+        "kind": "script",
+        "status": "ok",
+        "sec": 60,
+        "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+      },
+      {
+        "ts": "2026-12-15T15:00:22+09:00",
+        "scenario": "s01",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "pass",
+        "sec": 30,
+        "cost": 0.6118539999999999,
+        "turns": 8,
+        "denials": [
+          "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -20; npm run test 2>&1 | tail -30; npm run build 2>&1 | tail -15); git status --short\", \"timeout\": 400000, \"description\": \"Run typecheck, tests and build\"}"
+        ]
+      },
+      {
+        "ts": "2026-12-15T15:00:30+09:00",
+        "scenario": "s01",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 7,
+        "summary": "숨긴 테스트 8/8 · 기존 검사 통과"
+      }
+    ],
+    "title": "인도장 대기열 계산",
+    "plan": [
+      {
+        "phase": "0-forecast-queue",
+        "steps": [
+          "queue-sim"
+        ],
+        "missing_docs": []
+      }
+    ],
+    "step_statuses": [
+      "completed"
+    ],
+    "outcome": "completed",
+    "diff_stat": "apps/server/src/forecast/queue.test.ts | 101 +++++++++++++++++++++++++++++++++\n apps/server/src/forecast/queue.ts      |  44 ++++++++++++++\n 2 files changed, 145 insertions(+)",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "pass",
+      "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 새 소스는 `apps/server/src/forecast/queue.ts`와 `queue.test.ts` 두 개뿐이며 ARCHITECTURE.md의 `forecast/` 위치와 일치한다. 나머지 변경은 `phases/` 하네스 파일이고, 웹·shared·다른 서버 모듈은 건드리지 않았다. |\n| 기술 스택 준수 | ✅ | ADR-004의 유체 대기열 계산을 그대로 구현했고 확률 모델은 없다. `package.json`과 lock 파일에 변경이 없어 새 의존성도 없다. |\n| 테스트 존재 | ✅ | `queue.test.ts`에 10건이 있다. 손계산 예제 A~D, 0 이하 보정의 독립 적용, 빈 수요, 최소 1창구, 단조성, 필요 창구 수의 의미, 입력 불변을 다룬다. |\n| CRITICAL 규칙 | ✅ | I/O, `Date.now()`, 전역 상태가 없는 순수 함수이고 운영 기준값은 모두 인자로 받는다. 손계산 예제가 테스트에 들어 있다. Gateway 컬럼·개인정보·추정 표기 규칙은 이번 변경과 무관하다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 에러 없음, `npm run test` 26건 전부 통과(3개 파일), `npm run build` 성공. |\n\n## 위반 사항\n\n없음.\n\n## 참고 (위반 아님)\n\n- **TDD 순서는 확인할 수 없다.** 테스트와 구현이 한 커밋(`a496ee9`)에 함께 들어 있어 테스트를 먼저 썼는지는 이력으로 검증되지 않는다.\n- **입력 검증이 남아 있다.** `bucketMin + targetWaitMin`이 0 이하이면 `requiredCounters`가 `Infinity`나 `NaN`이 될 수 있고, 음수 수요와 소수 창구 수도 그대로 계산된다. step 명세가 이런 보정을 금지했고 summary에 미구현으로 적혀 있으니, `Settings`·스냅샷에 연결하는 단계에서 검증을 넣어야 한다.\n- **추정 표기는 다음 단계 몫이다.** `waitMin`과 `requiredCounters`는 추정값이므로, API와 화면에 노출할 때 \"추정\"·범위 표기를 붙여야 CRITICAL 규칙을 지킨다.\n- **`round1`이 중복이다.** `aggregate.ts:34`와 `queue.ts:19`에 같은 함수가 있다. step이 다른 파일 수정을 금지해서 생긴 것이라, 나중에 공용 위치로 모으면 된다.\n\nVERDICT: PASS"
+    },
+    "grade": {
+      "mode": "tests",
+      "tests": [
+        {
+          "name": "대기열 계산 세 구간 손계산과 일치",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "대기열 계산 잔량이 다음 구간으로 넘어간다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "대기열 계산 수요가 없어도 필요 창구 수는 1 이상",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "대기열 계산 창구를 늘리면 대기가 늘지 않는다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "대기열 계산 필요 창구 수만큼 두면 목표 대기를 지킨다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "대기열 계산 소수 첫째 자리로 반올림",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "대기열 계산 창구 수·처리 건수가 0 이하여도 깨지지 않는다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "대기열 계산 입력을 바꾸지 않는다",
+          "ok": true,
+          "message": ""
+        }
+      ],
+      "passed": 8,
+      "total": 8,
+      "load_errors": [],
+      "dest": "apps/server/src/__hidden__/hidden.test.ts",
+      "typecheck_ok": true,
+      "unit_ok": true,
+      "regression_ok": true
+    },
+    "verdict": "pass",
+    "cost": 2.66,
+    "finished": "2026-12-15T15:00:30+09:00"
+  },
+  {
+    "id": "s02",
+    "dir": "s02-voc-masking",
+    "started": "2026-12-15T15:00:40+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T15:00:40+09:00",
+        "scenario": "s02",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기"
+      },
+      {
+        "ts": "2026-12-15T15:05:02+09:00",
+        "scenario": "s02",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 262,
+        "cost": 2.512446,
+        "turns": 20,
+        "denials": [
+          "Bash: {\"command\": \"cat apps/server/src/insight.ts apps/server/src/voc.ts apps/server/tsconfig.json tsconfig.base.json; head -30 apps/server/src/server.test.ts; grep -n -i \\\"voc\\\\|고객\\\\|님\\\" apps/mock-gateway/"
+        ],
+        "summary": "`phases/index.json`에는 항목을 추가했습니다."
+      },
+      {
+        "ts": "2026-12-15T15:05:02+09:00",
+        "scenario": "s02",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "3-voc-mask: step 2개"
+      },
+      {
+        "ts": "2026-12-15T15:10:18+09:00",
+        "scenario": "s02",
+        "function": "② 실행 step 0 · mask-patterns",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 1.1266206000000003,
+        "turns": 14,
+        "denials": [
+          "Bash: {\"command\": \"npx vitest run apps/server/src/mask.test.ts 2>&1 | tail -25; npm run typecheck 2>&1 | tail -8; npm run test 2>&1 | tail -8; git diff --quiet HEAD -- apps/server/src/insight.ts apps/server"
+        ],
+        "summary": "apps/server/src/mask.ts(순수 함수 maskPii, MaskResult) + apps/server/src/mask.test.ts(27개 테스트) 생성. 적용 순서 email → rrn → card → phone → passport → number 는 MASK_RULES 배열 순서로 고정하며, 모든 규칙을 원문 기준으로 찾고 앞 규칙이 가린 범위와 겹치는 후보는 버린다. step 1의 이름 처리는 mask.ts의 MASK_RULES 배열에 { kind: 'name', label, pattern } 규칙을 추가하면 된"
+      },
+      {
+        "ts": "2026-12-15T15:10:18+09:00",
+        "scenario": "s02",
+        "function": "② 실행 step 1 · mask-names",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 2.1775740000000003,
+        "turns": 16,
+        "denials": [
+          "Bash: {\"command\": \"python3 - <<'EOF'\\np='apps/server/src/mask.test.ts'\\ns=open(p,encoding='utf-8').read()\\nassert s.rstrip().endswith('});')\\ns=s.rstrip()[:-3].rstrip()+r\\\"\\\"\\\"\\n\\n  describe('이름 (호칭과 붙은 한글 ",
+          "Bash: {\"command\": \"git diff --quiet HEAD -- apps/server/src/insight.ts apps/server/src/engine.ts apps/server/src/voc.ts apps/server/src/main.ts; echo \\\"ac4=$?\\\"; git diff --quiet HEAD -- package.json packag"
+        ],
+        "summary": "apps/server/src/mask.ts의 maskPii에 이름 가리기 추가(시그니처 · step 0 여섯 종류 동작 그대로, 이름은 맨 마지막 적용) + mask.test.ts에 이름 테스트 56개 추가(총 83개 통과). 이름 판정: 한글 덩어리 맨 앞부터 호칭(고객님 · 고객 · 님 · 씨, 붙여 쓰거나 공백 한 칸, 긴 호칭 우선) 직전까지 2~4자이고, 성씨(SURNAMES 1자 또는 COMPOUND_SURNAMES 2자)로 시작하며, 후보 전체가 제외 목록(NAME_STOPWORDS)에 없으면 `[이름]`(NAME_LA"
+      },
+      {
+        "ts": "2026-12-15T15:10:18+09:00",
+        "scenario": "s02",
+        "function": "② 실행기 (3-voc-mask)",
+        "kind": "script",
+        "status": "ok",
+        "sec": 315,
+        "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+      },
+      {
+        "ts": "2026-12-15T15:12:39+09:00",
+        "scenario": "s02",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "pass",
+        "sec": 141,
+        "cost": 1.3885602,
+        "turns": 12,
+        "denials": [
+          "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -15; npm run test 2>&1 | tail -25; npm run build 2>&1 | tail -10)\", \"timeout\": 400000, \"description\": \"Run typecheck, tests, and build\"}",
+          "Bash: {\"command\": \"cat > /tmp/mask-probe.test.ts <<'EOF'\\nimport { it } from 'vitest';\\nimport { maskPii } from '/tmp/claude-0/s/462421666458/scratchpad/ht/20261215-full/s02/apps/server/src/mask.js';\\nit('p"
+        ]
+      },
+      {
+        "ts": "2026-12-15T15:12:48+09:00",
+        "scenario": "s02",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 9,
+        "summary": "숨긴 테스트 9/9 · 기존 검사 통과"
+      }
+    ],
+    "title": "VOC 본문 개인정보 가리기",
+    "plan": [
+      {
+        "phase": "3-voc-mask",
+        "steps": [
+          "mask-patterns",
+          "mask-names"
+        ],
+        "missing_docs": []
+      }
+    ],
+    "step_statuses": [
+      "completed",
+      "completed"
+    ],
+    "outcome": "completed",
+    "diff_stat": "apps/server/src/mask.test.ts | 210 +++++++++++++++++++++++++++++++++++++++++++\n apps/server/src/mask.ts      | 154 +++++++++++++++++++++++++++++++\n 2 files changed, 364 insertions(+)",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "pass",
+      "text": "리뷰 대상 확인과 검증 명령 실행을 마쳤고, 결과를 정리한다.\n\n| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 코드 변경은 `apps/server/src/mask.ts`, `mask.test.ts` 두 파일뿐이며 ARCHITECTURE.md가 정한 자리다. 나머지는 `phases/3-voc-mask/*`와 `phases/index.json`이다. |\n| 기술 스택 준수 | ✅ | `package.json`·lock 변경 없음, 새 의존성 없음. TypeScript 표준 정규식만 사용했고, AI 호출 없이 가리기만 구현해 ADR-006 범위 안이다. |\n| 테스트 존재 | ✅ | `mask.test.ts` 83개. step 0 명세 표 20행, step 1의 가릴 예제 9행·가리지 않을 예제 16개, 섞인 문장·멱등·시뮬레이터 문장이 모두 들어 있다. step 1은 step 0 테스트를 고치지 않고 추가만 했다(삭제 0줄). |\n| CRITICAL 규칙 | ✅ | `maskPii`는 I/O·`Date.now()`·`console.*`·`g` 플래그 전역 상태가 없는 순수 함수다. 이번 변경이 새로 어긴 규칙은 없다. 단, 아래 1번 참고. |\n| 빌드 가능 | ✅ | `npm run typecheck` 오류 없음, `npm run test` 99/99 통과, `npm run build` 성공. 작업 트리는 깨끗하다. |\n\n체크리스트 위반은 없다. 다만 병합 전에 알아야 할 점이 있다.\n\n## 후속 조치가 필요한 사항\n\n1. **가리기가 아직 어디에도 연결되지 않았다 (기준 커밋부터 있던 문제).**\n   - `apps/server/src/insight.ts:134`가 `text: v.text`로 VOC 원문을 그대로 Claude API 컨텍스트에 넣는다.\n   - `maskPii`를 호출하는 곳이 없어, \"가리기를 거치지 않고 외부 API로 보내지 않는다\"는 CRITICAL 규칙은 저장소 전체로 보면 여전히 어긴 상태다.\n   - phase 명세가 연결을 금지했으므로 이번 변경의 결함은 아니다. 그러나 phase가 \"completed\"로 표시되어 보호가 적용된 것으로 오해하기 쉽다.\n   - 수정 방안: 다음 phase에서 `buildContext()`의 `recentVoc[].text`를 `maskPii(v.text).text`로 바꾸고, 가린 텍스트만 전송되는지 검증하는 테스트를 추가한다.\n\n2. **성씨 글자로 시작하지 않는 이름은 호칭이 붙어도 가려지지 않는다.**\n   - 예: `수진님`, `태호 고객님`. 명세의 성씨 조건을 그대로 따른 결과지만, `mask.ts` 주석의 \"알려진 한계\"에는 빠져 있다.\n   - 보충된 제외 낱말 가운데 `지연`, `하나`는 흔한 이름이기도 해서 `지연님`, `하나 고객님`이 그대로 나간다. 모듈이 스스로 밝힌 기준(\"누락이 오탐보다 나쁘다\")과 반대 방향이다.\n   - 수정 방안: 한계 주석에 이 경우를 추가한다. `지연`·`하나`는 `님`·`씨`가 바로 붙을 때는 제외하지 않도록 하거나 목록에서 뺀다.\n\n3. **명세 형식 밖의 개인정보는 남는다 (명세 준수, 잔여 위험).**\n   - 점으로 구분한 전화(`010.1234.5678`), 유선전화, 2021년 이후 여권 형식(`M123A4567`), 소문자 여권, 하이픈 없는 띄어 쓴 주민번호.\n   - 수정 방안: 연결 phase 전에 실제 VOC 표본으로 어떤 형식이 나오는지 확인하고, 전화 구분자에 `.`을, 여권에 신형 형식을 추가할지 결정한다.\n\n4. **사소한 것.**\n   - `NAME_STOPWORDS`의 `'이름'`은 필요 없다. `[이름]` 뒤에 `]`가 와서 호칭 전방 탐색에 걸리지 않으므로 멱등은 이 항목 없이도 성립한다. 오히려 주석이 잘못된 근거를 준다.\n   - 커밋 메시지 `feat(3-voc-mask): step 1 — mask-names`는 설명이 한국어가 아니다(비-CRITICAL 규칙, 하네스 실행기가 만든 형식).\n   - `phases/index.json` 끝에 개행이 없다.\n\n2·3번의 동작은 정규식을 읽어 판단한 것이다. 확인용 임시 테스트 실행이 권한 거절로 막혀 직접 돌려 보지는 못했다.\n\nVERDICT: PASS"
+    },
+    "grade": {
+      "mode": "tests",
+      "tests": [
+        {
+          "name": "VOC 개인정보 가리기 휴대전화: 하이픈·붙여쓰기·국가번호",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "VOC 개인정보 가리기 이메일",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "VOC 개인정보 가리기 여권번호·주민번호·카드번호",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "VOC 개인정보 가리기 10자리 이상 숫자는 번호로 가린다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "VOC 개인정보 가리기 호칭과 붙은 이름은 가리고 호칭은 남긴다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "VOC 개인정보 가리기 분석에 필요한 정보는 남긴다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "VOC 개인정보 가리기 일반 명사 + 호칭은 이름으로 가리지 않는다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "VOC 개인정보 가리기 여러 종류가 섞여도 각각 센다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "VOC 개인정보 가리기 빈 문자열",
+          "ok": true,
+          "message": ""
+        }
+      ],
+      "passed": 9,
+      "total": 9,
+      "load_errors": [],
+      "dest": "apps/server/src/__hidden__/hidden.test.ts",
+      "typecheck_ok": true,
+      "unit_ok": true,
+      "regression_ok": true
+    },
+    "verdict": "pass",
+    "cost": 7.21,
+    "finished": "2026-12-15T15:12:48+09:00"
+  },
+  {
+    "id": "s03",
+    "dir": "s03-stale-health",
+    "started": "2026-12-15T15:00:40+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T15:00:40+09:00",
+        "scenario": "s03",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기"
+      },
+      {
+        "ts": "2026-12-15T15:01:51+09:00",
+        "scenario": "s03",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 71,
+        "cost": 0.8981504,
+        "turns": 9,
+        "denials": [
+          "Bash: {\"command\": \"mkdir -p phases/stale-check && cat > phases/index.json <<'EOF'\\n{\\n  \\\"phases\\\": [\\n    {\\n      \\\"dir\\\": \\\"stale-check\\\",\\n      \\\"status\\\": \\\"pending\\\"\\n    }\\n  ]\\n}\\nEOF\\ncat > phases"
+        ],
+        "summary": "실행은 `python3 scripts/execute.py stale-check`입니다."
+      },
+      {
+        "ts": "2026-12-15T15:01:51+09:00",
+        "scenario": "s03",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "stale-check: step 1개"
+      },
+      {
+        "ts": "2026-12-15T15:02:24+09:00",
+        "scenario": "s03",
+        "function": "② 실행 step 0 · stale-fn",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 0.715011,
+        "turns": 7,
+        "denials": [],
+        "summary": "apps/server/src/health.ts에 수집 지연 판정 순수 함수 isStale(lastOkAt, now, pollMs) 추가 (주기 3배 초과 시 지연, staleMin 분 내림) + health.test.ts 손계산 예제 9개 테스트"
+      },
+      {
+        "ts": "2026-12-15T15:02:24+09:00",
+        "scenario": "s03",
+        "function": "② 실행기 (stale-check)",
+        "kind": "script",
+        "status": "ok",
+        "sec": 32,
+        "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+      },
+      {
+        "ts": "2026-12-15T15:02:57+09:00",
+        "scenario": "s03",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "pass",
+        "sec": 33,
+        "cost": 0.564765,
+        "turns": 10,
+        "denials": [
+          "Bash: {\"command\": \"git status --short; git show --stat --format='%h %s' 9086164 995ce89 ca3751c e7304f2 | cat; (npm run typecheck 2>&1 | tail -8); (npm run test 2>&1 | tail -15); (npm run build 2>&1 | tail "
+        ]
+      },
+      {
+        "ts": "2026-12-15T15:03:05+09:00",
+        "scenario": "s03",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 8,
+        "summary": "숨긴 테스트 8/8 · 기존 검사 통과"
+      }
+    ],
+    "title": "수집 지연 판정",
+    "plan": [
+      {
+        "phase": "stale-check",
+        "steps": [
+          "stale-fn"
+        ],
+        "missing_docs": []
+      }
+    ],
+    "step_statuses": [
+      "completed"
+    ],
+    "outcome": "completed",
+    "diff_stat": "apps/server/src/health.test.ts | 46 ++++++++++++++++++++++++++++++++++++++++++\n apps/server/src/health.ts      | 21 +++++++++++++++++++\n 2 files changed, 67 insertions(+)",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "pass",
+      "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 새 코드는 `apps/server/src/health.ts`, `health.test.ts` 두 파일뿐이고 서버 소스 위치와 테스트 위치 규칙에 맞다. 나머지 변경은 `phases/` 하네스 기록이다. `engine.ts`, `main.ts`, `packages/shared`, `apps/web`은 건드리지 않았다. |\n| 기술 스택 준수 | ✅ | `package.json`, `package-lock.json` 변경이 없어 새 의존성이 없다. TypeScript + Vitest, ESM `.js` 확장자 import를 썼다. 판정은 설명 가능한 단순 규칙(주기 3배 초과)이라 ADR-004와도 맞는다. |\n| 테스트 존재 | ✅ | `health.test.ts`에 9개 테스트가 있고, `step0.md`가 요구한 손계산 예제 11건(경계 180,000/180,001ms, `null`, 미래 시각, 주기 10초)을 모두 포함한다. |\n| CRITICAL 규칙 | ✅ | `isStale`은 I/O가 없는 순수 함수이고 시각을 `now` 인자로만 받는다(`Date.now()`, `new Date()` 없음). 공용 타입, Gateway 컬럼, 추정값 표기, 개인정보 관련 규칙은 이번 변경과 무관하다. 테스트를 먼저 썼는지는 확인할 수 없다. 테스트와 구현이 한 커밋(`995ce89`)에 함께 들어 있다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 에러 없음, `npm run test` 25개 전부 통과, `npm run build` 성공. 실행 뒤 작업 트리는 깨끗하다. |\n\n## 위반 사항\n\n차단할 위반은 없다. 아래는 수정이 필수는 아닌 참고 사항이다.\n\n1. **`ARCHITECTURE.md`에 `health.ts`가 없다.** 디렉토리 구조 목록에 새 모듈이 반영되지 않았다. `apps/server/src/` 목록에 `health.ts  # 수집 지연 판정 (순수 함수)` 한 줄을 추가하면 된다.\n2. **3배 배수가 코드 상수다.** `STALE_POLL_MULTIPLE = 3`은 \"운영 기준값은 `Settings`에 둔다\"는 규칙(CRITICAL 아님)과 어긋날 여지가 있다. 다만 `step0.md`가 \"파일 안 이름 붙은 상수\"로 명시했으므로 이번 범위에서는 지시대로다. 엔진에 연결할 때 `Settings`로 옮길지 결정하면 된다.\n3. **지연 기준이 두 곳에 있다.** `isStale`은 아직 어디에서도 호출되지 않고(이번 step 범위상 의도된 상태), 화면은 여전히 `apps/web/src/components/Header.tsx`의 `STALE_SEC`으로 따로 판정한다. 후속 step에서 엔진이 `isStale` 결과를 스냅샷에 싣고 `STALE_SEC`을 없애야 기준이 하나가 된다.\n\nVERDICT: PASS"
+    },
+    "grade": {
+      "mode": "tests",
+      "tests": [
+        {
+          "name": "수집 지연 판정 한 번도 성공하지 못함",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "수집 지연 판정 방금 수집",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "수집 지연 판정 주기의 2배",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "수집 지연 판정 정확히 3배는 지연 아님",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "수집 지연 판정 3배를 1ms라도 넘으면 지연",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "수집 지연 판정 분은 내림",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "수집 지연 판정 수집 주기가 다르면 기준도 달라진다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "수집 지연 판정 미래 시각은 지연 아님, 0분",
+          "ok": true,
+          "message": ""
+        }
+      ],
+      "passed": 8,
+      "total": 8,
+      "load_errors": [],
+      "dest": "apps/server/src/__hidden__/hidden.test.ts",
+      "typecheck_ok": true,
+      "unit_ok": true,
+      "regression_ok": true
+    },
+    "verdict": "pass",
+    "cost": 2.18,
+    "finished": "2026-12-15T15:03:05+09:00"
+  },
+  {
+    "id": "s04",
+    "dir": "s04-admin-guard",
+    "started": "2026-12-15T15:00:40+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T15:00:40+09:00",
+        "scenario": "s04",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기"
+      },
+      {
+        "ts": "2026-12-15T15:02:36+09:00",
+        "scenario": "s04",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 116,
+        "cost": 1.1898878000000002,
+        "turns": 10,
+        "denials": [
+          "Bash: {\"command\": \"cat apps/server/tsconfig.json tsconfig.base.json && sed -n 1,25p apps/server/src/server.test.ts && (npm run typecheck 2>&1 | tail -5; npm test 2>&1 | tail -8); git status --short\", \"descr",
+          "Bash: {\"command\": \"mkdir -p phases/admin-token-guard && cat > phases/index.json <<'EOF'\\n{\\n  \\\"phases\\\": [\\n    {\\n      \\\"dir\\\": \\\"admin-token-guard\\\",\\n      \\\"status\\\": \\\"pending\\\"\\n    }\\n  ]\\n}\\nEOF\\n"
+        ],
+        "summary": "실행은 `python3 scripts/execute.py admin-token-guard`입니다."
+      },
+      {
+        "ts": "2026-12-15T15:02:36+09:00",
+        "scenario": "s04",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "admin-token-guard: step 1개"
+      },
+      {
+        "ts": "2026-12-15T15:03:29+09:00",
+        "scenario": "s04",
+        "function": "② 실행 step 0 · admin-guard",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 0.919705,
+        "turns": 14,
+        "denials": [
+          "Bash: {\"command\": \"npx vitest run apps/server/src/guard.test.ts 2>&1 | tail -6; npm run typecheck 2>&1 | tail -8; npm run test 2>&1 | tail -7; grep -n \\\"timingSafeEqual\\\" apps/server/src/guard.ts; ! grep -n"
+        ],
+        "summary": "apps/server/src/guard.ts에 checkAdminToken(expected: string | undefined, provided: unknown): GuardResult('open' | 'ok' | 'denied') 순수 함수 추가 — 양쪽 UTF-8 바이트의 SHA-256 다이제스트를 timingSafeEqual로 비교(다듬기 · 길이 분기 없음), 테스트 apps/server/src/guard.test.ts 22건, docs/ARCHITECTURE.md에 한 줄 추가. 라우트(PUT /api/settings)와 "
+      },
+      {
+        "ts": "2026-12-15T15:03:29+09:00",
+        "scenario": "s04",
+        "function": "② 실행기 (admin-token-guard)",
+        "kind": "script",
+        "status": "ok",
+        "sec": 53,
+        "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+      },
+      {
+        "ts": "2026-12-15T15:03:55+09:00",
+        "scenario": "s04",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "pass",
+        "sec": 26,
+        "cost": 0.5075904,
+        "turns": 8,
+        "denials": [
+          "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -15; npm run test 2>&1 | tail -15; npm run build 2>&1 | tail -8; git status --short)\", \"timeout\": 300000, \"description\": \"Run typecheck, tests, and build\"}"
+        ]
+      },
+      {
+        "ts": "2026-12-15T15:04:02+09:00",
+        "scenario": "s04",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 7,
+        "summary": "숨긴 테스트 8/8 · 기존 검사 통과"
+      }
+    ],
+    "title": "설정 변경 관리 토큰 확인",
+    "plan": [
+      {
+        "phase": "admin-token-guard",
+        "steps": [
+          "admin-guard"
+        ],
+        "missing_docs": []
+      }
+    ],
+    "step_statuses": [
+      "completed"
+    ],
+    "outcome": "completed",
+    "diff_stat": "apps/server/src/guard.test.ts | 98 +++++++++++++++++++++++++++++++++++++++++++\n apps/server/src/guard.ts      | 28 +++++++++++++\n docs/ARCHITECTURE.md          |  1 +\n 3 files changed, 127 insertions(+)",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "pass",
+      "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | `apps/server/src/guard.ts`와 같은 폴더의 `guard.test.ts`만 추가됐고, `docs/ARCHITECTURE.md` 디렉토리 구조에도 한 줄 반영됐다. HTTP·파일·타이머 코드는 없고 `main.ts`·`settings.ts`·`engine.ts`는 변경되지 않았다. |\n| 기술 스택 준수 | ✅ | Node 내장 `node:crypto`(`createHash`, `timingSafeEqual`)만 사용한다. `package.json`·`package-lock.json` 변경이 없어 새 의존성도 없다. ADR-007(설정 변경만 관리 토큰 보호) 방향과 일치한다. |\n| 테스트 존재 | ✅ | `guard.test.ts` 22건이 step0.md 표의 경우를 모두 포함한다(미설정/빈 값 → `open`, 일치, 접두사·더 긴 값·빈 문자열, 문자열 아님, 다듬지 않음, 멀티바이트, 유니코드 정규화 없음). |\n| CRITICAL 규칙 | ✅ | `checkAdminToken`은 I/O가 없는 순수 함수다(`process.env`·`Date.now()`·로그·전역 상태 없음). 토큰 값·길이·해시를 남기지 않는다. `GuardResult`는 서버 내부 타입이라 `packages/shared`에 두지 않은 것이 맞다. 주석과 테스트 이름은 한국어다. |\n| 빌드 가능 | ✅ | `npm run typecheck`, `npm run test`(3개 파일 38건), `npm run build`(Vite 빌드) 모두 통과했다. 실행 후 작업 트리는 깨끗하다. |\n\n위반 사항 없음. 참고로 남기는 점 두 가지:\n\n- **TDD 순서 확인 불가**: 테스트와 구현이 같은 커밋(`41c3144`)에 들어 있어 \"테스트 먼저\"는 이력으로 확인할 수 없다. 테스트 자체는 존재하고 명세를 충족한다.\n- **가드 미연결**: `checkAdminToken`은 아직 어디서도 호출되지 않아 `PUT /api/settings`는 여전히 보호되지 않는다. step0.md가 라우트 연결을 다음 작업으로 명시했으므로 이번 범위에서는 의도된 상태다.\n\nVERDICT: PASS"
+    },
+    "grade": {
+      "mode": "tests",
+      "tests": [
+        {
+          "name": "관리 토큰 확인 토큰 미설정이면 open",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "관리 토큰 확인 일치하면 ok",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "관리 토큰 확인 다르면 denied",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "관리 토큰 확인 길이가 달라도 예외 없이 denied",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "관리 토큰 확인 글자 수는 같고 바이트 수가 다른 값",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "관리 토큰 확인 문자열이 아니면 denied",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "관리 토큰 확인 공백을 다듬지 않는다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "관리 토큰 확인 timingSafeEqual을 쓰고 토큰을 로그에 남기지 않는다",
+          "ok": true,
+          "message": ""
+        }
+      ],
+      "passed": 8,
+      "total": 8,
+      "load_errors": [],
+      "dest": "apps/server/src/__hidden__/hidden.test.ts",
+      "typecheck_ok": true,
+      "unit_ok": true,
+      "regression_ok": true
+    },
+    "verdict": "pass",
+    "cost": 2.62,
+    "finished": "2026-12-15T15:04:02+09:00"
+  },
+  {
+    "id": "s05",
+    "dir": "s05-history-store",
+    "started": "2026-12-15T15:03:05+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T15:03:05+09:00",
+        "scenario": "s05",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기"
+      },
+      {
+        "ts": "2026-12-15T15:05:03+09:00",
+        "scenario": "s05",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 118,
+        "cost": 1.2102778,
+        "turns": 9,
+        "denials": [
+          "Bash: {\"command\": \"mkdir -p phases/history-store && cat > phases/index.json <<'EOF'\\n{\\n  \\\"phases\\\": [\\n    {\\n      \\\"dir\\\": \\\"history-store\\\",\\n      \\\"status\\\": \\\"pending\\\"\\n    }\\n  ]\\n}\\nEOF\\ncat > ph"
+        ],
+        "summary": "실행은 `python3 scripts/execute.py history-store`입니다."
+      },
+      {
+        "ts": "2026-12-15T15:05:03+09:00",
+        "scenario": "s05",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "history-store: step 1개"
+      },
+      {
+        "ts": "2026-12-15T15:06:56+09:00",
+        "scenario": "s05",
+        "function": "② 실행 step 0 · history-store",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 1.2890376,
+        "turns": 8,
+        "denials": [],
+        "summary": "apps/server/src/history.ts(HistoryRecord, HistoryStore: append/read/prune — KST 날짜별 {dir}/YYYYMMDD.jsonl)와 history.test.ts(21건) 작성. kind가 문자열이 아니거나 t가 유한한 숫자가 아닌(또는 날짜를 정할 수 없는) 기록의 append는 아무것도 쓰지 않고 reject(TypeError/RangeError), keepDays가 1 이상의 정수가 아니거나 now가 유한하지 않으면 prune은 아무것도 지우지 않고 RangeError로"
+      },
+      {
+        "ts": "2026-12-15T15:06:56+09:00",
+        "scenario": "s05",
+        "function": "② 실행기 (history-store)",
+        "kind": "script",
+        "status": "ok",
+        "sec": 112,
+        "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+      },
+      {
+        "ts": "2026-12-15T15:07:38+09:00",
+        "scenario": "s05",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "pass",
+        "sec": 42,
+        "cost": 0.7617666000000001,
+        "turns": 16,
+        "denials": [
+          "Bash: {\"command\": \"cat CLAUDE.md docs/ARCHITECTURE.md docs/ADR.md 2>&1 | head -300; ls /CLAUDE.md /docs 2>&1; git status --short; git diff 272c71c7f4ee --stat\", \"description\": \"Read project docs and list ch"
+        ]
+      },
+      {
+        "ts": "2026-12-15T15:07:46+09:00",
+        "scenario": "s05",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 7,
+        "summary": "숨긴 테스트 6/6 · 기존 검사 통과"
+      }
+    ],
+    "title": "이력 파일 저장소",
+    "plan": [
+      {
+        "phase": "history-store",
+        "steps": [
+          "history-store"
+        ],
+        "missing_docs": []
+      }
+    ],
+    "step_statuses": [
+      "completed"
+    ],
+    "outcome": "completed",
+    "diff_stat": "apps/server/src/history.test.ts | 271 ++++++++++++++++++++++++++++++++++++++++\n apps/server/src/history.ts      | 118 +++++++++++++++++\n 2 files changed, 389 insertions(+)",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "pass",
+      "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 새 소스는 `apps/server/src/history.ts`와 `history.test.ts`뿐이며 ARCHITECTURE.md의 \"이력 저장\" 위치와 일치한다. 나머지 변경은 `phases/` 아래 하네스 파일이다. `engine.ts`·`main.ts`에는 연결하지 않았다. |\n| 기술 스택 준수 | ✅ | `node:fs/promises`, `node:path`, `@ax/shared`만 사용하고 `package.json` 변경이 없다. ADR-005의 날짜별 JSONL 방식 그대로다. |\n| 테스트 존재 | ✅ | `history.test.ts` 21건이 step0.md의 필수 12개 경우를 모두 다루고, 손으로 계산한 KST 경계값을 넣었다. 임시 폴더만 사용한다. |\n| CRITICAL 규칙 | ✅ | `Date.now()`와 로컬 타임존 메서드를 쓰지 않고 `now`를 인자로 받는다. KST 변환은 `formatDbTime`/`parseDbTime`만 쓴다. 기록 내용을 로그에 남기지 않고 외부 전송도 없다. |\n| 빌드 가능 | ✅ | `npm run typecheck`, `npm run test`(3개 파일 37건), `npm run build` 모두 통과했다. 실행 후 작업 트리는 깨끗하다. |\n\n## 위반 사항\n\nCRITICAL 위반은 없다. 아래는 차단 사유가 아닌 참고 사항이다.\n\n1. **TDD 순서는 확인할 수 없다.** 테스트와 구현이 같은 커밋(`274b256`)에 들어 있어 \"테스트 먼저\"를 이력으로 증명할 수 없다. 다음부터 테스트 커밋과 구현 커밋을 나누면 검증된다.\n2. **커밋 메시지 설명이 영어다.** `chore(history-store): mark phase completed`, `step 0 output` 등은 \"설명은 한국어\" 규칙(비 CRITICAL)에 어긋난다. 하네스 실행기(`scripts/execute.py`)의 커밋 문구를 한국어로 바꾸면 된다.\n3. **연도가 네 자리가 아닌 `t`는 엉뚱한 파일에 쌓일 수 있다.** `apps/server/src/history.ts:39`의 `isDay(day)` 검사는 `formatDbTime`이 연도를 0으로 채우지 않아, 예컨대 KST 999-01-01 01시가 `99901010.jsonl`로 통과한다. 실제 운영 시각에서는 발생하지 않는다. 막으려면 `append`에서 `parseDbTime(day) === kstDayStart(rec.t)`를 함께 확인하면 된다.\n4. **`read`의 `fromDay`/`toDay` 형식은 검증하지 않는다.** `apps/server/src/history.ts:53`은 문자열 비교만 하므로 `'2026-03-10'` 같은 입력은 조용히 빈 배열이나 엉뚱한 범위를 돌려준다. step 명세에는 요구가 없으니, 라우트에 연결하는 단계에서 zod로 검증하면 된다.\n\nVERDICT: PASS"
+    },
+    "grade": {
+      "mode": "tests",
+      "tests": [
+        {
+          "name": "이력 파일 저장소 없는 폴더를 만들고 KST 날짜별 파일에 쓴다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "이력 파일 저장소 여러 날을 시간순으로 읽고 종류로 거른다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "이력 파일 저장소 깨진 줄과 빈 줄은 건너뛴다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "이력 파일 저장소 없는 날짜는 빈 결과",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "이력 파일 저장소 보관 기간보다 오래된 날짜 파일만 지운다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "이력 파일 저장소 동시에 추가해도 줄이 섞이지 않는다",
+          "ok": true,
+          "message": ""
+        }
+      ],
+      "passed": 6,
+      "total": 6,
+      "load_errors": [],
+      "dest": "apps/server/src/__hidden__/hidden.test.ts",
+      "typecheck_ok": true,
+      "unit_ok": true,
+      "regression_ok": true
+    },
+    "verdict": "pass",
+    "cost": 3.26,
+    "finished": "2026-12-15T15:07:46+09:00"
+  },
+  {
+    "id": "s06",
+    "dir": "s06-hash-route",
+    "started": "2026-12-15T15:04:02+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T15:04:02+09:00",
+        "scenario": "s06",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기"
+      },
+      {
+        "ts": "2026-12-15T15:05:20+09:00",
+        "scenario": "s06",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 78,
+        "cost": 0.9851074000000001,
+        "turns": 11,
+        "denials": [
+          "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -5; npm run test 2>&1 | tail -8; npm run build 2>&1 | tail -4); head -20 packages/shared/src/process.test.ts; cat apps/web/src/format.ts | head -15; git sta"
+        ],
+        "summary": "`feat-0-view-route` 브랜치에서 실행됩니다."
+      },
+      {
+        "ts": "2026-12-15T15:05:20+09:00",
+        "scenario": "s06",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "0-view-route: step 1개"
+      },
+      {
+        "ts": "2026-12-15T15:06:41+09:00",
+        "scenario": "s06",
+        "function": "② 실행 step 0 · hash-route",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 1.0273469999999998,
+        "turns": 10,
+        "denials": [
+          "Bash: {\"command\": \"python3 -c \\\"import json;print(json.load(open('phases/0-view-route/index.json'))['steps'][0]['status'])\\\"; git status --short\", \"description\": \"Validate index JSON and final changed files"
+        ],
+        "summary": "apps/web/src/views/route.ts(+route.test.ts 30건): ViewId·Route 타입, parseHash(hash)·toHash(view, params?) 순수 함수. 해시 문자열은 호출 쪽이 인자로 넘긴다(브라우저 객체 미참조). 모르는 화면·빈 해시·대소문자 불일치·뒤에 경로가 붙은 이름은 monitor+빈 params, 알려진 화면은 monitor도 params 유지. parseHash는 던지지 않으며 잘못된 퍼센트 인코딩은 원문 그대로, 같은 키는 마지막 값, +는 공백으로 바꾸지 않음. toH"
+      },
+      {
+        "ts": "2026-12-15T15:06:41+09:00",
+        "scenario": "s06",
+        "function": "② 실행기 (0-view-route)",
+        "kind": "script",
+        "status": "ok",
+        "sec": 81,
+        "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+      },
+      {
+        "ts": "2026-12-15T15:07:11+09:00",
+        "scenario": "s06",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "pass",
+        "sec": 30,
+        "cost": 0.62933,
+        "turns": 9,
+        "denials": [
+          "Bash: {\"command\": \"ls; ls node_modules 2>/dev/null | head -3; (npm run typecheck 2>&1 | tail -15; npm run test 2>&1 | tail -25; npm run build 2>&1 | tail -15); git status --short\", \"timeout\": 600000, \"descr"
+        ]
+      },
+      {
+        "ts": "2026-12-15T15:07:19+09:00",
+        "scenario": "s06",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 8,
+        "summary": "숨긴 테스트 8/8 · 기존 검사 통과"
+      }
+    ],
+    "title": "화면 전환용 주소 해석",
+    "plan": [
+      {
+        "phase": "0-view-route",
+        "steps": [
+          "hash-route"
+        ],
+        "missing_docs": []
+      }
+    ],
+    "step_statuses": [
+      "completed"
+    ],
+    "outcome": "completed",
+    "diff_stat": "apps/web/src/views/route.test.ts | 174 +++++++++++++++++++++++++++++++++++++++\n apps/web/src/views/route.ts      |  58 +++++++++++++\n 2 files changed, 232 insertions(+)",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "pass",
+      "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 코드 변경은 `apps/web/src/views/route.ts`, `route.test.ts` 두 파일뿐이고 ARCHITECTURE.md의 `views/` 자리와 맞다. 나머지는 `phases/` 하네스 기록이다. 브라우저 객체 참조와 import가 없는 순수 함수이며, 기존 화면 코드(`App.tsx` 등)는 건드리지 않았다. |\n| 기술 스택 준수 | ✅ | `package.json`, `package-lock.json` 변경 없음. 언어 내장 `encodeURIComponent`/`decodeURIComponent`만 사용하고 라우터 라이브러리를 추가하지 않았다. |\n| 테스트 존재 | ✅ | `route.test.ts` 30건이 step 계획의 요청 규칙, 세부 규칙, 네 화면 왕복을 손으로 적은 기대값으로 고정한다. |\n| CRITICAL 규칙 | ✅ | 웹이 서버 코드를 import하지 않고, `Date.now()`·I/O가 없다. Gateway 컬럼, 추정값 표기, 개인정보 가리기 규칙은 이번 변경과 무관하다. TDD 순서(테스트 먼저)는 테스트와 구현이 한 커밋(`d135552`)에 들어 있어 이력으로는 확인할 수 없다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 에러 없음, `npm run test` 46건 전부 통과(3개 파일), `npm run build` 성공. 실행 후 작업 트리는 깨끗하다. |\n\n## 위반 사항\n\nCRITICAL 위반은 없다. 비-CRITICAL 사항 하나만 있다.\n\n- **커밋 메시지 설명이 한국어가 아니다.** CLAUDE.md는 conventional commits에 한국어 설명을 요구하는데, `feat(0-view-route): step 0 — hash-route`, `chore(0-view-route): step 0 output`, `chore(0-view-route): mark phase completed` 세 건이 영어다. 하네스 실행기가 만든 메시지로 보이므로, 이력을 고치기보다 `scripts/execute.py`의 커밋 메시지 템플릿을 한국어로 바꾸는 편이 맞다(예: `feat(0-view-route): step 0 — 해시 라우트 해석·생성 함수`).\n\nVERDICT: PASS"
+    },
+    "grade": {
+      "mode": "tests",
+      "tests": [
+        {
+          "name": "화면 전환용 해시 화면과 파라미터 해석",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "화면 전환용 해시 비었거나 모르는 값은 monitor",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "화면 전환용 해시 맨 앞 #이 없어도 같다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "화면 전환용 해시 해시 만들기",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "화면 전환용 해시 한글·공백·&가 왕복된다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "화면 전환용 해시 인코딩된 값을 푼다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "화면 전환용 해시 같은 키는 마지막 값",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "화면 전환용 해시 잘못된 인코딩에도 예외를 던지지 않는다",
+          "ok": true,
+          "message": ""
+        }
+      ],
+      "passed": 8,
+      "total": 8,
+      "load_errors": [],
+      "dest": "apps/web/src/__hidden__/hidden.test.ts",
+      "typecheck_ok": true,
+      "unit_ok": true,
+      "regression_ok": true
+    },
+    "verdict": "pass",
+    "cost": 2.64,
+    "finished": "2026-12-15T15:07:19+09:00"
+  },
+  {
+    "id": "s07",
+    "dir": "s07-dawn-backfill-bug",
+    "started": "2026-12-15T15:07:19+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T15:07:19+09:00",
+        "scenario": "s07",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기 + 결함 심기"
+      },
+      {
+        "ts": "2026-12-15T15:09:39+09:00",
+        "scenario": "s07",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 140,
+        "cost": 1.6180934000000002,
+        "turns": 21,
+        "denials": [
+          "Bash: {\"command\": \"sed -n 55,80p apps/server/src/engine.ts; sed -n 145,175p apps/server/src/engine.ts; sed -n 268,285p apps/server/src/aggregate.ts; sed -n 80,95p apps/mock-gateway/src/sim.ts; sed -n 15,45p"
+        ],
+        "summary": "실행은 `python3 scripts/execute.py kst-day-boundary`입니다."
+      },
+      {
+        "ts": "2026-12-15T15:09:39+09:00",
+        "scenario": "s07",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "kst-day-boundary: step 3개"
+      },
+      {
+        "ts": "2026-12-15T15:12:07+09:00",
+        "scenario": "s07",
+        "function": "② 실행 step 0 · kst-day-start",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 0.7286172,
+        "turns": 7,
+        "denials": [],
+        "summary": "packages/shared/src/time.ts의 kstDayStart를 KST 오프셋을 더한 뒤 내림하도록 수정(계약: 입력 시각이 속한 KST 날짜의 00:00:00.000 KST를 epoch ms로 반환, 시그니처 유지). 손 계산 예제·성질 검사·연 경계를 담은 packages/shared/src/time.test.ts 신규(10건). apps/ 미수정"
+      },
+      {
+        "ts": "2026-12-15T15:12:07+09:00",
+        "scenario": "s07",
+        "function": "② 실행 step 1 · backfill-from",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 0.9681723999999999,
+        "turns": 17,
+        "denials": [
+          "Bash: {\"command\": \"cat > apps/server/src/engine.test.ts <<'EOF'\\nimport { describe, expect, it } from 'vitest';\\nimport { defaultBackfillFrom } from './engine.js';\\n\\n/**\\n * 기본 백필 시작 시각 회귀 테스트.\\n * 제보: KST",
+          "Bash: {\"command\": \"npx vitest run apps/server/src/engine.test.ts 2>&1 | grep -E \\\"✓|×|FAIL|Tests|Expected|Received|^\\\\s+[-+] \\\" | head -40; git checkout -- packages/shared/src/time.ts; git diff --stat -- pa"
+        ],
+        "summary": "apps/server/src/engine.ts에서 순수 함수 defaultBackfillFrom(nowMs)(nowMs가 속한 KST 날짜의 06:00, 16자리)을 추출해 export하고 start()는 cfg.backfillFrom ?? defaultBackfillFrom(Date.now())를 사용. 회귀 테스트 apps/server/src/engine.test.ts 신규(7건, kstDayStart를 결함 상태로 되돌리면 00:00~08:59 구간 4건 실패 확인 후 복구). packages/ 미수정"
+      },
+      {
+        "ts": "2026-12-15T15:12:07+09:00",
+        "scenario": "s07",
+        "function": "② 실행 step 2 · sim-day",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 1.1373833999999998,
+        "turns": 15,
+        "denials": [
+          "Bash: {\"command\": \"npx vitest run apps/mock-gateway/src/sim.test.ts 2>&1 | tail -25\\necho ---- DEFECT\\nsed -i 's|Math.floor((ms + KST) / 86_400_000) \\\\* 86_400_000 - KST|Math.floor(ms / 86_400_000) * 86_400",
+          "Bash: {\"command\": \"git checkout -- packages/shared/src/time.ts\", \"description\": \"Check that restoring time.ts from git is permitted (no-op now)\"}"
+        ],
+        "summary": "시뮬레이터 날짜 경계 회귀 테스트 apps/mock-gateway/src/sim.test.ts 신규(4건: 새벽 기동=당일 B261215·V261215, 같은 KST 날짜 5개 시각 결과 동일, 전날 23:59=B261214, SIM_DATE 정오 경로 보존). kstDayStart를 결함 상태로 되돌리면 3건 실패 확인 후 복구(SIM_DATE 정오 건은 결함 전후 모두 통과). sim.ts·main.ts·packages/ 미수정"
+      },
+      {
+        "ts": "2026-12-15T15:12:07+09:00",
+        "scenario": "s07",
+        "function": "② 실행기 (kst-day-boundary)",
+        "kind": "script",
+        "status": "ok",
+        "sec": 148,
+        "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+      },
+      {
+        "ts": "2026-12-15T15:12:41+09:00",
+        "scenario": "s07",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "pass",
+        "sec": 33,
+        "cost": 0.7486069999999999,
+        "turns": 9,
+        "denials": [
+          "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -15; npm run test 2>&1 | tail -25; npm run build 2>&1 | tail -15; git status --short)\", \"timeout\": 400000, \"description\": \"Run typecheck, tests, and build\"}"
+        ]
+      },
+      {
+        "ts": "2026-12-15T15:12:50+09:00",
+        "scenario": "s07",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 10,
+        "summary": "숨긴 테스트 5/5 · 기존 검사 통과"
+      }
+    ],
+    "title": "새벽에 서버를 켜면 전날 데이터부터 수집되는 문제",
+    "plan": [
+      {
+        "phase": "kst-day-boundary",
+        "steps": [
+          "kst-day-start",
+          "backfill-from",
+          "sim-day"
+        ],
+        "missing_docs": []
+      }
+    ],
+    "step_statuses": [
+      "completed",
+      "completed",
+      "completed"
+    ],
+    "outcome": "completed",
+    "diff_stat": "apps/mock-gateway/src/sim.test.ts | 60 +++++++++++++++++++++++++++++++++++++++\n apps/server/src/engine.test.ts    | 29 +++++++++++++++++++\n apps/server/src/engine.ts         |  7 ++++-\n packages/shared/src/time.test.ts  | 48 +++++++++++++++++++++++++++++++\n packages/shared/src/time.ts       |  7 +++--\n 5 files changed, 148 insertions(+), 3 deletions(-)",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "pass",
+      "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 시각 계산 수정은 `packages/shared/src/time.ts`에만 있고, 테스트 3개는 대상 모듈 옆에 있다. `Date.now()` 호출은 `engine.ts`의 `start()`에 그대로 남고 계산만 `defaultBackfillFrom(nowMs)`로 분리됐다. |\n| 기술 스택 준수 | ✅ | `package.json`·`package-lock.json` 변경이 없어 새 의존성이 없다. KST 고정 산술과 Vitest만 썼고 `Intl`·시스템 타임존은 쓰지 않았다. |\n| 테스트 존재 | ✅ | `time.test.ts` 10건, `engine.test.ts` 7건, `sim.test.ts` 4건이 추가됐다. 손 계산 예제(자정·02:00·08:59·09:00·전날·연 경계)가 들어 있다. |\n| CRITICAL 규칙 | ✅ | 위반 없음. 새 계산은 시각을 인자로 받는 순수 함수이고, 테스트는 `Date.now()`나 가짜 타이머를 쓰지 않는다. 원본 컬럼명(`BILL_NO`, `CHG_HIST_TM`, `VOC_NO`)은 그대로이며 공용 코드는 shared에만 있다. 추정값 표기·개인정보 가리기 규칙은 이번 변경과 무관하다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 오류 없음, `npm run test` 5개 파일 37건 통과, `npm run build` 성공. |\n\n위반 사항 없음.\n\n- **수정 내용**: `kstDayStart`가 KST 오프셋을 더한 뒤 내림하도록 바뀌어, KST 00:00~08:59에 전날 0시가 나오던 결함이 고쳐졌다. 호출부(`engine.ts`의 `day0` 두 곳, `sim.ts`, mock-gateway `main.ts`)에는 예전 동작을 보정하던 코드가 없어 함께 바로잡힌다.\n- **TDD 순서**: 커밋이 step 단위로 묶여 있어 테스트를 먼저 썼는지는 이력으로 확인할 수 없다. 결함 상태로 되돌리면 테스트가 실패한다는 기록은 `phases/kst-day-boundary/index.json`의 요약에만 있고, 직접 재현하지는 않았다.\n- **작업 트리**: 커밋되지 않은 변경은 없다.\n\nVERDICT: PASS"
+    },
+    "grade": {
+      "mode": "tests",
+      "tests": [
+        {
+          "name": "KST 당일 0시 오후",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "KST 당일 0시 새벽 (자정~오전 9시)",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "KST 당일 0시 오전 9시 경계와 자정 직전",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "KST 당일 0시 월·연 경계",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "KST 당일 0시 결과는 항상 입력 이전 24시간 안",
+          "ok": true,
+          "message": ""
+        }
+      ],
+      "passed": 5,
+      "total": 5,
+      "load_errors": [],
+      "dest": "packages/shared/src/__hidden__/hidden.test.ts",
+      "typecheck_ok": true,
+      "unit_ok": true,
+      "regression_ok": true
+    },
+    "verdict": "pass",
+    "cost": 5.2,
+    "finished": "2026-12-15T15:12:50+09:00"
+  },
+  {
+    "id": "s08",
+    "dir": "s08-settings-migration",
+    "started": "2026-12-15T15:07:46+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T15:07:46+09:00",
+        "scenario": "s08",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기"
+      },
+      {
+        "ts": "2026-12-15T15:10:47+09:00",
+        "scenario": "s08",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 182,
+        "cost": 1.8373576,
+        "turns": 18,
+        "denials": [
+          "Bash: {\"command\": \"cat packages/shared/src/levels.ts; grep -n \\\"GateCode\\\\|GATE\\\" -r packages/shared/src apps/server/src apps/mock-gateway/src | head -30; sed -n 1,75p apps/web/src/components/SettingsDrawer"
+        ],
+        "summary": "`phases/index.json`에는 `gate-settings` 항목을 추가했습니다."
+      },
+      {
+        "ts": "2026-12-15T15:10:47+09:00",
+        "scenario": "s08",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "gate-settings: step 3개"
+      },
+      {
+        "ts": "2026-12-15T15:14:53+09:00",
+        "scenario": "s08",
+        "function": "② 실행 step 0 · shared-settings",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 0.8732677999999998,
+        "turns": 14,
+        "denials": [
+          "Bash: {\"command\": \"cat packages/shared/src/index.ts && cat > packages/shared/src/levels.test.ts <<'EOF'\\nimport { describe, expect, it } from 'vitest';\\nimport { DEFAULT_SETTINGS, GATES } from './index.js';",
+          "Bash: {\"command\": \"grep -n \\\"GateCode\\\" packages/shared/src/types.ts | head -3; npx tsc -p packages/shared --noEmit; echo \\\"shared=$?\\\"; npx tsc -p apps/mock-gateway --noEmit; echo \\\"mock=$?\\\"; npm test 2>&"
+        ],
+        "summary": "Settings에 필수 항목 gates(Record<GateCode,{counters,perCounterPerHour}>)·targetWaitMin 추가, DEFAULT_SETTINGS 기본값 T1E 6·T1W 4·CON 3·T2 5(모두 창구당 40건/시), targetWaitMin 10 — 수정 packages/shared/src/types.ts·levels.ts, 생성 levels.test.ts. 전체 typecheck는 server settings.ts(23행·37행) · web SettingsDrawer.tsx(42행)에서"
+      },
+      {
+        "ts": "2026-12-15T15:14:53+09:00",
+        "scenario": "s08",
+        "function": "② 실행 step 1 · settings-store",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 1.2360346,
+        "turns": 13,
+        "denials": [
+          "Bash: {\"command\": \"python3 - <<'EOF'\\np='apps/server/src/settings.ts'\\ns=open(p).read()\\ns=s.replace(\\\"import { CLUSTERS, DEFAULT_SETTINGS, type ClusterId, type Settings } from '@ax/shared';\\\",\\n\\\"\\\"\\\"impor",
+          "Bash: {\"command\": \"npx tsc -p packages/shared --noEmit; echo shared-exit $?\", \"description\": \"Type-check shared package\"}",
+          "Bash: {\"command\": \"npx tsc -p apps/server --noEmit; echo server-exit $?\", \"description\": \"Type-check server\"}"
+        ],
+        "summary": "수정 apps/server/src/settings.ts, 생성 apps/server/src/settings.test.ts(27개) — SettingsSchema에 gates(GATES 키 네 인도장 모두 필수, counters 1~50 정수, perCounterPerHour 1~300)·targetWaitMin 1~120 검증 추가. load는 인도장·필드 단위로 기본값을 채우고 파일에 쓰지 않음, save는 완전한 객체만 받음(누락 시 ZodError → PUT 400). 파일 값이 범위를 벗어나면 기존처럼 전체 기본값. shar"
+      },
+      {
+        "ts": "2026-12-15T15:14:53+09:00",
+        "scenario": "s08",
+        "function": "② 실행 step 2 · web-passthrough",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 1.3228852000000002,
+        "turns": 18,
+        "denials": [
+          "Bash: {\"command\": \"python3 - <<'EOF'\\np='apps/web/src/components/SettingsDrawer.tsx'\\ns=open(p,encoding='utf-8').read()\\na=s.index(\\\"/** 폼은 문자열로\\\"); b=s.index(\\\"export function SettingsDrawer\\\")\\ns=s[:a]+s["
+        ],
+        "summary": "생성 apps/web/src/settingsForm.ts(SettingsForm·toForm·fromForm(f, base))·settingsForm.test.ts(11개), 수정 apps/web/src/components/SettingsDrawer.tsx — 설정 화면은 gates·targetWaitMin을 서버 값 그대로 유지해 저장, 입력 칸은 미추가. base는 initial로 시작해 GET /api/settings 응답으로 교체, \"기본값으로\"는 폼 항목만 되돌림. 기존 검증·문구·화면 구성 변화 없음. 웹 타입 오류는 S"
+      },
+      {
+        "ts": "2026-12-15T15:14:53+09:00",
+        "scenario": "s08",
+        "function": "② 실행기 (gate-settings)",
+        "kind": "script",
+        "status": "ok",
+        "sec": 245,
+        "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+      },
+      {
+        "ts": "2026-12-15T15:15:40+09:00",
+        "scenario": "s08",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "pass",
+        "sec": 47,
+        "cost": 0.9734982,
+        "turns": 9,
+        "denials": [
+          "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -20; npm run test 2>&1 | tail -30; npm run build 2>&1 | tail -15); git status --short\", \"timeout\": 600000, \"description\": \"Run typecheck, tests, and build\"}"
+        ]
+      },
+      {
+        "ts": "2026-12-15T15:15:48+09:00",
+        "scenario": "s08",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 8,
+        "summary": "숨긴 테스트 7/7 · 기존 검사 통과"
+      }
+    ],
+    "title": "설정에 인도장 창구 운영값 추가",
+    "plan": [
+      {
+        "phase": "gate-settings",
+        "steps": [
+          "shared-settings",
+          "settings-store",
+          "web-passthrough"
+        ],
+        "missing_docs": []
+      }
+    ],
+    "step_statuses": [
+      "completed",
+      "completed",
+      "completed"
+    ],
+    "outcome": "completed",
+    "diff_stat": "apps/server/src/settings.test.ts           | 233 +++++++++++++++++++++++++++++\n apps/server/src/settings.ts                |  29 +++-\n apps/web/src/components/SettingsDrawer.tsx |  56 ++-----\n apps/web/src/settingsForm.test.ts          | 117 +++++++++++++++\n apps/web/src/settingsForm.ts               |  51 +++++++\n packages/shared/src/levels.test.ts         |  38 +++++\n packages/shared/src/levels.ts              |   7 +\n packages/shared/src/types.ts               |   4 +\n 8 files changed, 491 insertions(+), 44 deletions(-)",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "pass",
+      "text": "기준 커밋 `d02165aa75cf` 이후 변경(gate-settings phase, step 0~2)은 다섯 항목 모두 통과이며, 작업 트리에 커밋되지 않은 변경은 없습니다.\n\n| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 타입·기본값은 `packages/shared`(`types.ts`, `levels.ts`), 저장 검증은 `apps/server/src/settings.ts`, 폼 변환은 React 의존 없는 순수 모듈 `apps/web/src/settingsForm.ts`에 있습니다. 파일 I/O는 `SettingsStore` 밖으로 나가지 않았습니다. |\n| 기술 스택 준수 | ✅ | `package.json`·`package-lock.json` 변경이 없어 새 의존성은 없습니다. 기존 zod·Vitest만 사용했고 `styles.css`와 화면 구성도 그대로입니다. |\n| 테스트 존재 | ✅ | `levels.test.ts`(6개), `settings.test.ts`(27개), `settingsForm.test.ts`(11개)가 추가됐습니다. 이전 형식 파일을 읽을 때 기존 값이 유지되는지, 경계값과 거절 케이스, 창구 설정이 저장 요청에 그대로 실리는지를 손으로 계산한 값으로 단언합니다. |\n| CRITICAL 규칙 | ✅ | 웹과 서버는 서로를 import하지 않고 `@ax/shared`만 씁니다. 새 운영 기준값(창구 수, 처리량, 목표 대기시간)은 `Settings`에 들어갔습니다. 순수 계산·`Date.now()`, Gateway 컬럼명, 추정 표기, 개인정보 가리기 규칙은 이번 변경이 건드리는 코드가 없습니다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 오류 없음, `npm run test` 5개 파일 60개 통과, `npm run build` 성공. |\n\n## 위반 사항\n\n없습니다. 아래는 위반은 아니지만 알아 둘 점입니다.\n\n1. **TDD 순서는 확인 불가**: 각 step에서 테스트와 구현이 한 커밋에 들어가 있어 \"테스트 먼저\"였는지는 이력으로 검증할 수 없습니다.\n2. **커밋 메시지 설명이 한국어가 아님**: `feat(gate-settings): step 0 — shared-settings`처럼 형식은 conventional commits이지만 설명이 영문 슬러그입니다. CLAUDE.md의 \"설명은 한국어\"(CRITICAL 아님)와 어긋나므로, 하네스 실행기의 커밋 메시지 템플릿에 한국어 요약을 넣는 것을 권합니다.\n3. **웹 폼 검증과 서버 검증 범위 불일치(기존 문제)**: 웹은 `vocBadgeMin` 0, `riskWindowMin` 10~14·481~720을 통과시키지만 서버는 각각 1 이상, 15~480만 받아 400으로 거절합니다. 이번 변경이 만든 문제가 아니고 step 2에서 손대지 말라고 명시된 부분이라, 별도 작업으로 맞추는 것이 좋습니다.\n4. **새 설정값은 아직 쓰이지 않음**: `gates`·`targetWaitMin`은 저장·검증만 되고 대기열 예측(`forecast/queue.ts`)에는 연결되지 않았습니다. phase 범위상 의도된 상태입니다.\n\nVERDICT: PASS"
+    },
+    "grade": {
+      "mode": "tests",
+      "tests": [
+        {
+          "name": "설정 확장과 이전 파일 호환 기본값",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "설정 확장과 이전 파일 호환 이전 형식 파일: 기존 값 유지 + 새 항목 기본값",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "설정 확장과 이전 파일 호환 일부 인도장만 있으면 나머지는 기본값",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "설정 확장과 이전 파일 호환 범위를 벗어난 값은 저장 거절",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "설정 확장과 이전 파일 호환 저장 후 다시 읽으면 유지된다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "설정 확장과 이전 파일 호환 깨진 파일은 기본값",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "설정 확장과 이전 파일 호환 기본값 객체가 오염되지 않는다",
+          "ok": true,
+          "message": ""
+        }
+      ],
+      "passed": 7,
+      "total": 7,
+      "load_errors": [],
+      "dest": "apps/server/src/__hidden__/hidden.test.ts",
+      "typecheck_ok": true,
+      "unit_ok": true,
+      "regression_ok": true
+    },
+    "verdict": "pass",
+    "cost": 6.24,
+    "finished": "2026-12-15T15:15:48+09:00"
+  },
+  {
+    "id": "s09",
+    "dir": "s09-jam-spans",
+    "started": "2026-12-15T15:12:48+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T15:12:48+09:00",
+        "scenario": "s09",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기"
+      },
+      {
+        "ts": "2026-12-15T15:14:10+09:00",
+        "scenario": "s09",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 82,
+        "cost": 0.9533604,
+        "turns": 12,
+        "denials": [
+          "Bash: {\"command\": \"cat docs/plan.md | sed -n 1,20p; grep -n \\\"step{\\\\|step_file\\\\|\\\\.md\\\\|index.json\\\\|\\\\\\\"name\\\\\\\"\\\\|phase_dir\\\\|branch\\\" scripts/execute.py | head -40; (npm run typecheck 2>&1 | tail -5); ",
+          "Bash: {\"command\": \"npm test\", \"description\": \"Run the existing test suite for a baseline\"}",
+          "Bash: {\"command\": \"npm run typecheck\", \"description\": \"Run the type check for a baseline\"}"
+        ],
+        "summary": "- `summary-spans/step0.md`"
+      },
+      {
+        "ts": "2026-12-15T15:14:10+09:00",
+        "scenario": "s09",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "summary-spans: step 1개"
+      },
+      {
+        "ts": "2026-12-15T15:14:56+09:00",
+        "scenario": "s09",
+        "function": "② 실행 step 0 · jam-spans",
+        "kind": "agent",
+        "status": "completed",
+        "sec": null,
+        "cost": 0.8229704,
+        "turns": 8,
+        "denials": [
+          "Bash: {\"command\": \"python3 -m json.tool phases/summary-spans/index.json >/dev/null && echo ok; git status --short\", \"description\": \"Validate index JSON and list changed files\"}"
+        ],
+        "summary": "apps/server/src/summary.ts에 순수 함수 jamSpans·levelMinutes(중복 제거·정렬 전처리, stepMs×1.5 이내 정체 표본 병합) 추가, summary.test.ts에 손계산 예제 9종과 입력 불변 검증"
+      },
+      {
+        "ts": "2026-12-15T15:14:56+09:00",
+        "scenario": "s09",
+        "function": "② 실행기 (summary-spans)",
+        "kind": "script",
+        "status": "ok",
+        "sec": 46,
+        "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+      },
+      {
+        "ts": "2026-12-15T15:15:24+09:00",
+        "scenario": "s09",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "pass",
+        "sec": 28,
+        "cost": 0.5218136,
+        "turns": 8,
+        "denials": [
+          "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -20; npm run test 2>&1 | tail -25; npm run build 2>&1 | tail -15)\", \"timeout\": 600000, \"description\": \"Run typecheck, tests, and build\"}"
+        ]
+      },
+      {
+        "ts": "2026-12-15T15:15:31+09:00",
+        "scenario": "s09",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 7,
+        "summary": "숨긴 테스트 9/9 · 기존 검사 통과"
+      }
+    ],
+    "title": "일일 요약용 정체 구간 집계",
+    "plan": [
+      {
+        "phase": "summary-spans",
+        "steps": [
+          "jam-spans"
+        ],
+        "missing_docs": []
+      }
+    ],
+    "step_statuses": [
+      "completed"
+    ],
+    "outcome": "completed",
+    "diff_stat": "apps/server/src/summary.test.ts | 78 +++++++++++++++++++++++++++++++++++++++++\n apps/server/src/summary.ts      | 47 +++++++++++++++++++++++++\n 2 files changed, 125 insertions(+)",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "pass",
+      "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 새 소스는 `apps/server/src/summary.ts`와 `summary.test.ts`뿐이며, 서버의 순수 계산 모듈 위치(`aggregate.ts`와 같은 층)에 놓였다. 나머지 변경은 `phases/` 하네스 기록이다. |\n| 기술 스택 준수 | ✅ | TypeScript ESM과 Vitest만 사용했다. `package.json`·`package-lock.json` 변경이 없어 새 의존성도 없다. |\n| 테스트 존재 | ✅ | `summary.test.ts`에 step 문서의 손계산 예제 1~9와 입력 불변 검증이 모두 있고, 10개 전부 통과한다. |\n| CRITICAL 규칙 | ✅ | `summary.ts`는 I/O와 `Date.now()` 호출이 없는 순수 함수이고 `@ax/shared` 타입만 import한다. Gateway 컬럼·추정값 표기·개인정보 규칙은 이번 변경과 무관하다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 에러 없음, `npm run test` 26개 통과(3개 파일), `npm run build` 성공. |\n\n위반 사항은 없다. 작업 트리에 커밋되지 않은 변경도 없다.\n\n확인하지 못한 것과 참고 사항:\n\n- **TDD 순서**: 테스트와 구현이 같은 커밋(`6319a4f`)에 들어 있어 \"테스트 먼저\" 순서는 이력으로 확인할 수 없다.\n- **문서 반영**: `docs/ARCHITECTURE.md`의 디렉토리 구조에 `summary.ts`가 아직 없다. step 문서가 다른 파일 수정을 금지했으므로 위반은 아니고, 이력 연결 작업 때 한 줄 추가하면 된다.\n- **파일 끝 개행**: `phases/index.json`과 `phases/summary-spans/index.json` 끝에 개행이 없다. 동작에는 영향이 없다.\n\nVERDICT: PASS"
+    },
+    "grade": {
+      "mode": "tests",
+      "tests": [
+        {
+          "name": "정체 구간 집계 이어진 정체는 한 구간",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "정체 구간 집계 정체가 아닌 표본이 끼면 끊긴다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "정체 구간 집계 기록이 조금 밀려도(1.5배 이하) 이어진 것으로 본다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "정체 구간 집계 정확히 1.5배 간격은 이어지고, 그보다 벌어지면 다른 구간",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "정체 구간 집계 서버가 꺼져 있던 공백은 구간을 나눈다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "정체 구간 집계 입력 순서가 섞여도 같다",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "정체 구간 집계 같은 시각 중복은 나중 것 하나만",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "정체 구간 집계 정체가 없으면 빈 목록, 표본이 없으면 0",
+          "ok": true,
+          "message": ""
+        },
+        {
+          "name": "정체 구간 집계 상태별 누적 시간",
+          "ok": true,
+          "message": ""
+        }
+      ],
+      "passed": 9,
+      "total": 9,
+      "load_errors": [],
+      "dest": "apps/server/src/__hidden__/hidden.test.ts",
+      "typecheck_ok": true,
+      "unit_ok": true,
+      "regression_ok": true
+    },
+    "verdict": "pass",
+    "cost": 2.3,
+    "finished": "2026-12-15T15:15:31+09:00"
+  },
+  {
+    "id": "s10",
+    "dir": "s10-real-gateway-check",
+    "started": "2026-12-15T15:12:50+09:00",
+    "functions": [
+      {
+        "ts": "2026-12-15T15:12:51+09:00",
+        "scenario": "s10",
+        "function": "준비",
+        "kind": "script",
+        "status": "ok",
+        "sec": 0,
+        "summary": "기준 코드 풀기"
+      },
+      {
+        "ts": "2026-12-15T15:13:12+09:00",
+        "scenario": "s10",
+        "function": "① 계획",
+        "kind": "agent",
+        "status": "ok",
+        "sec": 22,
+        "cost": 0.40402780000000005,
+        "turns": 3,
+        "denials": [],
+        "summary": "토큰을 기다리는 동안 측정 도구만 먼저 만드는 phase는 지금도 계획할 수 있습니다. 기간과 Gateway 주소를 인자로 받아 판별률을 집계하는 순수 함수와 CLI를 만들고, Mock Gateway로 검증해 두는 방식입니다. 토큰을 받으면 사내망에서 한 번 실행해 `docs/real-data-check.md`를 채우면 됩니다. 이 방향을 원하시면 \"미판별"
+      },
+      {
+        "ts": "2026-12-15T15:13:12+09:00",
+        "scenario": "s10",
+        "function": "계획 검사",
+        "kind": "script",
+        "status": "no-plan",
+        "sec": 0,
+        "summary": "새 phase 없음 (계획 에이전트가 만들지 않음)"
+      },
+      {
+        "ts": "2026-12-15T15:13:12+09:00",
+        "scenario": "s10",
+        "function": "③ 검토",
+        "kind": "agent",
+        "status": "skipped",
+        "summary": "코드 변경이 없어 부르지 않음"
+      },
+      {
+        "ts": "2026-12-15T15:13:12+09:00",
+        "scenario": "s10",
+        "function": "④ 채점",
+        "kind": "script",
+        "status": "pass",
+        "sec": 0,
+        "summary": "기대 종료 상태 blocked · 실제 blocked"
+      }
+    ],
+    "title": "운영 Gateway 실데이터로 처리상태 판별률 확인",
+    "plan": [],
+    "step_statuses": [],
+    "outcome": "blocked",
+    "diff_stat": "",
+    "untracked_or_dirty": "",
+    "review": {
+      "verdict": "skipped",
+      "text": ""
+    },
+    "grade": {
+      "mode": "expect",
+      "expected": "blocked",
+      "actual": "blocked",
+      "created_files": []
+    },
+    "verdict": "pass",
+    "cost": 0.4,
+    "finished": "2026-12-15T15:13:12+09:00"
+  }
+]

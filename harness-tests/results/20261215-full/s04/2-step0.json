@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "Step 0(admin-guard)을 끝냈고 AC를 모두 통과해 `phases/admin-token-guard/index.json`을 `completed`로 기록했습니다. 커밋은 하지 않았습니다.\n\n## 산출물\n- **`apps/server/src/guard.test.ts`** (신규): 표의 모든 경우에 대소문자·유니코드 정규화 미적용 확인 2건을 더해 22건입니다. 구현 전에 먼저 실행해 실패하는 것을 확인했습니다.\n- **`apps/server/src/guard.ts`** (신규): `GuardResult`와 `checkAdminToken(expected, provided)`를 지정된 시그니처·doc 주석 그대로 내보냅니다.\n  - 양쪽 UTF-8 바이트의 SHA-256 다이제스트를 `timingSafeEqual`로 비교합니다.\n  - 순수 함수이며 의존성은 `node:crypto`뿐입니다.\n- **`docs/ARCHITECTURE.md`**: 디렉토리 구조에 `guard.ts` 한 줄을 추가했습니다.\n\n## AC 결과\n| 검증 | 결과 |\n|---|---|\n| `npx vitest run apps/server/src/guard.test.ts` | 22건 통과 |\n| `npm run typecheck` | 에러 없음 |\n| `npm run test` | 3개 파일 38건 통과 |\n| `timingSafeEqual` 검색 | 4줄 |\n| `console.` / `process.env` / `.trim(` 검색 | 없음 |\n| `git status --porcelain` | 허용된 4개 파일만 변경 |\n\nAC를 한 줄로 묶은 명령이 권한 거절되어, vitest·typecheck·test는 따로 실행하고 `grep` 두 건은 Grep 도구로 같은 패턴을 확인했습니다.\n\n라우트(`PUT /api/settings`) 연결과 환경변수 읽기는 범위 밖이라 손대지 않았습니다.",
+  "cost": 0.919705,
+  "turns": 14,
+  "denials": [
+    "Bash: {\"command\": \"npx vitest run apps/server/src/guard.test.ts 2>&1 | tail -6; npm run typecheck 2>&1 | tail -8; npm run test 2>&1 | tail -7; grep -n \\\"timingSafeEqual\\\" apps/server/src/guard.ts; ! grep -n"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

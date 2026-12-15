@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 새 소스는 `apps/server/src/history.ts`와 `history.test.ts`뿐이며 ARCHITECTURE.md의 \"이력 저장\" 위치와 일치한다. 나머지 변경은 `phases/` 아래 하네스 파일이다. `engine.ts`·`main.ts`에는 연결하지 않았다. |\n| 기술 스택 준수 | ✅ | `node:fs/promises`, `node:path`, `@ax/shared`만 사용하고 `package.json` 변경이 없다. ADR-005의 날짜별 JSONL 방식 그대로다. |\n| 테스트 존재 | ✅ | `history.test.ts` 21건이 step0.md의 필수 12개 경우를 모두 다루고, 손으로 계산한 KST 경계값을 넣었다. 임시 폴더만 사용한다. |\n| CRITICAL 규칙 | ✅ | `Date.now()`와 로컬 타임존 메서드를 쓰지 않고 `now`를 인자로 받는다. KST 변환은 `formatDbTime`/`parseDbTime`만 쓴다. 기록 내용을 로그에 남기지 않고 외부 전송도 없다. |\n| 빌드 가능 | ✅ | `npm run typecheck`, `npm run test`(3개 파일 37건), `npm run build` 모두 통과했다. 실행 후 작업 트리는 깨끗하다. |\n\n## 위반 사항\n\nCRITICAL 위반은 없다. 아래는 차단 사유가 아닌 참고 사항이다.\n\n1. **TDD 순서는 확인할 수 없다.** 테스트와 구현이 같은 커밋(`274b256`)에 들어 있어 \"테스트 먼저\"를 이력으로 증명할 수 없다. 다음부터 테스트 커밋과 구현 커밋을 나누면 검증된다.\n2. **커밋 메시지 설명이 영어다.** `chore(history-store): mark phase completed`, `step 0 output` 등은 \"설명은 한국어\" 규칙(비 CRITICAL)에 어긋난다. 하네스 실행기(`scripts/execute.py`)의 커밋 문구를 한국어로 바꾸면 된다.\n3. **연도가 네 자리가 아닌 `t`는 엉뚱한 파일에 쌓일 수 있다.** `apps/server/src/history.ts:39`의 `isDay(day)` 검사는 `formatDbTime`이 연도를 0으로 채우지 않아, 예컨대 KST 999-01-01 01시가 `99901010.jsonl`로 통과한다. 실제 운영 시각에서는 발생하지 않는다. 막으려면 `append`에서 `parseDbTime(day) === kstDayStart(rec.t)`를 함께 확인하면 된다.\n4. **`read`의 `fromDay`/`toDay` 형식은 검증하지 않는다.** `apps/server/src/history.ts:53`은 문자열 비교만 하므로 `'2026-03-10'` 같은 입력은 조용히 빈 배열이나 엉뚱한 범위를 돌려준다. step 명세에는 요구가 없으니, 라우트에 연결하는 단계에서 zod로 검증하면 된다.\n\nVERDICT: PASS",
+  "cost": 0.7617666000000001,
+  "turns": 16,
+  "denials": [
+    "Bash: {\"command\": \"cat CLAUDE.md docs/ARCHITECTURE.md docs/ADR.md 2>&1 | head -300; ls /CLAUDE.md /docs 2>&1; git status --short; git diff 272c71c7f4ee --stat\", \"description\": \"Read project docs and list ch"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

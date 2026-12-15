@@ -1,0 +1,147 @@
+{
+  "id": "s05",
+  "dir": "s05-history-store",
+  "started": "2026-12-15T15:03:05+09:00",
+  "functions": [
+    {
+      "ts": "2026-12-15T15:03:05+09:00",
+      "scenario": "s05",
+      "function": "준비",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "기준 코드 풀기"
+    },
+    {
+      "ts": "2026-12-15T15:05:03+09:00",
+      "scenario": "s05",
+      "function": "① 계획",
+      "kind": "agent",
+      "status": "ok",
+      "sec": 118,
+      "cost": 1.2102778,
+      "turns": 9,
+      "denials": [
+        "Bash: {\"command\": \"mkdir -p phases/history-store && cat > phases/index.json <<'EOF'\\n{\\n  \\\"phases\\\": [\\n    {\\n      \\\"dir\\\": \\\"history-store\\\",\\n      \\\"status\\\": \\\"pending\\\"\\n    }\\n  ]\\n}\\nEOF\\ncat > ph"
+      ],
+      "summary": "실행은 `python3 scripts/execute.py history-store`입니다."
+    },
+    {
+      "ts": "2026-12-15T15:05:03+09:00",
+      "scenario": "s05",
+      "function": "계획 검사",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "history-store: step 1개"
+    },
+    {
+      "ts": "2026-12-15T15:06:56+09:00",
+      "scenario": "s05",
+      "function": "② 실행 step 0 · history-store",
+      "kind": "agent",
+      "status": "completed",
+      "sec": null,
+      "cost": 1.2890376,
+      "turns": 8,
+      "denials": [],
+      "summary": "apps/server/src/history.ts(HistoryRecord, HistoryStore: append/read/prune — KST 날짜별 {dir}/YYYYMMDD.jsonl)와 history.test.ts(21건) 작성. kind가 문자열이 아니거나 t가 유한한 숫자가 아닌(또는 날짜를 정할 수 없는) 기록의 append는 아무것도 쓰지 않고 reject(TypeError/RangeError), keepDays가 1 이상의 정수가 아니거나 now가 유한하지 않으면 prune은 아무것도 지우지 않고 RangeError로"
+    },
+    {
+      "ts": "2026-12-15T15:06:56+09:00",
+      "scenario": "s05",
+      "function": "② 실행기 (history-store)",
+      "kind": "script",
+      "status": "ok",
+      "sec": 112,
+      "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+    },
+    {
+      "ts": "2026-12-15T15:07:38+09:00",
+      "scenario": "s05",
+      "function": "③ 검토",
+      "kind": "agent",
+      "status": "pass",
+      "sec": 42,
+      "cost": 0.7617666000000001,
+      "turns": 16,
+      "denials": [
+        "Bash: {\"command\": \"cat CLAUDE.md docs/ARCHITECTURE.md docs/ADR.md 2>&1 | head -300; ls /CLAUDE.md /docs 2>&1; git status --short; git diff 272c71c7f4ee --stat\", \"description\": \"Read project docs and list ch"
+      ]
+    },
+    {
+      "ts": "2026-12-15T15:07:46+09:00",
+      "scenario": "s05",
+      "function": "④ 채점",
+      "kind": "script",
+      "status": "pass",
+      "sec": 7,
+      "summary": "숨긴 테스트 6/6 · 기존 검사 통과"
+    }
+  ],
+  "title": "이력 파일 저장소",
+  "plan": [
+    {
+      "phase": "history-store",
+      "steps": [
+        "history-store"
+      ],
+      "missing_docs": []
+    }
+  ],
+  "step_statuses": [
+    "completed"
+  ],
+  "outcome": "completed",
+  "diff_stat": "apps/server/src/history.test.ts | 271 ++++++++++++++++++++++++++++++++++++++++\n apps/server/src/history.ts      | 118 +++++++++++++++++\n 2 files changed, 389 insertions(+)",
+  "untracked_or_dirty": "",
+  "review": {
+    "verdict": "pass",
+    "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 새 소스는 `apps/server/src/history.ts`와 `history.test.ts`뿐이며 ARCHITECTURE.md의 \"이력 저장\" 위치와 일치한다. 나머지 변경은 `phases/` 아래 하네스 파일이다. `engine.ts`·`main.ts`에는 연결하지 않았다. |\n| 기술 스택 준수 | ✅ | `node:fs/promises`, `node:path`, `@ax/shared`만 사용하고 `package.json` 변경이 없다. ADR-005의 날짜별 JSONL 방식 그대로다. |\n| 테스트 존재 | ✅ | `history.test.ts` 21건이 step0.md의 필수 12개 경우를 모두 다루고, 손으로 계산한 KST 경계값을 넣었다. 임시 폴더만 사용한다. |\n| CRITICAL 규칙 | ✅ | `Date.now()`와 로컬 타임존 메서드를 쓰지 않고 `now`를 인자로 받는다. KST 변환은 `formatDbTime`/`parseDbTime`만 쓴다. 기록 내용을 로그에 남기지 않고 외부 전송도 없다. |\n| 빌드 가능 | ✅ | `npm run typecheck`, `npm run test`(3개 파일 37건), `npm run build` 모두 통과했다. 실행 후 작업 트리는 깨끗하다. |\n\n## 위반 사항\n\nCRITICAL 위반은 없다. 아래는 차단 사유가 아닌 참고 사항이다.\n\n1. **TDD 순서는 확인할 수 없다.** 테스트와 구현이 같은 커밋(`274b256`)에 들어 있어 \"테스트 먼저\"를 이력으로 증명할 수 없다. 다음부터 테스트 커밋과 구현 커밋을 나누면 검증된다.\n2. **커밋 메시지 설명이 영어다.** `chore(history-store): mark phase completed`, `step 0 output` 등은 \"설명은 한국어\" 규칙(비 CRITICAL)에 어긋난다. 하네스 실행기(`scripts/execute.py`)의 커밋 문구를 한국어로 바꾸면 된다.\n3. **연도가 네 자리가 아닌 `t`는 엉뚱한 파일에 쌓일 수 있다.** `apps/server/src/history.ts:39`의 `isDay(day)` 검사는 `formatDbTime`이 연도를 0으로 채우지 않아, 예컨대 KST 999-01-01 01시가 `99901010.jsonl`로 통과한다. 실제 운영 시각에서는 발생하지 않는다. 막으려면 `append`에서 `parseDbTime(day) === kstDayStart(rec.t)`를 함께 확인하면 된다.\n4. **`read`의 `fromDay`/`toDay` 형식은 검증하지 않는다.** `apps/server/src/history.ts:53`은 문자열 비교만 하므로 `'2026-03-10'` 같은 입력은 조용히 빈 배열이나 엉뚱한 범위를 돌려준다. step 명세에는 요구가 없으니, 라우트에 연결하는 단계에서 zod로 검증하면 된다.\n\nVERDICT: PASS"
+  },
+  "grade": {
+    "mode": "tests",
+    "tests": [
+      {
+        "name": "이력 파일 저장소 없는 폴더를 만들고 KST 날짜별 파일에 쓴다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "이력 파일 저장소 여러 날을 시간순으로 읽고 종류로 거른다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "이력 파일 저장소 깨진 줄과 빈 줄은 건너뛴다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "이력 파일 저장소 없는 날짜는 빈 결과",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "이력 파일 저장소 보관 기간보다 오래된 날짜 파일만 지운다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "이력 파일 저장소 동시에 추가해도 줄이 섞이지 않는다",
+        "ok": true,
+        "message": ""
+      }
+    ],
+    "passed": 6,
+    "total": 6,
+    "load_errors": [],
+    "dest": "apps/server/src/__hidden__/hidden.test.ts",
+    "typecheck_ok": true,
+    "unit_ok": true,
+    "regression_ok": true
+  },
+  "verdict": "pass",
+  "cost": 3.26,
+  "finished": "2026-12-15T15:07:46+09:00"
+}

@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "Step 0(mask-patterns)을 완료했고, AC 다섯 개가 모두 통과했습니다.\n\n- **가리기 테스트**: `npx vitest run apps/server/src/mask.test.ts` 27개 통과. 예제 표 20행, 섞인 문장, 멱등, `counts` 7개 키 검증이 모두 들어 있습니다.\n- **타입 검사**: `npm run typecheck` 오류 없음.\n- **전체 테스트**: `npm run test` 43개 통과(기존 16개 포함).\n- **연결 코드·의존성**: 두 `git diff --quiet` 모두 종료 코드 0.\n- **체크리스트**: 새 파일은 `apps/server/src/mask.ts`, `apps/server/src/mask.test.ts` 둘뿐이고, `mask.ts`에 `console.`·`Date.now()`·import가 없습니다.\n\n구현에서 알아 둘 점:\n\n- **적용 순서**: `MASK_RULES` 배열 순서(`email → rrn → card → phone → passport → number`)가 곧 우선순위입니다.\n- **경계 판정**: 모든 규칙을 원문 기준으로 찾고, 앞 규칙이 가린 범위와 겹치는 후보는 버립니다.\n- **step 1 위치**: 이름 규칙은 `MASK_RULES`에 `{ kind: 'name', label, pattern }`을 추가하면 되고, `counts.name`은 자동 집계됩니다.\n- **표 밖 허용 하나**: `+82 010-…`처럼 `+82` 뒤에 `0`이 남아 있는 표기도 전화 한 건으로 가립니다.\n- **추가 테스트**: 표 외에 경계 사례 테스트 네 묶음을 더 넣었습니다(긴 숫자열 일부 자르지 않기, 여권 앞 영문자, 한글에 붙은 번호, 반복 호출 동일 결과).\n\n가리지 않은 종류(유선전화, 계좌번호, 주소, 영문 이름, `+82 (0)10` 괄호 표기)는 `summary`에 적어 두기만 했습니다.\n\n검증 중 묶음 명령 하나가 `$?` 변수 때문에 권한 거절되어, 같은 AC 명령을 변수 없이 하나씩 실행했습니다.\n\n`phases/3-voc-mask/index.json`의 step 0은 `completed`로 바꾸고 `summary`를 채웠습니다. 커밋은 하지 않았습니다.",
+  "cost": 1.1266206000000003,
+  "turns": 14,
+  "denials": [
+    "Bash: {\"command\": \"npx vitest run apps/server/src/mask.test.ts 2>&1 | tail -25; npm run typecheck 2>&1 | tail -8; npm run test 2>&1 | tail -8; git diff --quiet HEAD -- apps/server/src/insight.ts apps/server"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

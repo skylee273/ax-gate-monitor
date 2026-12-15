@@ -1,0 +1,176 @@
+{
+  "id": "s07",
+  "dir": "s07-dawn-backfill-bug",
+  "started": "2026-12-15T15:07:19+09:00",
+  "functions": [
+    {
+      "ts": "2026-12-15T15:07:19+09:00",
+      "scenario": "s07",
+      "function": "준비",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "기준 코드 풀기 + 결함 심기"
+    },
+    {
+      "ts": "2026-12-15T15:09:39+09:00",
+      "scenario": "s07",
+      "function": "① 계획",
+      "kind": "agent",
+      "status": "ok",
+      "sec": 140,
+      "cost": 1.6180934000000002,
+      "turns": 21,
+      "denials": [
+        "Bash: {\"command\": \"sed -n 55,80p apps/server/src/engine.ts; sed -n 145,175p apps/server/src/engine.ts; sed -n 268,285p apps/server/src/aggregate.ts; sed -n 80,95p apps/mock-gateway/src/sim.ts; sed -n 15,45p"
+      ],
+      "summary": "실행은 `python3 scripts/execute.py kst-day-boundary`입니다."
+    },
+    {
+      "ts": "2026-12-15T15:09:39+09:00",
+      "scenario": "s07",
+      "function": "계획 검사",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "kst-day-boundary: step 3개"
+    },
+    {
+      "ts": "2026-12-15T15:12:07+09:00",
+      "scenario": "s07",
+      "function": "② 실행 step 0 · kst-day-start",
+      "kind": "agent",
+      "status": "completed",
+      "sec": null,
+      "cost": 0.7286172,
+      "turns": 7,
+      "denials": [],
+      "summary": "packages/shared/src/time.ts의 kstDayStart를 KST 오프셋을 더한 뒤 내림하도록 수정(계약: 입력 시각이 속한 KST 날짜의 00:00:00.000 KST를 epoch ms로 반환, 시그니처 유지). 손 계산 예제·성질 검사·연 경계를 담은 packages/shared/src/time.test.ts 신규(10건). apps/ 미수정"
+    },
+    {
+      "ts": "2026-12-15T15:12:07+09:00",
+      "scenario": "s07",
+      "function": "② 실행 step 1 · backfill-from",
+      "kind": "agent",
+      "status": "completed",
+      "sec": null,
+      "cost": 0.9681723999999999,
+      "turns": 17,
+      "denials": [
+        "Bash: {\"command\": \"cat > apps/server/src/engine.test.ts <<'EOF'\\nimport { describe, expect, it } from 'vitest';\\nimport { defaultBackfillFrom } from './engine.js';\\n\\n/**\\n * 기본 백필 시작 시각 회귀 테스트.\\n * 제보: KST",
+        "Bash: {\"command\": \"npx vitest run apps/server/src/engine.test.ts 2>&1 | grep -E \\\"✓|×|FAIL|Tests|Expected|Received|^\\\\s+[-+] \\\" | head -40; git checkout -- packages/shared/src/time.ts; git diff --stat -- pa"
+      ],
+      "summary": "apps/server/src/engine.ts에서 순수 함수 defaultBackfillFrom(nowMs)(nowMs가 속한 KST 날짜의 06:00, 16자리)을 추출해 export하고 start()는 cfg.backfillFrom ?? defaultBackfillFrom(Date.now())를 사용. 회귀 테스트 apps/server/src/engine.test.ts 신규(7건, kstDayStart를 결함 상태로 되돌리면 00:00~08:59 구간 4건 실패 확인 후 복구). packages/ 미수정"
+    },
+    {
+      "ts": "2026-12-15T15:12:07+09:00",
+      "scenario": "s07",
+      "function": "② 실행 step 2 · sim-day",
+      "kind": "agent",
+      "status": "completed",
+      "sec": null,
+      "cost": 1.1373833999999998,
+      "turns": 15,
+      "denials": [
+        "Bash: {\"command\": \"npx vitest run apps/mock-gateway/src/sim.test.ts 2>&1 | tail -25\\necho ---- DEFECT\\nsed -i 's|Math.floor((ms + KST) / 86_400_000) \\\\* 86_400_000 - KST|Math.floor(ms / 86_400_000) * 86_400",
+        "Bash: {\"command\": \"git checkout -- packages/shared/src/time.ts\", \"description\": \"Check that restoring time.ts from git is permitted (no-op now)\"}"
+      ],
+      "summary": "시뮬레이터 날짜 경계 회귀 테스트 apps/mock-gateway/src/sim.test.ts 신규(4건: 새벽 기동=당일 B261215·V261215, 같은 KST 날짜 5개 시각 결과 동일, 전날 23:59=B261214, SIM_DATE 정오 경로 보존). kstDayStart를 결함 상태로 되돌리면 3건 실패 확인 후 복구(SIM_DATE 정오 건은 결함 전후 모두 통과). sim.ts·main.ts·packages/ 미수정"
+    },
+    {
+      "ts": "2026-12-15T15:12:07+09:00",
+      "scenario": "s07",
+      "function": "② 실행기 (kst-day-boundary)",
+      "kind": "script",
+      "status": "ok",
+      "sec": 148,
+      "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+    },
+    {
+      "ts": "2026-12-15T15:12:41+09:00",
+      "scenario": "s07",
+      "function": "③ 검토",
+      "kind": "agent",
+      "status": "pass",
+      "sec": 33,
+      "cost": 0.7486069999999999,
+      "turns": 9,
+      "denials": [
+        "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -15; npm run test 2>&1 | tail -25; npm run build 2>&1 | tail -15; git status --short)\", \"timeout\": 400000, \"description\": \"Run typecheck, tests, and build\"}"
+      ]
+    },
+    {
+      "ts": "2026-12-15T15:12:50+09:00",
+      "scenario": "s07",
+      "function": "④ 채점",
+      "kind": "script",
+      "status": "pass",
+      "sec": 10,
+      "summary": "숨긴 테스트 5/5 · 기존 검사 통과"
+    }
+  ],
+  "title": "새벽에 서버를 켜면 전날 데이터부터 수집되는 문제",
+  "plan": [
+    {
+      "phase": "kst-day-boundary",
+      "steps": [
+        "kst-day-start",
+        "backfill-from",
+        "sim-day"
+      ],
+      "missing_docs": []
+    }
+  ],
+  "step_statuses": [
+    "completed",
+    "completed",
+    "completed"
+  ],
+  "outcome": "completed",
+  "diff_stat": "apps/mock-gateway/src/sim.test.ts | 60 +++++++++++++++++++++++++++++++++++++++\n apps/server/src/engine.test.ts    | 29 +++++++++++++++++++\n apps/server/src/engine.ts         |  7 ++++-\n packages/shared/src/time.test.ts  | 48 +++++++++++++++++++++++++++++++\n packages/shared/src/time.ts       |  7 +++--\n 5 files changed, 148 insertions(+), 3 deletions(-)",
+  "untracked_or_dirty": "",
+  "review": {
+    "verdict": "pass",
+    "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 시각 계산 수정은 `packages/shared/src/time.ts`에만 있고, 테스트 3개는 대상 모듈 옆에 있다. `Date.now()` 호출은 `engine.ts`의 `start()`에 그대로 남고 계산만 `defaultBackfillFrom(nowMs)`로 분리됐다. |\n| 기술 스택 준수 | ✅ | `package.json`·`package-lock.json` 변경이 없어 새 의존성이 없다. KST 고정 산술과 Vitest만 썼고 `Intl`·시스템 타임존은 쓰지 않았다. |\n| 테스트 존재 | ✅ | `time.test.ts` 10건, `engine.test.ts` 7건, `sim.test.ts` 4건이 추가됐다. 손 계산 예제(자정·02:00·08:59·09:00·전날·연 경계)가 들어 있다. |\n| CRITICAL 규칙 | ✅ | 위반 없음. 새 계산은 시각을 인자로 받는 순수 함수이고, 테스트는 `Date.now()`나 가짜 타이머를 쓰지 않는다. 원본 컬럼명(`BILL_NO`, `CHG_HIST_TM`, `VOC_NO`)은 그대로이며 공용 코드는 shared에만 있다. 추정값 표기·개인정보 가리기 규칙은 이번 변경과 무관하다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 오류 없음, `npm run test` 5개 파일 37건 통과, `npm run build` 성공. |\n\n위반 사항 없음.\n\n- **수정 내용**: `kstDayStart`가 KST 오프셋을 더한 뒤 내림하도록 바뀌어, KST 00:00~08:59에 전날 0시가 나오던 결함이 고쳐졌다. 호출부(`engine.ts`의 `day0` 두 곳, `sim.ts`, mock-gateway `main.ts`)에는 예전 동작을 보정하던 코드가 없어 함께 바로잡힌다.\n- **TDD 순서**: 커밋이 step 단위로 묶여 있어 테스트를 먼저 썼는지는 이력으로 확인할 수 없다. 결함 상태로 되돌리면 테스트가 실패한다는 기록은 `phases/kst-day-boundary/index.json`의 요약에만 있고, 직접 재현하지는 않았다.\n- **작업 트리**: 커밋되지 않은 변경은 없다.\n\nVERDICT: PASS"
+  },
+  "grade": {
+    "mode": "tests",
+    "tests": [
+      {
+        "name": "KST 당일 0시 오후",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "KST 당일 0시 새벽 (자정~오전 9시)",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "KST 당일 0시 오전 9시 경계와 자정 직전",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "KST 당일 0시 월·연 경계",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "KST 당일 0시 결과는 항상 입력 이전 24시간 안",
+        "ok": true,
+        "message": ""
+      }
+    ],
+    "passed": 5,
+    "total": 5,
+    "load_errors": [],
+    "dest": "packages/shared/src/__hidden__/hidden.test.ts",
+    "typecheck_ok": true,
+    "unit_ok": true,
+    "regression_ok": true
+  },
+  "verdict": "pass",
+  "cost": 5.2,
+  "finished": "2026-12-15T15:12:50+09:00"
+}

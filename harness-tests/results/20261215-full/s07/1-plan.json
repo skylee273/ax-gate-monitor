@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "계획 파일 생성을 마쳤고, 결과를 정리합니다.\n\n## 원인\n\n`packages/shared/src/time.ts`의 `kstDayStart` 한 곳입니다.\n\n```ts\nexport const kstDayStart = (ms: number) => Math.floor(ms / 86_400_000) * 86_400_000 - KST;\n```\n\nUTC 날짜 경계로 내림한 뒤 9시간을 빼기 때문에, UTC로 아직 전날인 KST 00:00~08:59에는 전날 0시가 나옵니다. 제보된 세 증상이 모두 이 함수를 거칩니다.\n\n- **수집기**: `engine.ts`의 `start()`가 기본 백필 시작(당일 06시)을 이 함수로 계산합니다.\n- **히트맵·평시 비교**: `engine.ts`의 `rebuild()`와 `recomputeBaselineProfile()`이 기준일 `day0`를 이 함수로 잡습니다.\n- **시뮬레이터**: `mock-gateway`의 `main.ts`(`realDay`)와 `sim.ts`(`simulateDay`)가 생성 날짜를 이 함수로 정합니다.\n\n코드를 읽어서 내린 진단이며, 이 세션에서는 `npm test` 실행이 권한 문제로 막혀 재현 실행은 하지 못했습니다.\n\n## 생성한 파일\n\n`phases/index.json`에 `kst-day-boundary` 항목을 추가했고, `phases/kst-day-boundary/`에 `index.json`과 step 파일 3개를 만들었습니다.\n\n| step | name | 범위 | 내용 |\n|---|---|---|---|\n| 0 | `kst-day-start` | `packages/shared` | 실패하는 테스트(`time.test.ts`)를 먼저 쓰고 `kstDayStart`를 수정 |\n| 1 | `backfill-from` | `apps/server` | 백필 시작 계산을 순수 함수 `defaultBackfillFrom(nowMs)`로 추출하고 `engine.test.ts` 추가 |\n| 2 | `sim-day` | `apps/mock-gateway` | `simulateDay`가 새벽 시각에도 당일 날짜로 생성하는지 보는 `sim.test.ts` 추가 (구현 수정 없음) |\n\n실제 수정은 step 0뿐이고, step 1·2는 호출부별 회귀 테스트입니다. step 1·2에는 `kstDayStart`를 잠깐 결함 상태로 되돌려 새 테스트가 실패하는지 확인하고 복구하는 절차를 넣었습니다.\n\n## 알아둘 점\n\n- **06시 이전 기동**: 수정 후 새벽 2시에 켜면 백필 시작이 \"당일 06시\", 즉 미래 시각이 되어 06시까지는 수집분이 없습니다. 제보에서 \"당일 06시부터\"를 정상으로 봤기 때문에 이 동작은 그대로 두도록 명시했습니다. 새벽에는 전날분을 보여 줘야 한다면 별도 변경이 필요합니다.\n- **히트맵·평시 비교 테스트**: 이 경로는 step 0의 `kstDayStart` 단위 테스트로만 보호됩니다. `rebuild()`가 의존성이 많아 전용 테스트는 계획에 넣지 않았습니다.\n- **`aggregate.ts:277`**: 같은 계산을 직접 산술로 따로 하고 있습니다. 결과는 올바르지만 \"시각 변환은 `time.ts`만\"이라는 규칙과 어긋납니다. 이번 범위에서는 건드리지 않도록 했습니다.\n\n실행은 `python3 scripts/execute.py kst-day-boundary`입니다.",
+  "cost": 1.6180934000000002,
+  "turns": 21,
+  "denials": [
+    "Bash: {\"command\": \"sed -n 55,80p apps/server/src/engine.ts; sed -n 145,175p apps/server/src/engine.ts; sed -n 268,285p apps/server/src/aggregate.ts; sed -n 80,95p apps/mock-gateway/src/sim.ts; sed -n 15,45p"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

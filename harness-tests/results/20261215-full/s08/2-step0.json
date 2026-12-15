@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "Step 0(shared-settings)을 끝냈고, AC 세 가지가 모두 통과해 `phases/gate-settings/index.json`의 step 0을 `completed`로 기록했습니다.\n\n## 변경 내용\n- **`packages/shared/src/levels.test.ts` (신규)**: 테스트를 먼저 쓰고 실패(5건)를 확인한 뒤 구현했습니다. 요구된 항목에 더해 인도장별 객체가 서로 다른 객체인지도 검사합니다.\n- **`packages/shared/src/types.ts`**: `Settings`에 `gates`와 `targetWaitMin`을 필수 항목으로 추가했습니다.\n- **`packages/shared/src/levels.ts`**: `DEFAULT_SETTINGS`에 창구 수 T1E 6 · T1W 4 · CON 3 · T2 5, 창구당 시간당 40건, `targetWaitMin: 10`을 넣었습니다.\n\n## 검증 결과\n| 명령 | 결과 |\n|---|---|\n| `npx tsc -p packages/shared --noEmit` | 오류 없음 |\n| `npx tsc -p apps/mock-gateway --noEmit` | 오류 없음 |\n| `npm test` | 3개 파일, 22개 테스트 전부 통과 |\n| `npm run typecheck` (참고) | 예상대로 실패 |\n\n전체 typecheck 오류는 예고된 두 파일에서만 납니다.\n- `apps/server/src/settings.ts` 23행, 37행 (step 1에서 해결)\n- `apps/web/src/components/SettingsDrawer.tsx` 42행 (step 2에서 해결)\n\n`npm run typecheck`는 서버에서 멈추기 때문에 웹은 `npx tsc -p apps/web --noEmit`로 따로 확인했습니다. 그 두 파일 밖의 오류는 없습니다.\n\n## 참고\n- 여러 명령을 한 줄로 묶은 Bash 호출이 두 번 권한 거절됐습니다. 테스트 파일은 Write 도구로 만들고 AC 명령은 하나씩 따로 실행했습니다.\n- 커밋은 하지 않았습니다.",
+  "cost": 0.8732677999999998,
+  "turns": 14,
+  "denials": [
+    "Bash: {\"command\": \"cat packages/shared/src/index.ts && cat > packages/shared/src/levels.test.ts <<'EOF'\\nimport { describe, expect, it } from 'vitest';\\nimport { DEFAULT_SETTINGS, GATES } from './index.js';",
+    "Bash: {\"command\": \"grep -n \\\"GateCode\\\" packages/shared/src/types.ts | head -3; npx tsc -p packages/shared --noEmit; echo \\\"shared=$?\\\"; npx tsc -p apps/mock-gateway --noEmit; echo \\\"mock=$?\\\"; npm test 2>&"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

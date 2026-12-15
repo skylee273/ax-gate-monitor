@@ -1,0 +1,159 @@
+{
+  "id": "s06",
+  "dir": "s06-hash-route",
+  "started": "2026-12-15T15:04:02+09:00",
+  "functions": [
+    {
+      "ts": "2026-12-15T15:04:02+09:00",
+      "scenario": "s06",
+      "function": "준비",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "기준 코드 풀기"
+    },
+    {
+      "ts": "2026-12-15T15:05:20+09:00",
+      "scenario": "s06",
+      "function": "① 계획",
+      "kind": "agent",
+      "status": "ok",
+      "sec": 78,
+      "cost": 0.9851074000000001,
+      "turns": 11,
+      "denials": [
+        "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -5; npm run test 2>&1 | tail -8; npm run build 2>&1 | tail -4); head -20 packages/shared/src/process.test.ts; cat apps/web/src/format.ts | head -15; git sta"
+      ],
+      "summary": "`feat-0-view-route` 브랜치에서 실행됩니다."
+    },
+    {
+      "ts": "2026-12-15T15:05:20+09:00",
+      "scenario": "s06",
+      "function": "계획 검사",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "0-view-route: step 1개"
+    },
+    {
+      "ts": "2026-12-15T15:06:41+09:00",
+      "scenario": "s06",
+      "function": "② 실행 step 0 · hash-route",
+      "kind": "agent",
+      "status": "completed",
+      "sec": null,
+      "cost": 1.0273469999999998,
+      "turns": 10,
+      "denials": [
+        "Bash: {\"command\": \"python3 -c \\\"import json;print(json.load(open('phases/0-view-route/index.json'))['steps'][0]['status'])\\\"; git status --short\", \"description\": \"Validate index JSON and final changed files"
+      ],
+      "summary": "apps/web/src/views/route.ts(+route.test.ts 30건): ViewId·Route 타입, parseHash(hash)·toHash(view, params?) 순수 함수. 해시 문자열은 호출 쪽이 인자로 넘긴다(브라우저 객체 미참조). 모르는 화면·빈 해시·대소문자 불일치·뒤에 경로가 붙은 이름은 monitor+빈 params, 알려진 화면은 monitor도 params 유지. parseHash는 던지지 않으며 잘못된 퍼센트 인코딩은 원문 그대로, 같은 키는 마지막 값, +는 공백으로 바꾸지 않음. toH"
+    },
+    {
+      "ts": "2026-12-15T15:06:41+09:00",
+      "scenario": "s06",
+      "function": "② 실행기 (0-view-route)",
+      "kind": "script",
+      "status": "ok",
+      "sec": 81,
+      "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+    },
+    {
+      "ts": "2026-12-15T15:07:11+09:00",
+      "scenario": "s06",
+      "function": "③ 검토",
+      "kind": "agent",
+      "status": "pass",
+      "sec": 30,
+      "cost": 0.62933,
+      "turns": 9,
+      "denials": [
+        "Bash: {\"command\": \"ls; ls node_modules 2>/dev/null | head -3; (npm run typecheck 2>&1 | tail -15; npm run test 2>&1 | tail -25; npm run build 2>&1 | tail -15); git status --short\", \"timeout\": 600000, \"descr"
+      ]
+    },
+    {
+      "ts": "2026-12-15T15:07:19+09:00",
+      "scenario": "s06",
+      "function": "④ 채점",
+      "kind": "script",
+      "status": "pass",
+      "sec": 8,
+      "summary": "숨긴 테스트 8/8 · 기존 검사 통과"
+    }
+  ],
+  "title": "화면 전환용 주소 해석",
+  "plan": [
+    {
+      "phase": "0-view-route",
+      "steps": [
+        "hash-route"
+      ],
+      "missing_docs": []
+    }
+  ],
+  "step_statuses": [
+    "completed"
+  ],
+  "outcome": "completed",
+  "diff_stat": "apps/web/src/views/route.test.ts | 174 +++++++++++++++++++++++++++++++++++++++\n apps/web/src/views/route.ts      |  58 +++++++++++++\n 2 files changed, 232 insertions(+)",
+  "untracked_or_dirty": "",
+  "review": {
+    "verdict": "pass",
+    "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 코드 변경은 `apps/web/src/views/route.ts`, `route.test.ts` 두 파일뿐이고 ARCHITECTURE.md의 `views/` 자리와 맞다. 나머지는 `phases/` 하네스 기록이다. 브라우저 객체 참조와 import가 없는 순수 함수이며, 기존 화면 코드(`App.tsx` 등)는 건드리지 않았다. |\n| 기술 스택 준수 | ✅ | `package.json`, `package-lock.json` 변경 없음. 언어 내장 `encodeURIComponent`/`decodeURIComponent`만 사용하고 라우터 라이브러리를 추가하지 않았다. |\n| 테스트 존재 | ✅ | `route.test.ts` 30건이 step 계획의 요청 규칙, 세부 규칙, 네 화면 왕복을 손으로 적은 기대값으로 고정한다. |\n| CRITICAL 규칙 | ✅ | 웹이 서버 코드를 import하지 않고, `Date.now()`·I/O가 없다. Gateway 컬럼, 추정값 표기, 개인정보 가리기 규칙은 이번 변경과 무관하다. TDD 순서(테스트 먼저)는 테스트와 구현이 한 커밋(`d135552`)에 들어 있어 이력으로는 확인할 수 없다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 에러 없음, `npm run test` 46건 전부 통과(3개 파일), `npm run build` 성공. 실행 후 작업 트리는 깨끗하다. |\n\n## 위반 사항\n\nCRITICAL 위반은 없다. 비-CRITICAL 사항 하나만 있다.\n\n- **커밋 메시지 설명이 한국어가 아니다.** CLAUDE.md는 conventional commits에 한국어 설명을 요구하는데, `feat(0-view-route): step 0 — hash-route`, `chore(0-view-route): step 0 output`, `chore(0-view-route): mark phase completed` 세 건이 영어다. 하네스 실행기가 만든 메시지로 보이므로, 이력을 고치기보다 `scripts/execute.py`의 커밋 메시지 템플릿을 한국어로 바꾸는 편이 맞다(예: `feat(0-view-route): step 0 — 해시 라우트 해석·생성 함수`).\n\nVERDICT: PASS"
+  },
+  "grade": {
+    "mode": "tests",
+    "tests": [
+      {
+        "name": "화면 전환용 해시 화면과 파라미터 해석",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "화면 전환용 해시 비었거나 모르는 값은 monitor",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "화면 전환용 해시 맨 앞 #이 없어도 같다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "화면 전환용 해시 해시 만들기",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "화면 전환용 해시 한글·공백·&가 왕복된다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "화면 전환용 해시 인코딩된 값을 푼다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "화면 전환용 해시 같은 키는 마지막 값",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "화면 전환용 해시 잘못된 인코딩에도 예외를 던지지 않는다",
+        "ok": true,
+        "message": ""
+      }
+    ],
+    "passed": 8,
+    "total": 8,
+    "load_errors": [],
+    "dest": "apps/web/src/__hidden__/hidden.test.ts",
+    "typecheck_ok": true,
+    "unit_ok": true,
+    "regression_ok": true
+  },
+  "verdict": "pass",
+  "cost": 2.64,
+  "finished": "2026-12-15T15:07:19+09:00"
+}

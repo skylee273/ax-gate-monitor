@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "Step 0(stale-fn)을 마쳤습니다. `isStale` 판정 함수와 테스트를 추가했고, AC 네 가지를 모두 통과했습니다.\n\n- **구현**: `apps/server/src/health.ts`에 `isStale(lastOkAt, now, pollMs)`와 `StaleState`를 지정된 인터페이스 그대로 두었습니다. 3배 배수는 `STALE_POLL_MULTIPLE` 상수 하나로 두었습니다.\n- **테스트**: `apps/server/src/health.test.ts`를 먼저 작성해 실패를 확인한 뒤 구현했습니다. step 표의 11개 경우에 185,000ms → 3분 예제를 더해 테스트 9개로 묶었습니다.\n- **AC 결과**: 새 테스트 9개 통과, 전체 테스트 25개 통과, typecheck 에러 없음. 변경 파일은 `health.ts`, `health.test.ts`, `phases/stale-check/index.json` 세 개뿐입니다.\n- **하네스**: `phases/stale-check/index.json`의 step 0을 `completed`로 바꾸고 summary를 적었습니다. 커밋은 하지 않았습니다.",
+  "cost": 0.715011,
+  "turns": 7,
+  "denials": [],
+  "exit": 0,
+  "stderr": ""
+}

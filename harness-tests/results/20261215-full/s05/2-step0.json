@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "text": "Step 0 (history-store)을 완료했고, AC 네 가지를 모두 통과했습니다.\n\n## 산출물\n- `apps/server/src/history.test.ts` — 먼저 작성해 실패를 확인한 뒤 구현했습니다(21건, step의 12개 항목 포함).\n- `apps/server/src/history.ts` — `HistoryRecord`, `HistoryStore`(`append` / `read` / `prune`)를 지정된 인터페이스 그대로 export합니다.\n- `phases/history-store/index.json` — step 0을 `completed`로 바꾸고 `summary`를 적었습니다.\n\n## AC 결과\n- `npx vitest run apps/server/src/history.test.ts`: 21건 통과 (`TZ=America/New_York`에서도 통과).\n- `npm run typecheck`: 에러 없음.\n- `npm run test`: 전체 37건 통과.\n- `git status --porcelain`: 변경은 위 세 파일뿐입니다.\n\n## step 문서에 없던 구현 판단\n- **동시 append**: 스토어 안에서 쓰기를 한 줄씩 차례로 실행합니다. 한 건이 실패해도 뒤따르는 기록은 계속 쓰입니다.\n- **날짜를 정할 수 없는 `t`**: `1e20`처럼 유한하지만 `Date` 범위를 벗어난 값도 reject합니다.\n- **`prune`의 `now`**: 유한한 숫자가 아니면 `RangeError`로 reject합니다. `NaN`이 들어오면 경계 날짜가 깨져 모든 파일이 지워질 수 있어서 막았습니다.\n- **`read`의 대상 파일**: `prune`과 같은 기준(실재하는 날짜 8자리 + `.jsonl`인 일반 파일)만 읽습니다. 같은 이름의 폴더나 `.bak` 파일은 무시합니다.\n\n엔진·라우트에는 연결하지 않았고, 커밋도 하지 않았습니다.",
+  "cost": 1.2890376,
+  "turns": 8,
+  "denials": [],
+  "exit": 0,
+  "stderr": ""
+}

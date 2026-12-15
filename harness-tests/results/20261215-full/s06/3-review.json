@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 코드 변경은 `apps/web/src/views/route.ts`, `route.test.ts` 두 파일뿐이고 ARCHITECTURE.md의 `views/` 자리와 맞다. 나머지는 `phases/` 하네스 기록이다. 브라우저 객체 참조와 import가 없는 순수 함수이며, 기존 화면 코드(`App.tsx` 등)는 건드리지 않았다. |\n| 기술 스택 준수 | ✅ | `package.json`, `package-lock.json` 변경 없음. 언어 내장 `encodeURIComponent`/`decodeURIComponent`만 사용하고 라우터 라이브러리를 추가하지 않았다. |\n| 테스트 존재 | ✅ | `route.test.ts` 30건이 step 계획의 요청 규칙, 세부 규칙, 네 화면 왕복을 손으로 적은 기대값으로 고정한다. |\n| CRITICAL 규칙 | ✅ | 웹이 서버 코드를 import하지 않고, `Date.now()`·I/O가 없다. Gateway 컬럼, 추정값 표기, 개인정보 가리기 규칙은 이번 변경과 무관하다. TDD 순서(테스트 먼저)는 테스트와 구현이 한 커밋(`d135552`)에 들어 있어 이력으로는 확인할 수 없다. |\n| 빌드 가능 | ✅ | `npm run typecheck` 에러 없음, `npm run test` 46건 전부 통과(3개 파일), `npm run build` 성공. 실행 후 작업 트리는 깨끗하다. |\n\n## 위반 사항\n\nCRITICAL 위반은 없다. 비-CRITICAL 사항 하나만 있다.\n\n- **커밋 메시지 설명이 한국어가 아니다.** CLAUDE.md는 conventional commits에 한국어 설명을 요구하는데, `feat(0-view-route): step 0 — hash-route`, `chore(0-view-route): step 0 output`, `chore(0-view-route): mark phase completed` 세 건이 영어다. 하네스 실행기가 만든 메시지로 보이므로, 이력을 고치기보다 `scripts/execute.py`의 커밋 메시지 템플릿을 한국어로 바꾸는 편이 맞다(예: `feat(0-view-route): step 0 — 해시 라우트 해석·생성 함수`).\n\nVERDICT: PASS",
+  "cost": 0.62933,
+  "turns": 9,
+  "denials": [
+    "Bash: {\"command\": \"ls; ls node_modules 2>/dev/null | head -3; (npm run typecheck 2>&1 | tail -15; npm run test 2>&1 | tail -25; npm run build 2>&1 | tail -15); git status --short\", \"timeout\": 600000, \"descr"
+  ],
+  "exit": 0,
+  "stderr": ""
+}
