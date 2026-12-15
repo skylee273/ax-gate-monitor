@@ -292,7 +292,7 @@ def run_scenario(sid_dir: str, work_root: Path, out: Path, log: Log) -> dict:
     for p in plan if plan_ok else []:
         t0 = time.time()
         r = sh(["python3", "scripts/execute.py", p["phase"]], work, timeout=5400)
-        (sdir / f"2-execute-{p['phase']}.log").write_text(r.stdout[-20000:] + "\n--- stderr ---\n" + r.stderr[-5000:], encoding="utf-8")
+        (sdir / f"2-execute-{p['phase']}.log").write_text(re.sub(r"[^\n]*\r", "", r.stdout)[-20000:] + "\n--- stderr ---\n" + r.stderr[-5000:], encoding="utf-8")
         idx = read_json(work / "phases" / p["phase"] / "index.json", {})
         for s in idx.get("steps", []):
             o = read_json(work / "phases" / p["phase"] / f"step{s.get('step')}-output.json", None)
