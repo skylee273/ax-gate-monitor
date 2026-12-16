@@ -1093,3 +1093,112 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   .oph-read-narrow .oph-svg { max-width: 252px; }
 }
 @media print { .tab-ind { display: none; } .view-body > * { animation: none; } }
+
+/* === 9-3 흐름도 === */
+/* 흐름도 카드: 띠는 굵기 있는 선(stroke). 주의 · 정체만 색, 나머지 회색(애플 원칙). 호버 · 고른 구간 외는 --dim-opacity로 흐리게.
+   첫 등장은 왼쪽 → 오른쪽으로 한 번 자라나고(클립 사각형 scaleX), 움직임 줄이기는 위 공통 규칙이 끈다 */
+.fl-sk { display: flex; flex-direction: column; gap: 8px; transition: opacity var(--dur-fast) var(--ease-out); }
+.fl-sk.stale { opacity: 0.6; }
+.fl-sk-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fl-sk-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; font-size: 11.5px; min-width: 0; }
+.fl-sk-crumb { border: 0; background: none; padding: 2px 6px; border-radius: 6px; font: 500 11.5px var(--sans); color: var(--accent); cursor: pointer; }
+.fl-sk-crumb:hover { background: var(--hover); }
+.fl-sk-crumb.on { color: var(--text); font-weight: 700; cursor: default; }
+.fl-sk-sep { color: var(--text3); margin: 0 1px; }
+.fl-sk-seg { grid-template-columns: repeat(2, 62px); }
+.fl-sk-seg .fl-seg-thumb { width: 62px; }
+.fl-sk-seg button { font-family: var(--sans); }
+.fl-sk-wrap { position: relative; width: 100%; min-width: 0; }
+.fl-sk-wrap svg { display: block; overflow: visible; }
+.fl-sk-band { fill: none; stroke: oklch(0.8 0.008 250); stroke-opacity: 0.55; cursor: pointer;
+  transition: stroke-opacity var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out); }
+.fl-sk-band.warn { stroke: oklch(0.8 0.13 80); stroke-opacity: 0.62; }
+.fl-sk-band.jam { stroke: oklch(0.62 0.19 25); stroke-opacity: 0.5; }
+.fl-sk-band.on, .fl-sk-band:hover, .fl-sk-band:focus-visible { stroke-opacity: 0.85; outline: none; }
+.fl-sk-band.dim, .fl-sk-piece.dim .fl-sk-band { opacity: var(--dim-opacity); }
+.fl-sk-node { cursor: pointer; transition: opacity var(--dur-base) var(--ease-out); }
+.fl-sk-node rect { fill: oklch(0.42 0.015 250); }
+.fl-sk-node.sel rect { stroke: var(--accent); stroke-width: 2; }
+.fl-sk-node.dim { opacity: var(--dim-opacity); }
+.fl-sk-node text, .fl-sk-endt, .fl-sk-plabel, .fl-sk-tot { font: 500 11px var(--sans); fill: oklch(0.3 0.015 250); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.fl-sk-node.sel text { font-weight: 700; }
+.fl-sk-node .v, .fl-sk-endt .v, .fl-sk-plabel .v { font: 500 10.5px var(--mono); fill: var(--text2); }
+.fl-sk-tot { fill: var(--text2); }
+.fl-sk-grow { transform-box: fill-box; transform-origin: left center; animation: fl-sk-grow 0.9s var(--ease-out) both; }
+@keyframes fl-sk-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.fl-sk-hint { display: block; font-size: 10.5px; color: var(--text3); margin-top: 2px; }
+.fl-sk-end { fill: oklch(0.42 0.015 250); }
+.fl-sk-piece { transition: opacity var(--dur-base) var(--ease-out); }
+.fl-sk-piece.on .fl-sk-band { stroke-opacity: 0.9; }
+.fl-sk-piece.on .fl-sk-plabel { font-weight: 700; }
+.fl-sk-bars { border-top: 1px solid var(--line2); padding-top: 8px; animation: fl-sk-in var(--dur-base) var(--ease-out) both; }
+@keyframes fl-sk-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.fl-sk-bars-hd { font-size: 11px; font-weight: 600; color: var(--text2); margin-bottom: 4px; }
+.fl-sk-hbar .hit { fill: transparent; }
+.fl-sk-hbar .fill { fill: oklch(0.72 0.01 250); transition: height var(--dur-base) var(--ease-out), y var(--dur-base) var(--ease-out); }
+.fl-sk-hbar .fill.warn { fill: oklch(0.8 0.13 80); }
+.fl-sk-hbar .fill.jam { fill: oklch(0.62 0.19 25 / 0.8); }
+.fl-sk-hbar:hover .hit, .fl-sk-hbar:focus-visible .hit { fill: var(--hover); outline: none; }
+.fl-sk-hbar.now .fill { stroke: var(--dark); stroke-width: 1.5; }
+.fl-sk-axis { font: 500 9.5px var(--mono); fill: var(--text3); }
+.fl-sk-base { stroke: var(--line); }
+.fl-sk-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.fl-sk-foot b { color: var(--text); }
+.fl-sk-key { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 10px; color: var(--muted); }
+.fl-sk-key i { display: inline-block; width: 12px; height: 6px; border-radius: 3px; background: oklch(0.8 0.008 250); margin-left: 4px; }
+.fl-sk-key i.warn { background: oklch(0.8 0.13 80); }
+.fl-sk-key i.jam { background: oklch(0.62 0.19 25 / 0.75); }
+
+/* === 9-4 연결망 === */
+.fl-net { display: flex; flex-direction: column; gap: 6px; transition: opacity var(--dur-fast) var(--ease-out); }
+.fl-net.stale { opacity: 0.6; }
+.fl-net-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.fl-net-meta b { font-size: 15px; color: var(--text); margin: 0 2px; }
+.fl-net-wrap { position: relative; width: 100%; min-height: 60px; }
+.fl-net-wrap svg { display: block; touch-action: none; user-select: none; }
+.fl-net-edge { transition: opacity var(--dur-base) var(--ease-out); outline: none; }
+.fl-net-edge.dim { opacity: 0.15; }
+.fl-net-edge .hit { stroke: transparent; stroke-width: 12; }
+.fl-net-edge .ln { fill: none; stroke-linecap: round; pointer-events: none; }
+.fl-net-edge.together .ln { stroke: oklch(0.66 0.14 60 / 0.85); }
+.fl-net-edge.opposite .ln { stroke: oklch(0.52 0.13 245 / 0.85); stroke-dasharray: 5 4; stroke-linecap: butt; }
+.fl-net-edge:hover .ln, .fl-net-edge:focus-visible .ln { filter: brightness(0.85); }
+.fl-net-arrow.together { fill: oklch(0.6 0.14 60); }
+.fl-net-arrow.opposite { fill: oklch(0.5 0.13 245); }
+.fl-net-edge .lb { font: 600 9.5px var(--mono); fill: var(--text2); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.fl-net-edge.opposite .lb { fill: oklch(0.45 0.13 245); }
+.fl-net-node { cursor: grab; outline: none; transition: opacity var(--dur-base) var(--ease-out); }
+.fl-net-node:active { cursor: grabbing; }
+.fl-net-node.dim { opacity: var(--dim-opacity); }
+.fl-net-node .dot { stroke: var(--panel); stroke-width: 2; transition: fill var(--dur-base) var(--ease-out); }
+.fl-net-node.on .dot, .fl-net-node:focus-visible .dot { stroke: var(--accent); stroke-width: 2.5; }
+.fl-net-node.sel .dot { stroke: var(--dark); stroke-width: 3; }
+.fl-net-node .pin { fill: none; stroke: var(--text3); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.fl-net-node .nm { font: 500 10.5px var(--sans); fill: oklch(0.35 0.015 250); paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.fl-net-node.on .nm, .fl-net-node.sel .nm { font-weight: 700; fill: var(--text); }
+.fl-net-empty { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); font-size: 11.5px; color: var(--text2); background: var(--hover); border-radius: 8px; padding: 4px 10px; pointer-events: none; }
+.fl-net-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 10.5px; }
+.fl-net-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.fl-net-key { display: inline-block; width: 22px; height: 0; border-top: 2.5px solid oklch(0.66 0.14 60); }
+.fl-net-key.opposite { border-top: 2.5px dashed oklch(0.52 0.13 245); }
+.fl-net-k.together b { color: oklch(0.5 0.13 60); }
+.fl-net-k.opposite b { color: oklch(0.45 0.13 245); }
+.fl-net-foot { font-size: 10.5px; }
+.fl-net-unpin { margin-left: 6px; font-size: 10.5px; color: var(--accent); }
+
+/* === 관제 첫 화면 등장 (발표용 보강) === */
+/* 페이지를 처음 열 때 카드가 차례로 떠오르고, 지도 마커가 하나씩 톡 나타난다. translate/scale 개별 속성만 써서 기존 transform과 겹치지 않는다.
+   움직임 줄이기(OS · 서랍 토글)에서는 위 전역 규칙이 animation을 끈다 */
+@keyframes ax-rise { from { opacity: 0; translate: 0 14px; } to { opacity: 1; translate: 0 0; } }
+@keyframes ax-pop { 0% { opacity: 0; scale: .3; } 70% { opacity: 1; scale: 1.12; } 100% { opacity: 1; scale: 1; } }
+.view-body > .card, .view-body > * > .card { animation: ax-rise .6s var(--ease-out, cubic-bezier(.2,.8,.2,1)) both; }
+.view-body > :nth-child(2) .card, .view-body > .card:nth-child(2) { animation-delay: .08s; }
+.view-body > :nth-child(3) .card, .view-body > .card:nth-child(3) { animation-delay: .16s; }
+.view-body > :nth-child(4) .card, .view-body > .card:nth-child(4) { animation-delay: .24s; }
+.view-body > :nth-child(5) .card, .view-body > .card:nth-child(5) { animation-delay: .32s; }
+.marker-wrap .marker { animation: ax-pop .55s var(--ease-out, cubic-bezier(.2,.8,.2,1)) both; animation-delay: .35s; }
+.marker-wrap:nth-child(2) .marker { animation-delay: .42s; } .marker-wrap:nth-child(3) .marker { animation-delay: .49s; }
+.marker-wrap:nth-child(4) .marker { animation-delay: .56s; } .marker-wrap:nth-child(5) .marker { animation-delay: .63s; }
+.marker-wrap:nth-child(6) .marker { animation-delay: .70s; } .marker-wrap:nth-child(7) .marker { animation-delay: .77s; }
+.marker-wrap:nth-child(8) .marker { animation-delay: .84s; } .marker-wrap:nth-child(9) .marker { animation-delay: .91s; }
+.marker-wrap:nth-child(10) .marker { animation-delay: .98s; } .marker-wrap:nth-child(n+11) .marker { animation-delay: 1.05s; }

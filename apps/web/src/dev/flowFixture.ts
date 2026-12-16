@@ -119,8 +119,12 @@ export function fixtureFlowSankey(date: string, from: string, to: string, by: Fl
     if (count <= 0) continue;
     const link: FlowSankeyLink = { source, target, count, backward: flowNodeIndex(target) <= flowNodeIndex(source) };
     if (by) {
-      link.breakdown = split(count, by === 'saleType' ? SALE_SPLIT : GATE_SPLIT);
-      link.byHour = byHour;
+      // 시마다 비율대로 나누고(시간대마다 조금씩 다르게), 링크 분해는 시별 분해의 합
+      const parts = by === 'saleType' ? SALE_SPLIT : GATE_SPLIT;
+      link.byHour = byHour.map((x) => ({ ...x, breakdown: split(x.count, parts.map(([k, w], i): [string, number] => [k, w * (0.8 + 0.4 * noise(x.hour, i + flowNodeIndex(target)))])) }));
+      const total: Record<string, number> = {};
+      for (const h of link.byHour) for (const [k, v] of Object.entries(h.breakdown!)) total[k] = (total[k] ?? 0) + v;
+      link.breakdown = total;
     }
     links.push(link);
   }

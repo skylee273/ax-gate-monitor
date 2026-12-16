@@ -7,7 +7,7 @@
  *
  * 둘 다 입력을 바꾸지 않는 순수 함수다 (d3가 고치는 객체는 안에서 복사해 만든다). 그리기는 React + SVG가 한다.
  */
-import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, type SimulationLinkDatum, type SimulationNodeDatum } from 'd3-force';
+import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationLinkDatum, type SimulationNodeDatum } from 'd3-force';
 import { sankey, type SankeyLink, type SankeyNode } from 'd3-sankey';
 
 export interface Size { width: number; height: number }
@@ -104,17 +104,23 @@ export interface ForceOptions {
   radius?: number;
   /** 가장자리 여백(px). 좌표는 [margin, 크기 − margin]으로 자른다. 기본 24 */
   margin?: number;
+  /**
+   * 시작 위치로 되돌리는 힘(0~1). 기본 0(없음). 0보다 크면 노드마다 자기 시작 위치(x · y)로 당기고, 가운데로 모으는 힘은 쓰지 않는다
+   * — 공정 순서로 둔 시작 위치의 대략적인 모양을 유지하면서 링크로 조금씩 당긴다 (9-4 연결망).
+   */
+  anchor?: number;
 }
 
 type FNode = SimulationNodeDatum & { id: string };
 
 /**
  * 힘 기반 배치. 링크의 weight(0~1, 예: |r|)가 클수록 세게 당긴다.
- * 시작 위치는 시드 난수로 영역 안에 흩고, 타이머 없이 iterations번 계산한다 → 같은 입력 · 시드면 같은 좌표.
+ * 시작 위치는 노드에 x · y가 있으면 그것, 없으면 시드 난수로 영역 안에 흩는다 (난수는 언제나 노드마다 두 번 뽑아
+ * 시작 위치를 준 노드가 있어도 다른 노드의 난수가 밀리지 않는다). 타이머 없이 iterations번 계산한다 → 같은 입력 · 시드면 같은 좌표.
  * 결과는 입력 노드 순서대로.
  */
 export function forceLayout(
-  nodes: readonly { id: string }[],
+  nodes: readonly { id: string; x?: number; y?: number }[],
   links: readonly { source: string; target: string; weight?: number }[],
   size: Size,
   seed: number,
@@ -122,11 +128,13 @@ export function forceLayout(
 ): { id: string; x: number; y: number }[] {
   const margin = opts.margin ?? 24;
   const rand = seededRandom(seed);
-  const sim: FNode[] = nodes.map((n) => ({
-    id: n.id,
-    x: margin + rand() * Math.max(0, size.width - 2 * margin),
-    y: margin + rand() * Math.max(0, size.height - 2 * margin),
-  }));
+  const sim: FNode[] = nodes.map((n) => {
+    const rx = margin + rand() * Math.max(0, size.width - 2 * margin);
+    const ry = margin + rand() * Math.max(0, size.height - 2 * margin);
+    return { id: n.id, x: Number.isFinite(n.x) ? n.x! : rx, y: Number.isFinite(n.y) ? n.y! : ry };
+  });
+  const start = new Map(sim.map((p) => [p.id, { x: p.x!, y: p.y! }]));
+  const anchor = Math.min(1, Math.max(0, opts.anchor ?? 0));
   const ids = new Set(sim.map((n) => n.id));
   const simLinks: (SimulationLinkDatum<FNode> & { weight: number })[] = links
     .filter((l) => ids.has(l.source) && ids.has(l.target) && l.source !== l.target)
@@ -138,8 +146,14 @@ export function forceLayout(
       .id((n) => n.id).distance(opts.linkDistance ?? 90).strength((l) => l.weight))
     .force('charge', forceManyBody<FNode>().strength(opts.charge ?? -240))
     .force('collide', forceCollide<FNode>(opts.radius ?? 18))
-    .force('center', forceCenter<FNode>(size.width / 2, size.height / 2))
     .stop();
+  if (anchor > 0) {
+    simulation
+      .force('x', forceX<FNode>((p) => start.get(p.id)!.x).strength(anchor))
+      .force('y', forceY<FNode>((p) => start.get(p.id)!.y).strength(anchor));
+  } else {
+    simulation.force('center', forceCenter<FNode>(size.width / 2, size.height / 2));
+  }
   const n = opts.iterations ?? 300;
   for (let i = 0; i < n; i++) simulation.tick();
 

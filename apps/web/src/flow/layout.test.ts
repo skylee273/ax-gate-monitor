@@ -125,4 +125,27 @@ describe('forceLayout — 시드 고정 · 고정 반복으로 결정적인 힘 
     expect(forceLayout(ns, ls, size, 1)).toHaveLength(2);
     expect([ns, ls]).toEqual(copy);
   });
+  it('손계산: 시작 위치(x · y)를 주고 반복 0번이면 그 자리 그대로 (여백 안으로 자름)', () => {
+    const out = forceLayout([{ id: 'a', x: 100, y: 50 }, { id: 'b', x: 390, y: 5 }], [], size, 1, { iterations: 0, margin: 20 });
+    expect(out).toEqual([{ id: 'a', x: 100, y: 50 }, { id: 'b', x: 380, y: 20 }]);
+  });
+
+  it('손계산: 밀어내기 0 · 링크 없음 · anchor 0.5면 서로 먼 두 노드는 시작 자리에 머문다 (가운데로 끌지 않음)', () => {
+    const out = forceLayout([{ id: 'a', x: 100, y: 50 }, { id: 'b', x: 300, y: 250 }], [], size, 1, { charge: 0, anchor: 0.5, margin: 0 });
+    expect(out[0].x).toBeCloseTo(100, 6);
+    expect(out[0].y).toBeCloseTo(50, 6);
+    expect(out[1].x).toBeCloseTo(300, 6);
+    expect(out[1].y).toBeCloseTo(250, 6);
+  });
+
+  it('anchor가 있으면 공정 순서(왼쪽 → 오른쪽)로 둔 시작 위치의 좌우 순서가 링크로 당겨도 유지된다', () => {
+    const ns = [{ id: 'shop', x: 40, y: 150 }, { id: 'shopwh', x: 150, y: 150 }, { id: 's2g', x: 260, y: 150 }, { id: 'gT1E', x: 360, y: 150 }];
+    const out = forceLayout(ns, links, size, 7, { anchor: 0.3 });
+    const xs = out.map((n) => n.x);
+    expect([...xs].sort((p, q) => p - q)).toEqual(xs);
+  });
+
+  it('시작 위치가 없는 노드의 좌표는 anchor 기본값(0)일 때 예전과 같다 (기존 호출 그대로)', () => {
+    expect(forceLayout(nodes.map((n) => ({ id: n.id })), links, size, 1)).toEqual(forceLayout(nodes, links, size, 1));
+  });
 });

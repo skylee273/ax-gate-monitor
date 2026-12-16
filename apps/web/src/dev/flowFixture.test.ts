@@ -81,6 +81,13 @@ describe('흐름 데모 자료 — 흐름도', () => {
       for (const l of s.links) {
         expect(Object.values(l.breakdown!).reduce((a, b) => a + b, 0)).toBe(l.count);
         expect(l.byHour!.reduce((a, b) => a + b.count, 0)).toBe(l.count);
+        // 시마다 분해 합 = 그 시 건수, 시별 분해를 모으면 링크 분해
+        const sum: Record<string, number> = {};
+        for (const h of l.byHour!) {
+          expect(Object.values(h.breakdown!).reduce((a, b) => a + b, 0)).toBe(h.count);
+          for (const [k, v] of Object.entries(h.breakdown!)) sum[k] = (sum[k] ?? 0) + v;
+        }
+        expect(sum).toEqual(l.breakdown);
       }
     }
   });

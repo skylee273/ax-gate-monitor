@@ -95,7 +95,8 @@ describe('흐름 분석 API — 응답', () => {
     const s = (await app.inject({ method: 'GET', url: `/api/flow/sankey?date=${DATE}&by=saleType` })).json() as FlowSankey;
     expect(s).toMatchObject({ from: '00:00', to: '24:00', hours: [9, 10], by: 'saleType', includesLive: false });
     expect(s.links).toEqual([{
-      source: 'shop', target: 'shopwh', count: 5, backward: false, breakdown: { 대면: 5 }, byHour: [{ hour: 9, count: 2 }, { hour: 10, count: 3 }],
+      source: 'shop', target: 'shopwh', count: 5, backward: false, breakdown: { 대면: 5 },
+      byHour: [{ hour: 9, count: 2, breakdown: { 대면: 2 } }, { hour: 10, count: 3, breakdown: { 대면: 3 } }],
     }]);
   });
 
@@ -112,7 +113,7 @@ describe('흐름 분석 API — 응답', () => {
     ({ app } = setup(records));
     const n = (await app.inject({ method: 'GET', url: `/api/flow/network?date=${DATE}` })).json() as FlowNetwork;
     expect(n.params).toEqual({ ...FLOW_NETWORK_DEFAULTS, stepMin: 10 });
-    expect(n).toMatchObject({ estimated: true, label: '함께 막힘 정도(추정 연관, 인과 아님)', samples: 4 });
+    expect(n).toMatchObject({ estimated: true, label: '함께 막힘 · 반대로 움직임 정도(추정 연관, 인과 아님)', samples: 4 });
     expect(n.links).toEqual([]); // 표본 4 < 최소 12
   });
 

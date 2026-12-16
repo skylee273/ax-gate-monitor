@@ -121,12 +121,31 @@ export function useLevelRing(level: Level): string {
  * 표시할 중간 값 (requestAnimationFrame). 새 값이 오면 지금 보이는 값에서 이어 간다.
  * 처음 값 · 값 없음(null) · 움직임 줄이기는 바로 새 값.
  */
+/** 목업 빌드에서만 첫 화면 숫자를 0에서 올린다 (발표용 등장 효과) */
+const INTRO_COUNT_UP = import.meta.env.MODE === 'mockup';
+const INTRO_WINDOW_MS = 4000;
+const INTRO_DUR_MS = 1200;
+
 export function useTweenNumber(value: number | null, { durationMs = DUR_BASE_MS }: { durationMs?: number } = {}): number | null {
   const reduce = useReducedMotion();
-  const [shown, setShown] = useState<number | null>(value);
-  const tw = useRef<Tween | null>(null);
+  // 목업(발표용) 첫 화면에서만: 페이지를 연 직후 처음 그려지는 숫자는 0에서 올라온다 (실제 운영 빌드에는 없음)
+  const intro = useRef(INTRO_COUNT_UP && !reduce && value != null && Number.isFinite(value) && performance.now() < INTRO_WINDOW_MS);
+  const [shown, setShown] = useState<number | null>(intro.current ? 0 : value);
+  const tw = useRef<Tween | null>(intro.current ? { from: 0, to: value as number, start: performance.now(), dur: INTRO_DUR_MS } : null);
 
   useEffect(() => {
+    if (intro.current && tw.current && tw.current.to === value) {
+      intro.current = false;
+      const cur = tw.current;
+      let raf = 0;
+      const step = (t: number) => {
+        setShown(tweenAt(cur, t));
+        if (!tweenDone(cur, t)) raf = requestAnimationFrame(step);
+      };
+      raf = requestAnimationFrame(step);
+      return () => cancelAnimationFrame(raf);
+    }
+    intro.current = false;
     if (value == null || !Number.isFinite(value)) {
       tw.current = null;
       setShown(value);

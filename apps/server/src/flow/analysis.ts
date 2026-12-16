@@ -106,7 +106,7 @@ export interface SankeyOptions {
 /**
  * 범위 안 flows 기록을 합친 흐름도 자료. 범위 [fromMin, toMin)과 겹치는 시는 통째로 들어간다 (흐름 이력은 시 단위).
  * 노드는 링크에 나온 것만 노드 순서(시작 → 구간 → 종료)로. 노드 순서상 뒤로 가는 링크는 backward.
- * by가 있으면 링크마다 판매형태별 · 인도장별 건수와 시별 분포를 함께 준다.
+ * by가 있으면 링크마다 판매형태별 · 인도장별 건수와 시별 분포(시마다 같은 분해 포함)를 함께 준다.
  */
 export function sankeyOf(date: string, records: readonly HistoryRecord[], o: SankeyOptions): FlowSankey {
   const day0 = parseDbTime(date);
@@ -117,7 +117,7 @@ export function sankeyOf(date: string, records: readonly HistoryRecord[], o: San
   const includesLive = !!o.live && inRange(o.live);
   if (includesLive) picked.push(o.live!);
 
-  interface Acc { link: FlowSankeyLink; breakdown: Record<string, number>; byHour: Map<number, number> }
+  interface Acc { link: FlowSankeyLink; breakdown: Record<string, number>; byHour: Map<number, { count: number; parts: Record<string, number> }> }
   const acc = new Map<string, Acc>();
   const hours = new Set<number>();
   for (const r of picked) {
@@ -131,15 +131,21 @@ export function sankeyOf(date: string, records: readonly HistoryRecord[], o: San
         acc.set(k, a);
       }
       a.link.count += l.count;
-      a.byHour.set(r.hour, (a.byHour.get(r.hour) ?? 0) + l.count);
+      let h = a.byHour.get(r.hour);
+      if (!h) a.byHour.set(r.hour, (h = { count: 0, parts: {} }));
+      h.count += l.count;
       const parts = o.by === 'saleType' ? l.bySaleType : o.by === 'gate' ? l.byGate : null;
-      if (parts) for (const [pk, v] of Object.entries(parts)) a.breakdown[pk] = (a.breakdown[pk] ?? 0) + (v ?? 0);
+      if (parts)
+        for (const [pk, v] of Object.entries(parts)) {
+          a.breakdown[pk] = (a.breakdown[pk] ?? 0) + (v ?? 0);
+          h.parts[pk] = (h.parts[pk] ?? 0) + (v ?? 0);
+        }
     }
   }
   const links = [...acc.values()]
     .sort((x, y) => flowNodeIndex(x.link.source) - flowNodeIndex(y.link.source) || flowNodeIndex(x.link.target) - flowNodeIndex(y.link.target))
     .map((a): FlowSankeyLink => (o.by
-      ? { ...a.link, breakdown: a.breakdown, byHour: [...a.byHour.entries()].sort(([p], [q]) => p - q).map(([hour, count]) => ({ hour, count })) }
+      ? { ...a.link, breakdown: a.breakdown, byHour: [...a.byHour.entries()].sort(([p], [q]) => p - q).map(([hour, h]) => ({ hour, count: h.count, breakdown: h.parts })) }
       : a.link));
   const used = new Set<FlowNodeId>(links.flatMap((l) => [l.source, l.target]));
   const nodes = [...used].sort((p, q) => flowNodeIndex(p) - flowNodeIndex(q)).map((id) => ({ id, name: flowNodeName(id) }));

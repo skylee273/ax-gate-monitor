@@ -23,12 +23,14 @@
     {
       "step": 3,
       "name": "sankey-card",
-      "status": "pending"
+      "status": "completed",
+      "summary": "흐름도 카드 apps/web/src/flow/FlowSankey.tsx(React+SVG, 배치는 layout.ts sankeyLayout만) — FlowView는 import + <FlowSankey sel dispatch playing timeline/> 한 줄로 SankeyStub 교체(그 sankey 요청 삭제). 카드가 flowApi.sankey(date,from,to,by)를 300ms 디바운스로 직접 받음(by 기본 saleType). 띠 굵기=범위 건수, 재생 중이면 재생 헤드 전에 시작한 시까지 누적(시 단위), 띠 색=도착 구간 범위 안 최악 등급(주의·정체만, 그 밖 회색), 뒤로 간 이동은 꼬리말에 따로 셈. 호버: 띠/노드 → 연결 띠만 진하게 나머지 --dim-opacity, 구간이면 hoverCluster 공유(히트맵 호버도 흐름도 강조), 노드 클릭 → cluster 선택. 툴팁은 공용 useTip/tooltipModel(E15). 단계적 펼침: 띠 클릭 → 판매형태/인도장 세그먼트별 조각(0.4초 useTweenNumber로 갈라짐) → 조각 클릭 → 시간대별 막대(재생 중 그 시 테두리), 빵 부스러기(전체 › A → B › 조각). 첫 등장 띠 자라남(clipPath scaleX 0.9s, 한 번). 움직임 줄이기면 즉시. 순수 함수 flow/sankeyView.ts: cutHourCount · cumulativeSankey · worstLevel · bandTone · sankeyHighlight · drillReduce/INITIAL_DRILL · pieces · pieceLabel · resolveDrill · crumbs · splitLayout · hourBars · linkKey (손계산 테스트 24). 공용 타입 변경(위험 경로): FlowSankeyLink.byHour 항목에 breakdown?(그 시 판매형태/인도장별) — server sankeyOf · flowFixture 함께, 테스트 갱신. CSS: styles.css 끝 '/* === 9-3 흐름도 === */'. 번들: index-*.js 440.64 → 440.68 kB(gzip 136.20 → 136.22, d3 없음), FlowView-*.js 24.04 → 42.63 kB(gzip 9.41 → 15.89, d3-sankey 포함). npm test 1335 · typecheck · build · check_steps 통과. Playwright 목업(file://, 1440×, 일반/움직임 줄이기): 띠 20 · 노드 14, 툴팁, 호버 흐림 19, 히트맵 호버 → 흐름도 강조, 브러시 → 범위 갱신, 재생 누적, 펼침 1·2단계·인도장 토글·되돌리기, 오류 0. 실제 서버 확인은 발표 일정으로 생략(note). step-reviewer 미실시(note). 편차 3건 log.py."
     },
     {
       "step": 4,
       "name": "network-card",
-      "status": "pending"
+      "status": "completed",
+      "summary": "연결망 카드 flow/FlowNetwork.tsx(FlowNetworkCard{data,error,stale,timeline,sel,dispatch}) — FlowView.tsx의 NetworkStub 자리를 교체(요청은 기존 300ms 디바운스 그대로, 범위 바뀌면 다시 받음). 노드 = 구간 10개, 색 = 재생 시각 10분 칸 등급(LV), 크기 = 그 칸 건수(그날 최대 기준 제곱근, 기록 없으면 회색 최소). 선 = API 쌍, 굵기 |r|, 화살표 앞→뒤, 라벨 'r 0.82 · 20분 뒤'; 양 = 실선 '함께 막힘', 음 = 점선 파랑 '반대로 움직임'. 머리: 추정 배지 + API label + 표본 n칸 + 기준, 선 없으면 '기준을 넘는 연관 없음'(표본 부족 사유). 배치: seedPositions(단계 = 열, 지도 북쪽부터) → forceLayout(anchor 0.6, 시드 9), 자료 · 너비가 바뀔 때만 — 재생 중엔 색 · 크기만. 끌기 → 고정(점선 고리, '모두 풀기'), 더블클릭 풀기, 호버 → 이웃만 진하게 + hoverCluster, 누르기/Enter → cluster 토글. 툴팁은 공용 RichTooltip(edgeTip · nodeTip: 추정 칩 · 표본 · 인과 아님). 순수 함수 flow/networkView.ts(손계산 테스트 21). layout.ts forceLayout에 시작 위치 x·y · anchor 옵션 추가(테스트 4). FLOW_NETWORK_LABEL → '함께 막힘 · 반대로 움직임 정도(추정 연관, 인과 아님)'(위험 경로, 한 줄; 서버 테스트 문자열 2곳). CSS styles.css 끝 '/* === 9-4 연결망 === */'. 번들: 첫 로드 index 440.67 → 440.70 kB(문구만), FlowView 24.04 → 47.14 kB(gzip 9.40 → 18.31, d3-force · layout 포함), d3는 FlowView 묶음에만. npm test 1336 · typecheck · build · check_steps 통과. Playwright 목업 1440×(일반 · 움직임 줄이기): 선 8(반대 1, 점선), 호버 이웃 강조 · 툴팁, 누르기 → 히트맵 9행 흐림, 히트맵 → 연결망 선택 따라옴, 끌기 고정/더블클릭 풀기, 60× 재생 배치 고정 · 색크기 변화, 브러시 → 표본 52→28칸, 페이지 오류 0, 줄이기 전환 0s. 하지 않은 것: 실제 서버 Playwright(조정자 지시로 생략), 데모 연결망의 타임라인 파생, step-reviewer(조정자). 편차 3 + note 2."
     },
     {
       "step": 5,

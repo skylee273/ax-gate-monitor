@@ -62,8 +62,8 @@ export const FLOW_NETWORK_LIMITS = {
   maxLagMin: { min: 0, max: 180 },
   minSamples: { min: 3, max: 144 },
 } as const;
-/** 연결망 선의 뜻 (화면 · API 공통 문구) */
-export const FLOW_NETWORK_LABEL = '함께 막힘 정도(추정 연관, 인과 아님)';
+/** 연결망 선의 뜻 (화면 · API 공통 문구). 선은 |r| ≥ minR인 쌍이라 양(함께 막힘)과 음(반대로 움직임)이 모두 온다 */
+export const FLOW_NETWORK_LABEL = '함께 막힘 · 반대로 움직임 정도(추정 연관, 인과 아님)';
 
 /** GET /api/flow/timeline — 하루 구간 상태 시계열 (10분 칸) */
 export interface FlowTimelinePoint {
@@ -88,8 +88,8 @@ export interface FlowSankeyLink {
   backward: boolean;
   /** by가 있을 때만: 판매형태별 또는 인도장별 건수 */
   breakdown?: Record<string, number>;
-  /** by가 있을 때만: 시(KST)별 건수, 시 순서 */
-  byHour?: { hour: number; count: number }[];
+  /** by가 있을 때만: 시(KST)별 건수, 시 순서. breakdown은 그 시의 판매형태별 또는 인도장별 건수 (흐름도 단계적 펼침 · 재생 누적용) */
+  byHour?: { hour: number; count: number; breakdown?: Record<string, number> }[];
 }
 export interface FlowSankey {
   date: string;

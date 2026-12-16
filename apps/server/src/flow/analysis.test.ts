@@ -113,16 +113,19 @@ describe('sankeyOf — 범위 안 flows 합치기', () => {
     expect(s).toMatchObject({ date: DATE, from: '09:00', to: '11:00', by: null, includesLive: false });
   });
 
-  it('by=saleType: 링크마다 판매형태별 건수(대면 3 · 전시점 2)와 시별 분포(9시 2 · 10시 3)', () => {
+  it('by=saleType: 링크마다 판매형태별 건수(대면 3 · 전시점 2)와 시별 분포(9시 2 · 10시 3) — 시마다 판매형태 분해도', () => {
     const s = sankeyOf(DATE, recs, { fromMin: 540, toMin: 660, by: 'saleType' });
     expect(s.links[0]).toEqual({
       source: 'shop', target: 'shopwh', count: 5, backward: false,
-      breakdown: { 대면: 3, 전시점: 2 }, byHour: [{ hour: 9, count: 2 }, { hour: 10, count: 3 }],
+      breakdown: { 대면: 3, 전시점: 2 },
+      byHour: [{ hour: 9, count: 2, breakdown: { 대면: 2 } }, { hour: 10, count: 3, breakdown: { 대면: 1, 전시점: 2 } }],
     });
   });
 
-  it('by=gate: 인도장별 건수 (T1E 4 · T1W 1)', () => {
-    expect(sankeyOf(DATE, recs, { fromMin: 540, toMin: 660, by: 'gate' }).links[0].breakdown).toEqual({ T1E: 4, T1W: 1 });
+  it('by=gate: 인도장별 건수 (T1E 4 · T1W 1), 시별로는 9시 T1E 1 · T1W 1, 10시 T1E 3', () => {
+    const l = sankeyOf(DATE, recs, { fromMin: 540, toMin: 660, by: 'gate' }).links[0];
+    expect(l.breakdown).toEqual({ T1E: 4, T1W: 1 });
+    expect(l.byHour).toEqual([{ hour: 9, count: 2, breakdown: { T1E: 1, T1W: 1 } }, { hour: 10, count: 3, breakdown: { T1E: 3 } }]);
   });
 
   it('범위와 겹치는 시는 통째로: 10:30~10:40이면 10시만 (shop → shopwh 3)', () => {
@@ -164,7 +167,7 @@ describe('networkOf — 구간끼리 함께 막힘 (추정 연관)', () => {
       ['shopwh', 's2g', 0.8, 0, 4],
     ]);
     expect(n).toMatchObject({
-      estimated: true, label: '함께 막힘 정도(추정 연관, 인과 아님)', samples: 4,
+      estimated: true, label: '함께 막힘 · 반대로 움직임 정도(추정 연관, 인과 아님)', samples: 4,
       params: { minR: 0.6, maxLagMin: 0, minSamples: 4, stepMin: 10 },
     });
   });

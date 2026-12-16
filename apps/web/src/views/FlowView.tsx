@@ -2,21 +2,22 @@
  * 흐름 분석 탭(`#/flow`, phase 9) — 본사 분석 · 운영용 탐색 화면. App.tsx가 React.lazy로 불러와 다른 탭의 첫 로드에 들어가지 않는다.
  *
  * 맨 위 타임라인(날짜 · 재생 · 범위 브러시) + 아래 카드 3개(흐름도 · 연결망 · 히트맵)가 같은 선택(FlowSelection)을 본다.
- * 이 step(9-2)에서는 히트맵 카드만 그린다. 흐름도 · 연결망 카드는 자리와 요약(건수 · 추정 연관 수)만 — step 3 · 4에서 그림을 붙인다.
+ * 이 step(9-2)에서는 히트맵 카드만 그린다. 흐름도 카드는 자리와 요약(건수)만 — step 3에서 그림을 붙인다. 연결망 카드는 flow/FlowNetwork.tsx(9-4).
  * 자료는 집계(건수 · 비율)뿐이고 고객 단위 식별자는 없다. 연결망은 추정 연관이며 인과가 아니다.
  * 날짜는 해시 `#/flow?date=YYYYMMDD`, 없으면 오늘(스냅샷 today, 기록이 없으면 기록이 있는 마지막 날).
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { CLUSTER_BY_ID, FLOW_NETWORK_DEFAULTS, type FlowNetwork, type FlowSankey, type FlowTimeline, type Snapshot } from '@ax/shared';
+import { type FlowNetwork, type FlowTimeline, type Snapshot } from '@ax/shared';
 import { flowApi } from '../flow/flowApi';
 import { cx } from '../format';
 import { FlowHeatmap } from '../flow/FlowHeatmap';
+import { FlowSankey } from '../flow/FlowSankey';
+import { FlowNetworkCard } from '../flow/FlowNetwork';
 import { FlowTimeline as Timeline } from '../flow/FlowTimeline';
 import { BSD3_TEXT, ISC_TEXT, NOTICES } from '../flow/licenses';
 import {
   advancePlayhead, dayWindow, flowSelect, initialSelection, playBounds, playFrom, rangeQuery, shownTime, type PlaySpeed,
 } from '../flow/selection';
-import { networkRelation, networkSummary } from '../flow/timelineView';
 import { useReducedMotion } from '../motion/hooks';
 import { useRoute } from './route';
 
@@ -136,13 +137,10 @@ export function FlowView({ snap }: { snap: Snapshot }) {
   // ───── 흐름도 · 연결망 요약 (날짜 · 범위가 바뀔 때만, 재생으로는 다시 받지 않음) ─────
   const q = rangeQuery(sel);
   const qKey = `${sel.date}|${q.from}|${q.to}`;
-  const [sankey, setSankey] = useState<Loaded<FlowSankey> | null>(null);
   const [network, setNetwork] = useState<Loaded<FlowNetwork> | null>(null);
   useEffect(() => {
     let closed = false;
     const id = setTimeout(() => {
-      flowApi.sankey(sel.date, q.from, q.to).then((data) => !closed && setSankey({ key: qKey, data, error: null }))
-        .catch((e: unknown) => !closed && setSankey({ key: qKey, data: null, error: errText(e) }));
       flowApi.network(sel.date, q.from, q.to).then((data) => !closed && setNetwork({ key: qKey, data, error: null }))
         .catch((e: unknown) => !closed && setNetwork({ key: qKey, data: null, error: errText(e) }));
     }, SUMMARY_DEBOUNCE_MS);
@@ -158,84 +156,11 @@ export function FlowView({ snap }: { snap: Snapshot }) {
       <Timeline sel={sel} dispatch={dispatch} timeline={timeline} days={days ?? []} today={today} onDate={(d) => go('flow', { date: d })}
         playing={playing} onTogglePlay={togglePlay} speed={speed} onSpeed={setSpeed} />
       <div className="fl-cards">
-        <SankeyStub data={sankey} stale={sankey?.key !== qKey} />
-        <NetworkStub data={network} stale={network?.key !== qKey} sel={sel} />
+        <FlowSankey sel={sel} dispatch={dispatch} playing={playing} timeline={timeline} />
+        <FlowNetworkCard data={network?.data ?? null} error={network?.error ?? null} stale={network?.key !== qKey} timeline={timeline} sel={sel} dispatch={dispatch} />
       </div>
       <FlowHeatmap timeline={timeline} sel={sel} dispatch={dispatch} thresholds={snap.settings.thresholds} loading={tl?.key !== date} error={tl?.key === date ? tl.error : null} />
       <Notices />
-    </div>
-  );
-}
-
-function SankeyStub({ data, stale }: { data: Loaded<FlowSankey> | null; stale: boolean }) {
-  const s = data?.data;
-  const forward = s?.links.filter((l) => !l.backward) ?? [];
-  const total = forward.reduce((a, l) => a + l.count, 0);
-  const delivered = forward.filter((l) => l.target === 'delivered').reduce((a, l) => a + l.count, 0);
-  const backward = s?.links.filter((l) => l.backward).reduce((a, l) => a + l.count, 0) ?? 0;
-  return (
-    <div className={cx('card fl-stub', stale && 'stale')}>
-      <div className="hd"><span className="ttl">흐름도</span><span className="sub">구간 사이 이동 건수 (시 단위 이력)</span></div>
-      {data?.error ? <div className="empty">불러오지 못했습니다: {data.error}</div> : !s ? <div className="empty">불러오는 중…</div> : (
-        <div className="fl-stub-body">
-          <div className="fl-stat"><b className="mono">{num(total)}</b><span>건 이동 · {s.from}~{s.to}</span></div>
-          <div className="sub">인도(수령)로 간 이동 {num(delivered)}건 · 합친 시 {s.hours.length ? `${s.hours[0]}~${s.hours.at(-1)}시` : '없음'}
-            {backward > 0 && ` · 뒤로 간 이동 ${num(backward)}건(자료 정정 등, 그림에서 따로 셈)`}</div>
-          {s.includesLive && <div className="sub">진행 중인 시가 들어 있어 값이 늘어날 수 있습니다.</div>}
-        </div>
-      )}
-      <div className="fl-soon">흐름도 그림은 다음 단계에서 붙입니다.</div>
-    </div>
-  );
-}
-
-function NetworkStub({ data, stale, sel }: { data: Loaded<FlowNetwork> | null; stale: boolean; sel: { cluster: string | null; hoverCluster: string | null } }) {
-  const n = data?.data;
-  const sum = n ? networkSummary(n) : null;
-  const focus = sel.hoverCluster ?? sel.cluster;
-  // |r| 큰 순 5개. 반대로 움직임(음의 상관)이 있는데 5개 안에 없으면 가장 센 것 하나를 마지막 자리에 넣는다 (따로 보이게)
-  const top = useMemo(() => {
-    if (!n) return [];
-    const sorted = [...n.links].sort((a, b) => Math.abs(b.r) - Math.abs(a.r));
-    const pick = sorted.slice(0, 5);
-    const opp = sorted.find((l) => l.r < 0);
-    if (opp && !pick.includes(opp)) pick[pick.length - 1] = opp;
-    return pick;
-  }, [n]);
-  const p = n?.params ?? { ...FLOW_NETWORK_DEFAULTS, stepMin: 10 };
-  return (
-    <div className={cx('card fl-stub', stale && 'stale')}>
-      <div className="hd">
-        <span className="ttl">연결망 <span className="badge fl-est">추정</span></span>
-        <span className="sub">추정 연관 · 인과 아님</span>
-      </div>
-      {data?.error ? <div className="empty">불러오지 못했습니다: {data.error}</div> : !n || !sum ? <div className="empty">불러오는 중…</div> : (
-        <div className="fl-stub-body">
-          <div className="fl-stat">
-            <b className="mono">{sum.together}</b><span>쌍 함께 막힘</span>
-            <b className="mono">{sum.opposite}</b><span>쌍 반대로 움직임</span>
-          </div>
-          <div className="sub">표본 {num(sum.samples)}칸(10분) · 기준 |r| ≥ {p.minR} · 시차 ≤ {p.maxLagMin}분 · 표본 ≥ {p.minSamples}칸</div>
-          {top.length > 0 ? (
-            <ul className="fl-links">
-              {top.map((l) => {
-                const rel = networkRelation(l.r);
-                const on = !focus || l.source === focus || l.target === focus;
-                return (
-                  <li key={`${l.source}>${l.target}`} className={cx(rel.kind, !on && 'dim')}>
-                    <span>{CLUSTER_BY_ID[l.source].name} → {CLUSTER_BY_ID[l.target].name}</span>
-                    <span className="fl-rel">{rel.label}</span>
-                    <span className="mono">r {l.r.toFixed(2)} · {l.lagMin ? `${l.lagMin}분 뒤` : '같은 때'} · n {l.n}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <div className="sub">기준을 넘는 쌍이 없습니다{sum.samples < p.minSamples ? ` (표본 ${sum.samples}칸 < ${p.minSamples}칸 — 범위를 넓혀 보세요)` : ''}.</div>
-          )}
-        </div>
-      )}
-      <div className="fl-soon">연결망 그림은 다음 단계에서 붙입니다. 상관 · 시차는 함께 오르내린 정도일 뿐 원인이 아닙니다.</div>
     </div>
   );
 }
