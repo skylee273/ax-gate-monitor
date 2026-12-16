@@ -280,3 +280,4 @@
 {"ts": "2026-12-16T13:33:11+09:00", "type": "deviation", "key": "spec-deviation", "summary": "#42: KPI 라벨 외에 작업량 한 줄(workloadLine) · 인도장 표 · 추이 표 열 머리도 '늦게 도착한 빌'로 바꿈(기존 테스트 기대값 갱신, 이유 주석). #49 VOC 합계 부연을 '시마다 그 시의 마지막 기록으로 더한 근사값'으로. #56 일일 요약의 오늘 판단(isToday)은 snap.today, 띠의 지금 위치는 기존대로 asOf"}
 {"ts": "2026-12-16T13:33:11+09:00", "type": "deviation", "key": "spec-deviation", "summary": "fixture 일일 요약 gapMin을 결정 #51 기준으로 손으로 다시 셈: 12일 230→350(06~08시 120 + 11:00~14:50 230), 13일 42→40(15:10~15:50, 10분 칸), 14일 0→30(진행 중, 09:00~09:30). vocMissingHours 12일 5(06·07·11·12·13시), 나머지 0"}
 {"ts": "2026-12-16T13:34:25+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 17}
+{"ts": "2026-12-16T13:52:34+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 scripts/review/check_steps.py", "files": 14}
