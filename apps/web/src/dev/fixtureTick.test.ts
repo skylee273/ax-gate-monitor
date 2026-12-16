@@ -98,6 +98,32 @@ describe('데모 스냅샷 진행 — 목업에서 수집이 새로 온 것처�
         expect(v.billNo != null).toBe(v.matchedBy === 'bill');
       }
     });
+
+    it('VOC 집계도 붙은 글과 맞춘다 (step 8-7): 1회째 F0(T1 인도장 동 · 추정) 1건 → 최근 1시간 85 + 1 = 86, 평시 37 대비 round((86 ÷ 37 − 1) × 100) = 132%', () => {
+      const s = advanceFixture(base, 1);
+      expect(base.voc.total1h).toBe(85);
+      expect(base.voc.baseline1h).toBe(37);
+      expect(s.voc.total1h).toBe(86);
+      expect(s.voc.vsBaselinePct).toBe(132);
+      expect(s.voc.mapping).toEqual({ bill: 31, inferred: 43, none: 12 });
+      expect(s.voc.byCluster.find((b) => b.clusterId === 'gT1E')!.count).toBe(25);
+      expect(cl(s, 'gT1E').voc.count1h).toBe(25);
+      // 주의 · 정체 구간 연관: 1회째 T1 서편이 주의로 바뀜 → 통합물류 6 + T2 보세 1 19 + T2 보세 2 7 + T1 동 25 + T1 서 5 = 62, 62 ÷ 86 = 72.09% → 72
+      expect(s.voc.congestedSharePct).toBe(72);
+      expect(s.voc.byCluster.find((b) => b.clusterId === 'gT1W')!.level).toBe('warn');
+    });
+    it('3회째 F0~F3(추정 · 빌 · 추정 · 빌) 4건 → 89건, 빌 33 · 추정 44 · 미매핑 12, 평시 대비 141%, 구간별 합 = 연결 방식 합 = 전체', () => {
+      const s = advanceFixture(base, 3);
+      expect(s.voc.total1h).toBe(89);
+      expect(s.voc.mapping).toEqual({ bill: 33, inferred: 44, none: 12 });
+      expect(s.voc.vsBaselinePct).toBe(141);
+      expect(s.voc.byCluster.reduce((a, b) => a + b.count, 0)).toBe(89);
+      expect(s.voc.congestedSharePct).toBe(72); // (7 + 20 + 7 + 25 + 5) ÷ 89 = 71.9%
+    });
+    it('최근 1시간 창: 800회째는 81~800회째(720회 × 5초 = 60분)에 붙은 글만 — 720회 중 회차 % 4 = 3인 180회가 2건 → 900건 + 85 = 985', () => {
+      expect(advanceFixture(base, 800).voc.total1h).toBe(985);
+      expect(advanceFixture(base, 720).voc.total1h).toBe(85 + 900);
+    });
   });
 });
 

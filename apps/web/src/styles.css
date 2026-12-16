@@ -357,8 +357,7 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .sim-progress { margin: 0; font: 600 14px var(--mono); padding: 8px 12px; border-radius: 8px; background: oklch(0.95 0.03 295); color: oklch(0.38 0.12 295); }
 .sim-progress.ended { background: var(--chip); color: var(--text2); font-family: var(--sans); }
 .sim-presets { display: flex; gap: 4px; justify-content: flex-end; padding: 2px 0 4px; }
-.sim-presets .btn { padding: 4px 8px; font: 600 11px var(--mono); }
-.sim-presets .btn.on { background: var(--dark); color: #fff; border-color: var(--dark); }
+.sim-presets .seg button { font-family: var(--mono); font-size: 11px; }
 .sim-week { padding: 5px 10px; font-size: 12px; font-weight: 700; }
 .sim-wd-wrap { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line3); }
 .sim-wd-wrap small { font-weight: 500; color: var(--muted); margin-left: 4px; }
@@ -878,8 +877,9 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   transition: bottom var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
 }
 .map.v3d .pl-col, .map.v3d .pl-top { pointer-events: auto; cursor: pointer; }
-.map .pillar-wrap.dim .pl-col { opacity: calc(0.32 * var(--mv-grow)); }
-.map .pillar-wrap.dim .pl-top { opacity: calc(0.35 * var(--mv-grow)); }
+.map .pillar-wrap.dim .pl-col { opacity: calc(0.92 * var(--dim-opacity, 0.4) * var(--mv-grow)); }
+.map .pillar-wrap.dim .pl-top { opacity: calc(var(--dim-opacity, 0.4) * var(--mv-grow)); }
+.map .pillar-wrap.on .pl-top { outline: 2px solid var(--accent); outline-offset: 1px; }
 .map .pillar-wrap.sel .pl-col { box-shadow: 0 0 0 3px oklch(0.6 0.13 245 / 0.35); }
 /* 3D에서 마커 본체는 바닥 그림자 원(테두리 = 등급색, 고리도 바닥에서 퍼짐), 숫자는 기둥 위로 */
 .map .marker .body span { transition: opacity var(--dur-view) var(--ease-out); }
@@ -892,13 +892,8 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   transform: rotateZ(calc(-1 * var(--mv-spin))) scale(1, calc(1 / cos(var(--mv-tilt))));
 }
 .map .marker .fcb { translate: 0 calc(var(--mv-grow) * 12px); }
-/* 2D | 3D 분할 단추: 선택 칸이 미끄러져 이동 */
-.mv-seg { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 2px; border-radius: 8px; background: oklch(0.94 0.004 250 / 0.94); border: 1px solid var(--line); box-shadow: 0 1px 4px oklch(0.3 0.02 250 / 0.1); }
-.mv-seg button { position: relative; z-index: 1; min-width: 38px; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text2); font: 600 12px/1 var(--sans); cursor: pointer; transition: color var(--dur-fast) var(--ease-out); }
-.mv-seg button[aria-pressed='true'] { color: var(--text); }
-.mv-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.mv-thumb { position: absolute; left: 2px; top: 2px; bottom: 2px; width: calc(50% - 2px); border-radius: 6px; background: var(--panel); box-shadow: 0 1px 3px oklch(0.3 0.02 250 / 0.18); transition: transform var(--dur-base) var(--ease-out); }
-.mv-seg.on3d .mv-thumb { transform: translateX(100%); }
+/* 2D | 3D 분할 단추: 공용 세그먼트 단추(.seg, 8-7 블록)에 지도 위에 뜨는 모양(반투명 · 그림자)만 더한다 */
+.seg.mv-seg { background: oklch(0.94 0.004 250 / 0.94); box-shadow: 0 1px 4px oklch(0.3 0.02 250 / 0.1); }
 @media print { .mv-seg { display: none; } }
 /* === 8-3 탐색 === */
 /* 호버 연동(E14) · 누르면 펼침 · 히트맵 칸 근거(E11) · 공용 툴팁(E15) · 옆 패널 들어오기.
@@ -1055,3 +1050,46 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   .fl-cards { grid-template-columns: minmax(0, 1fr); }
   .fl-keys { display: none; }
 }
+/* === 8-7 마무리 === */
+/* 탭 전환(밑줄 미끄러짐 + 본문 페이드) · 서랍(E28) · 세그먼트 단추(E29) · 원패킹 설명 그림 3 좁은 화면.
+   판단은 motion/polish.ts (순수). 움직임 줄이기(OS · 서랍 토글)는 위 공통 규칙이 animation · transition을 꺼서
+   밑줄은 바로 옮겨지고, 본문 · 서랍은 바로 나타나고 사라진다 (흐린 배경 색은 그대로) */
+/* 탭: 선택 탭 밑줄(.tab-ind)이 이전 탭에서 새 탭으로 미끄러진다. 처음 잰 뒤(ind-ready)부터만 움직인다 */
+.tabs { position: relative; }
+.tabs.has-ind .tab.on { border-bottom-color: transparent; }
+.tab-ind { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 1px; background: var(--dark); pointer-events: none; }
+.tabs.ind-ready .tab-ind { transition: transform var(--dur-base) var(--ease-out), width var(--dur-base) var(--ease-out); }
+/* 본문: 탭이 바뀌면 짧은 페이드 + 6px 위로 떠오름. .view-body는 배치에 끼지 않는다(display: contents) */
+.view-body { display: contents; }
+.view-body > * { animation: view-in var(--dur-fast) var(--ease-out); }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* 서랍(E28): 오른쪽에서 미끄러져 들어오고 뒤는 연하게 흐려진다. 닫을 때(.out) 반대로 — 끝나면 화면에서 뗀다(polish.ts drawerCloseMs) */
+.drawer-bg { background: oklch(0.2 0.02 250 / 0.22); backdrop-filter: blur(6px) saturate(1.1); -webkit-backdrop-filter: blur(6px) saturate(1.1); animation: drawer-bg-in var(--dur-base) var(--ease-out); }
+.drawer { box-shadow: -1px 0 0 var(--line), -12px 0 32px oklch(0.2 0.02 250 / 0.14); animation: drawer-in var(--dur-base) var(--ease-out); }
+.drawer:focus { outline: none; }
+.drawer-bg.out { pointer-events: none; animation: drawer-bg-out var(--dur-base) var(--ease-out) forwards; }
+.drawer-bg.out .drawer { animation: drawer-out var(--dur-base) var(--ease-out) forwards; }
+@keyframes drawer-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes drawer-out { from { transform: none; } to { transform: translateX(100%); } }
+@keyframes drawer-bg-in { from { background-color: oklch(0.2 0.02 250 / 0); backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); } }
+@keyframes drawer-bg-out { to { background-color: oklch(0.2 0.02 250 / 0); backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); } }
+/* 세그먼트 단추(E29, components/Segmented.tsx): 칸 폭은 같고, 선택 칸(.seg-thumb)이 --seg-i번째로 미끄러진다 */
+.seg { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 2px; border-radius: 8px; background: var(--chip); border: 1px solid var(--line); vertical-align: middle; }
+.seg button { position: relative; z-index: 1; min-width: 38px; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text2); font: 600 12px/1 var(--sans); white-space: nowrap; cursor: pointer; transition: color var(--dur-fast) var(--ease-out); }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed='true'] { color: var(--text); }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.seg-thumb { position: absolute; left: 2px; top: 2px; bottom: 2px; width: calc((100% - 4px) / var(--seg-n, 2)); border-radius: 6px; background: var(--panel); box-shadow: 0 1px 3px oklch(0.3 0.02 250 / 0.18); transform: translateX(calc(var(--seg-i, 0) * 100%)); transition: transform var(--dur-base) var(--ease-out); }
+/* 원패킹 설명 그림 3: 좁은 화면에서는 줄인 화면 그림 + 번호 목록 (640 폭 그림을 줄이면 글자가 6~8px로 작아짐) */
+.oph-read-narrow { display: none; }
+.oph-svg .oph-num circle { fill: var(--dark); }
+.oph-svg .oph-num text { fill: #fff; font-size: 11px; font-weight: 700; }
+.oph-read-list { margin: 0; padding: 0 0 0 22px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; line-height: 1.5; color: var(--text2); }
+.oph-read-list li::marker { font-weight: 700; color: var(--text); }
+.oph-read-list b { display: block; color: var(--text); font-size: 13px; }
+@media (max-width: 560px) {
+  .oph-svg.oph-read-wide { display: none; }
+  .oph-read-narrow { display: flex; flex-direction: column; gap: 10px; }
+  .oph-read-narrow .oph-svg { max-width: 252px; }
+}
+@media print { .tab-ind { display: none; } .view-body > * { animation: none; } }

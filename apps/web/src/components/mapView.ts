@@ -3,6 +3,8 @@
  * 기둥 높이 = 체류 빌(가장 많은 구간이 상한). 선택은 서버 설정이 아니라 이 브라우저의 localStorage(`ax.mapView`)에만 둔다.
  * 각도 · 전환 시간은 styles.css '8-5 지도 3D' 블록의 CSS 변수와 같아야 한다 (mapView.test.ts가 맞춰 본다).
  */
+import type { ClusterId } from '@ax/shared';
+import { hoverMatch, type Hover } from '../motion/explore';
 import { localStore } from '../motion/reduceMotion';
 
 export type MapView = '2d' | '3d';
@@ -59,4 +61,13 @@ export function writeMapView(v: MapView, storage: ViewStorage | null = localStor
   } catch {
     /* noop */
   }
+}
+
+/**
+ * 3D 기둥 강조 (E14, step 8-7): 지도 마커와 같은 규칙. 다른 구간을 골랐거나 호버가 이 구간과 다르면 흐림(dim),
+ * 호버가 이 구간이면 on. 흐림은 기둥 요소(.pl-col · .pl-top)의 투명도로만 준다 — 3D 묶음 조상에 opacity를 주면 납작해진다.
+ */
+export function pillarState(id: ClusterId, selectedId: ClusterId | null, hover: Hover): { dim: boolean; on: boolean } {
+  const m = hoverMatch(hover, { cluster: id });
+  return { dim: (selectedId != null && id !== selectedId) || m === 'dim', on: m === 'on' };
 }

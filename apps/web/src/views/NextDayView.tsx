@@ -3,6 +3,7 @@ import { GATES, type Snapshot } from '@ax/shared';
 import { cx, timeHm } from '../format';
 import { STALE_FORECAST_NOTE } from '../components/staleBanner';
 import { NumCell } from '../motion/NumCell';
+import { TipCell } from '../components/TipCell';
 import { hoverClass, hoverMatch, toggleOpen } from '../motion/explore';
 import { hoverHandlers, useEscapeClose, useHover } from '../motion/HoverContext';
 import { ExpandButton, ExpandRow, xpId } from '../components/Expand';
@@ -114,11 +115,23 @@ function NextDayBody({ f, tomorrow }: { f: F; tomorrow: NonNullable<F['tomorrow'
                           const on = { className: hv({ gate: g.gate, hour: r.hour }), ...hoverHandlers(setHover, { gate: g.gate, hour: r.hour }) };
                           return (
                             <Fragment key={g.gate}>
-                              <NumCell value={c.none ? null : c.pickups} polarity={P.pickups} format={cnt} empty={NONE} {...on} />
-                              <NumCell value={c.none ? null : c.required} polarity={P.required} format={intText} empty={NONE}
-                                tone={c.none ? 'none' : shortTone(c.required, g.counters)} {...on} className={cx(on.className, c.over && 'nd-over')}>
-                                {!c.none && gap && <small>{gap}</small>}
-                              </NumCell>
+                              {/* 숫자 칸에 올리면 공용 툴팁(E15): 값 · 현재 창구 대비 · 추정 (step 8-7). 물량 없는 칸은 툴팁 없이 — */}
+                              {c.none ? (
+                                <>
+                                  <NumCell value={null} polarity={P.pickups} format={cnt} empty={NONE} {...on} />
+                                  <NumCell value={null} polarity={P.required} format={intText} empty={NONE} tone="none" {...on} />
+                                </>
+                              ) : (
+                                <>
+                                  <TipCell value={c.pickups} polarity={P.pickups} format={cnt} {...on}
+                                    tip={{ title: `${hh(r.hour)} ${GATES[g.gate]} 수령 예상`, value: c.pickups, unit: '건', format: cnt, estimate: true, notes: ['60분 칸 기준 · 이미 팔린 물량 + 아직 안 팔린 몫(평시 편당 평균)'] }} />
+                                  <TipCell value={c.required} polarity={P.required} format={intText}
+                                    tone={shortTone(c.required, g.counters)} {...on} className={cx(on.className, c.over && 'nd-over')}
+                                    tip={{ title: `${hh(r.hour)} ${GATES[g.gate]} 권고 창구`, value: c.required, unit: '개', base: { label: '현재 창구', value: g.counters }, level: c.required > g.counters ? 'warn' : null, estimate: true, notes: ['그 시간부터 늘렸을 때의 값 (앞 시간에서 넘어온 줄 포함)'] }}>
+                                    {gap && <small>{gap}</small>}
+                                  </TipCell>
+                                </>
+                              )}
                             </Fragment>
                           );
                         })}
@@ -184,10 +197,14 @@ function NextDayBody({ f, tomorrow }: { f: F; tomorrow: NonNullable<F['tomorrow'
                   <NumCell value={peak ? peak.pickups : null} polarity={P.pickups} format={cnt} empty="–" />
                   <NumCell value={s.peakHour == null ? null : s.peakRequired} polarity={P.required} format={intText} empty="–" />
                   <td>{s.maxHour == null ? <span className="aux">–</span> : hh(s.maxHour)}</td>
-                  <NumCell value={s.maxHour == null ? null : s.maxRequired} polarity={P.required} format={intText} empty="–"
-                    tone={presenceTone(s.shortBy, 'warn')} className={cx(over && 'nd-over')}>
-                    {over && <small>+{s.shortBy}</small>}
-                  </NumCell>
+                  {s.maxHour == null ? (
+                    <NumCell value={null} polarity={P.required} format={intText} empty="–" />
+                  ) : (
+                    <TipCell value={s.maxRequired} polarity={P.required} format={intText} tone={presenceTone(s.shortBy, 'warn')} className={cx(over && 'nd-over')}
+                      tip={{ title: `${GATES[g.gate]} ${hh(s.maxHour)} 권고 창구 (하루 최대)`, value: s.maxRequired, unit: '개', base: { label: '현재 창구', value: g.counters }, level: over ? 'warn' : null, estimate: true, notes: ['권고 창구가 가장 큰 시간의 값 · 부족 표시(+N)는 하루 중 최대 부족'] }}>
+                      {over && <small>+{s.shortBy}</small>}
+                    </TipCell>
+                  )}
                   <td className="num">{g.counters}</td>
                 </tr>
                 <ExpandRow id={id} open={isOpen} colSpan={8}>

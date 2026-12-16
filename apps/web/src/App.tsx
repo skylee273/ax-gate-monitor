@@ -68,6 +68,8 @@ export function App() {
         </div>
       )}
       {isMockup() && <div className="mockup-tag" role="note">목업 · 데모 데이터 (실제 운영 값 아님)</div>}
+      {/* 탭 전환: 본문이 짧게 페이드 + 위로 떠오름 (step 8-7, .view-body는 display: contents — 배치는 그대로) */}
+      <div className="view-body" key={view}>
       {view === 'data' ? (
         <DataCatalogView />
       ) : view === 'sim' ? (
@@ -105,6 +107,7 @@ export function App() {
           </div>
         </>
       )}
+      </div>
       {settingsOpen && snap && (
         <SettingsDrawer initial={snap.settings} warnings={snap.settingsWarnings} onClose={() => setSettingsOpen(false)}
           onSaved={(s, settingsWarnings) => setSnap({ ...snap, settings: s, settingsWarnings })} />

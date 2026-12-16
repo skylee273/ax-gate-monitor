@@ -1,7 +1,9 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Snapshot } from '@ax/shared';
 import type { Conn } from '../api';
 import { MONITOR_POLARITY as P } from '../motion/monitorPolarity';
 import { Num } from '../motion/Num';
+import { tabIndicator } from '../motion/polish';
 import { headerTip, leadText } from './monitorText';
 import { tabsFor, toHash, type ViewId } from '../views/route';
 import { headerClockText, simBadgeText } from '../views/simForm';
@@ -19,6 +21,8 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
   const tip = headerTip(col, disconnected);
   // 결정 #53: 설정 파일의 일부 항목이 범위를 벗어나 서버가 기본값을 썼다
   const warnText = snap ? settingsWarningText(snap.settingsWarnings ?? []) : null;
+  const tabs = tabsFor(col?.mode);
+  const ind = useTabIndicator(view, tabs.map((t) => t.id).join(','));
 
   return (
     <header className="header">
@@ -70,13 +74,46 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
           </svg>
         </button>
       </div>
-      <nav className="tabs" aria-label="화면">
-        {tabsFor(col?.mode).map((v) => (
+      {/* 선택 탭 밑줄(.tab-ind)이 이전 탭에서 새 탭으로 미끄러진다 (E29, step 8-7). 탭 목록은 tabsFor가 정한다 */}
+      <nav className={ind.cls} aria-label="화면" ref={ind.ref}>
+        {tabs.map((v) => (
           <a key={v.id} href={toHash(v.id)} className={v.id === view ? 'tab on' : 'tab'} aria-current={v.id === view ? 'page' : undefined}>
             {v.label}
           </a>
         ))}
+        {ind.pos && <span className="tab-ind" aria-hidden style={{ width: ind.pos.w, transform: `translateX(${ind.pos.x}px)` }} />}
       </nav>
     </header>
   );
+}
+
+/**
+ * 선택 탭 밑줄 위치를 잰다: 선택 탭([aria-current=page])의 화면 좌표 → 탭 줄 안 좌표 (motion/polish.ts tabIndicator, 순수).
+ * 처음 잰 뒤에만 'ready'를 붙여 첫 화면에서 왼쪽 끝부터 미끄러져 오지 않게 한다. 글꼴 · 창 크기가 바뀌면 다시 잰다.
+ * 밑줄을 그리면(has-ind) 탭 자체의 밑줄은 감춘다.
+ */
+function useTabIndicator(view: string, tabKey: string) {
+  const ref = useRef<HTMLElement>(null);
+  const [pos, setPos] = useState<{ x: number; w: number } | null>(null);
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    const nav = ref.current;
+    if (!nav) return;
+    const measure = () => {
+      const on = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      const r = on?.getBoundingClientRect();
+      const next = tabIndicator(r ? { left: r.left, width: r.width } : null, nav.getBoundingClientRect(), nav.scrollLeft);
+      setPos((p) => (p && next && p.x === next.x && p.w === next.w ? p : next));
+    };
+    measure();
+    const raf = requestAnimationFrame(() => setReady(true));
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    ro?.observe(nav);
+    nav.querySelectorAll('.tab').forEach((t) => ro?.observe(t));
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+    };
+  }, [view, tabKey]);
+  return { ref, pos, cls: ['tabs', pos && 'has-ind', ready && 'ind-ready'].filter(Boolean).join(' ') };
 }

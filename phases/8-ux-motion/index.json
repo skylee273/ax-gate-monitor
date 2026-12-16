@@ -47,7 +47,8 @@
     {
       "step": 7,
       "name": "tab-transition-polish",
-      "status": "pending"
+      "status": "completed",
+      "summary": "UI 완료, 문서는 미룸(조정자 지시: 16:00 발표). 모듈: motion/polish.ts(순수 — tabIndicator(탭 rect, 탭 줄 rect, scrollLeft)→{x,w}|null 0.5px 반올림 · nextFocusIndex(count, current, shift) 포커스 가두기 · drawerCloseMs(reduced)=400|0 · segIndex), polish.test.ts 13건. components/Segmented.tsx(<Segmented options value onChange label className/> — aria-pressed, 선택 칸 .seg-thumb가 --seg-i로 미끄러짐, 목록에 없는 값이면 숨김) — 지도 2D|3D(MapViewToggle, .seg.mv-seg) · 더미 데이터 배속 빠른 선택에 적용. Header: 선택 탭 밑줄 .tab-ind(useTabIndicator — [aria-current=page]를 재서 탭 목록 하드코딩 없음, ResizeObserver, 첫 측정 뒤 ind-ready부터 transition). App: 화면 분기를 <div className=view-body key={view}>(display: contents)로 감싸 자식이 view-in(0.2s 페이드 + 6px 떠오름). SettingsDrawer(E28): 오른쪽에서 미끄러짐 + 배경 blur(6px), 닫을 때 .out 애니메이션 뒤 제거, Esc · 배경 · ✕ · 취소 같은 close, Tab 포커스 가둠 · 닫으면 톱니로 포커스 복귀. 3D 기둥 호버 흐림: mapView.ts pillarState(id, selectedId, hover)(테스트 5건) → PillarLayer .pillar-wrap.dim/.on, 투명도는 .pl-col/.pl-top에만(--dim-opacity), 기둥 호버도 연동. 남은 일 정리: 다음 날 숫자 칸 TipCell, 원패킹 그림 3 좁은 화면(≤560px) 번호 목록, fixtureTick이 VOC 집계(건수 · 평시 대비 · 연결 방식 · 구간별 · 연관 %)를 붙은 글과 맞춤(1시간 창, 테스트 3건). CSS: styles.css 끝 '/* === 8-7 마무리 === */' 한 덩어리(.tab-ind · .view-body · drawer · .seg · .oph-read-*), 8-5의 .mv-seg/.mv-thumb 규칙은 .seg.mv-seg로 줄임, 기둥 dim 값 --dim-opacity, .sim-presets .btn 규칙 교체. Playwright(목업 file://, 1440): 밑줄 120ms 중간 x 7→48 · 끝 탭과 일치, 뒤로 가기 동작, 본문 중간 opacity 0.41, 서랍 100ms 중간 tx 260 · blur, 포커스 Tab 60회 서랍 안, Esc/배경 닫힘, 3D 호버 기둥 9개 dim(0.368) · 조상 opacity 없음, VOC 86→87, page error 0. 움직임 줄이기(OS · 서랍 토글): 7개 화면 + 서랍에서 animation 0 · transition 0, 밑줄 즉시, 서랍 즉시 열고 닫힘. 1440배 실서버 60초(관제 2D): fps 48 · p95 33ms · 200ms 넘는 긴 작업 0(최대 76ms), 3D 20초 0(최대 79ms). 미룸: docs/explain/screens.html '화면 움직임 규칙' 절 · 스크린샷 교체, docs/plan.md phase 결과(note 기록)."
     }
   ]
 }

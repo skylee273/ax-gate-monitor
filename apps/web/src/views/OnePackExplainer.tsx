@@ -196,15 +196,13 @@ function FigSplit() {
   );
 }
 
-/** 그림 3: 화면 영역을 줄인 그림 + 화면 숫자 이름(ONEPACK_TERMS)에서 해당 영역으로 화살표 */
-function FigRead() {
-  const m = useId();
-  const labels = HELP_FIGURES.read.labels;
-  const rowY = (i: number) => 24 + i * 40;
+const readRowY = (i: number) => 24 + i * 40;
+
+/** 그림 3의 화면을 줄인 그림 (값은 넣지 않는다). 넓은 그림 · 좁은 그림이 함께 쓴다 */
+function ReadSketch() {
+  const rowY = readRowY;
   return (
-    <svg className="oph-svg read" viewBox="0 0 640 296" role="img" aria-label={`이 화면 숫자 읽는 법: ${labels.map((l) => `${l.term} — ${l.note}`).join('; ')}`}>
-      <ArrowDef id={m} />
-      {/* 화면을 줄인 그림 (값은 넣지 않는다) */}
+    <g>
       <rect x="6" y="4" width="214" height="288" rx="8" className="oph-screen" />
       {/* 0 분할 고객 비율 · 1 늦게 도착한 빌 — 발생 현황 */}
       <text x="16" y="17" className="oph-t s mute">발생 현황</text>
@@ -233,14 +231,52 @@ function FigRead() {
       <rect x="16" y={rowY(6) - 9} width="150" height="18" rx="3" className="oph-blk lite" />
       <rect x="172" y={rowY(6) - 7} width="34" height="14" rx="3" className="oph-chip" />
       <text x="189" y={rowY(6) + 4} className="oph-t c s">추정</text>
-      {/* 이름표 + 화살표 */}
-      {labels.map((l, i) => (
-        <g key={l.term}>
-          <path d={`M258 ${rowY(i)}H${i === 0 ? 86 : 216}`} className="oph-arrow lab" markerEnd={`url(#${m})`} />
-          <text x="266" y={rowY(i) - 2} className="oph-t term">{l.term}</text>
-          <text x="266" y={rowY(i) + 13} className="oph-t s note">{l.note}</text>
-        </g>
-      ))}
-    </svg>
+    </g>
+  );
+}
+
+/**
+ * 그림 3: 화면 영역을 줄인 그림 + 화면 숫자 이름(ONEPACK_TERMS)에서 해당 영역으로 화살표.
+ * 좁은 화면(560px 이하)에서는 640 폭 그림을 줄이면 글자가 너무 작아져서(step 8-7), 줄인 화면 그림에 번호만 달고
+ * 이름 · 설명은 그림 아래 번호 목록(글자 크기 그대로)으로 보여 준다. 어느 쪽이 보일지는 CSS가 정한다.
+ */
+function FigRead() {
+  const m = useId();
+  const labels = HELP_FIGURES.read.labels;
+  const rowY = readRowY;
+  return (
+    <>
+      <svg className="oph-svg read oph-read-wide" viewBox="0 0 640 296" role="img" aria-label={`이 화면 숫자 읽는 법: ${labels.map((l) => `${l.term} — ${l.note}`).join('; ')}`}>
+        <ArrowDef id={m} />
+        <ReadSketch />
+        {/* 이름표 + 화살표 */}
+        {labels.map((l, i) => (
+          <g key={l.term}>
+            <path d={`M258 ${rowY(i)}H${i === 0 ? 86 : 216}`} className="oph-arrow lab" markerEnd={`url(#${m})`} />
+            <text x="266" y={rowY(i) - 2} className="oph-t term">{l.term}</text>
+            <text x="266" y={rowY(i) + 13} className="oph-t s note">{l.note}</text>
+          </g>
+        ))}
+      </svg>
+      <div className="oph-read-narrow">
+        <svg className="oph-svg" viewBox="0 0 252 296" aria-hidden="true">
+          <ReadSketch />
+          {labels.map((l, i) => (
+            <g key={l.term} className="oph-num">
+              <circle cx="238" cy={rowY(i)} r="9" />
+              <text x="238" y={rowY(i) + 4} className="oph-t c">{i + 1}</text>
+            </g>
+          ))}
+        </svg>
+        <ol className="oph-read-list" aria-label="이 화면 숫자 읽는 법">
+          {labels.map((l) => (
+            <li key={l.term}>
+              <b>{l.term}</b>
+              <span>{l.note}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </>
   );
 }

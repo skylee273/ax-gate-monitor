@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DUR_VIEW_MS, MAP_VIEW_KEY, maxCount, PILLAR_MAX, PILLAR_MIN, pillarHeight, readMapView, screenToFloor, SPIN_DEG, TILT_DEG, writeMapView } from './mapView';
+import { DUR_VIEW_MS, MAP_VIEW_KEY, maxCount, PILLAR_MAX, PILLAR_MIN, pillarHeight, pillarState, readMapView, screenToFloor, SPIN_DEG, TILT_DEG, writeMapView } from './mapView';
 
 /** 메모리 저장소 (localStorage 대역) */
 function mem(init: Record<string, string> = {}) {
@@ -110,5 +110,27 @@ describe('3D 기울임 값 — styles.css 8-5 블록과 같은 값', () => {
     expect(block).toMatch(/--map-tilt:\s*52deg;/);
     expect(block).toMatch(/--map-spin:\s*-20deg;/);
     expect(block).toMatch(/--dur-view:\s*0\.6s;/);
+  });
+});
+
+describe('3D 기둥 강조 — 마커와 같은 호버 · 선택 연동 (step 8-7)', () => {
+  it('아무것도 없으면 흐림 · 강조 없음', () => {
+    expect(pillarState('gT1E', null, null)).toEqual({ dim: false, on: false });
+  });
+  it('히트맵 행처럼 여러 구간을 올리면: 그 구간들 on, 나머지 dim', () => {
+    const hover = { clusters: ['gT1E', 'gT2'] as const };
+    expect(pillarState('gT2', null, hover)).toEqual({ dim: false, on: true });
+    expect(pillarState('shop', null, hover)).toEqual({ dim: true, on: false });
+  });
+  it('마커 하나를 올리면 그 기둥만 진하게', () => {
+    expect(pillarState('gT1W', null, { cluster: 'gT1W' })).toEqual({ dim: false, on: true });
+    expect(pillarState('gT1E', null, { cluster: 'gT1W' })).toEqual({ dim: true, on: false });
+  });
+  it('선택된 구간이 있으면 나머지는 호버와 상관없이 흐림, 선택된 것은 흐리지 않음', () => {
+    expect(pillarState('gT1E', 'gT1W', null)).toEqual({ dim: true, on: false });
+    expect(pillarState('gT1W', 'gT1W', null)).toEqual({ dim: false, on: false });
+  });
+  it('구간 차원이 없는 호버(인도장 예측 시각 등)는 관계 없음 — 흐리지 않음', () => {
+    expect(pillarState('gT1E', null, { hour: 14 })).toEqual({ dim: false, on: false });
   });
 });

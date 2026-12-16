@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CLUSTERS, DEFAULT_SETTINGS, GATES, SETTINGS_RANGE, STAGES, type ClusterId, type GateCode, type SettingRange, type Settings } from '@ax/shared';
 import { clearAdminToken, isSendableToken, readAdminToken, tokenErrorText, writeAdminToken } from '../adminToken';
 import { api, ApiError, isFixture } from '../api';
-import { useReduceMotionToggle } from '../motion/hooks';
+import { useReducedMotion, useReduceMotionToggle } from '../motion/hooks';
+import { drawerCloseMs, nextFocusIndex } from '../motion/polish';
 import { C } from '../theme';
 
 /**
@@ -173,11 +174,38 @@ export function SettingsDrawer({ initial, warnings: initialWarnings, onClose, on
     if (isFixture()) return;
     api.getSettings().then(({ settingsWarnings, ...s }) => { setBase(s); setForm(toForm(s)); setWarnings(settingsWarnings ?? []); }).catch(() => {});
   }, []);
+  // 서랍(E28, step 8-7): 오른쪽에서 미끄러져 들어오고 뒤는 연하게 흐려진다. 닫을 때는 미끄러져 나간 뒤(--dur-base) 화면에서 뗀다
+  // (움직임 줄이기면 바로). 배경 클릭 · Esc · ✕ · 취소 모두 같은 닫기
+  const reduced = useReducedMotion();
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<number | null>(null);
+  const close = useCallback(() => {
+    if (closeTimer.current != null) return;
+    setClosing(true);
+    closeTimer.current = window.setTimeout(onClose, drawerCloseMs(reduced));
+  }, [onClose, reduced]);
+  useEffect(() => () => { if (closeTimer.current != null) window.clearTimeout(closeTimer.current); }, []);
   useEffect(() => {
-    const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const h = (e: KeyboardEvent) => e.key === 'Escape' && close();
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [onClose]);
+  }, [close]);
+  // 포커스를 서랍 안에 가둔다: 열면 서랍으로, Tab · Shift+Tab은 끝에서 반대쪽 끝으로 (motion/polish.ts nextFocusIndex), 닫으면 연 단추로 돌려준다
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    panel.current?.focus({ preventScroll: true });
+    return () => before?.focus?.({ preventScroll: true });
+  }, []);
+  const trapTab = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab' || !panel.current) return;
+    const items = [...panel.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => el.offsetParent !== null || el === document.activeElement);
+    const next = nextFocusIndex(items.length, items.indexOf(document.activeElement as HTMLElement), e.shiftKey);
+    if (next == null) return;
+    e.preventDefault();
+    items[next].focus();
+  };
 
   const save = async () => {
     const s = fromForm(form, base);
@@ -194,7 +222,7 @@ export function SettingsDrawer({ initial, warnings: initialWarnings, onClose, on
       const { settingsWarnings, ...saved } = isFixture() ? { ...s, settingsWarnings: [] } : await api.putSettings(s, token);
       if (askToken && !isFixture()) writeAdminToken(typed);
       onSaved(saved, settingsWarnings ?? []);
-      onClose();
+      close();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         // 서버가 관리 비밀번호를 요구한다: 입력 칸을 보여 주고, 통하지 않은 값은 버린다
@@ -235,14 +263,14 @@ export function SettingsDrawer({ initial, warnings: initialWarnings, onClose, on
   const setGate = (g: GateCode, patch: Partial<Form['gates'][GateCode]>) => set({ gates: { ...form.gates, [g]: { ...form.gates[g], ...patch } } });
 
   return (
-    <div className="drawer-bg" onClick={onClose}>
-      <div className="drawer" role="dialog" aria-modal="true" aria-label="정체 기준 설정" onClick={(e) => e.stopPropagation()}>
+    <div className={closing ? 'drawer-bg out' : 'drawer-bg'} onClick={close}>
+      <div className="drawer" role="dialog" aria-modal="true" aria-label="정체 기준 설정" tabIndex={-1} ref={panel} onKeyDown={trapTab} onClick={(e) => e.stopPropagation()}>
         <header>
           <div className="col" style={{ gap: 2 }}>
             <span style={{ fontSize: 16, fontWeight: 700 }}>정체 기준 설정</span>
             <span style={{ fontSize: 11, color: C.muted }}>저장 즉시 모든 사용자 화면의 정체 판정에 반영됩니다.</span>
           </div>
-          <button className="btn" onClick={onClose} aria-label="닫기">✕</button>
+          <button className="btn" onClick={close} aria-label="닫기">✕</button>
         </header>
         {warningText && (
           <div className="set-warn" role="alert" data-testid="settings-warning" title={`기본값을 쓴 항목: ${warnings.join(', ')}`}>
@@ -325,7 +353,7 @@ export function SettingsDrawer({ initial, warnings: initialWarnings, onClose, on
           <section className="col">
             <span className="ttl" style={{ marginBottom: 4 }}>받는 자료</span>
             <span className="set-note">Gateway에서 받아야 하는 테이블 관계(ERD)와 API 목록</span>
-            <a className="btn dc-link" href="#/data" onClick={onClose}>받는 자료 · API 보기</a>
+            <a className="btn dc-link" href="#/data" onClick={close}>받는 자료 · API 보기</a>
           </section>
         </div>
         {askToken && (
@@ -349,7 +377,7 @@ export function SettingsDrawer({ initial, warnings: initialWarnings, onClose, on
           <button className="btn" onClick={() => { setForm(toForm(DEFAULT_SETTINGS)); setErr(null); }}>기본값으로</button>
           {err && <span className="err" style={{ flex: 1 }}>{err}</span>}
           <span style={{ flex: err ? 0 : 1 }} />
-          <button className="btn" onClick={onClose}>취소</button>
+          <button className="btn" onClick={close}>취소</button>
           <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? '저장 중…' : '저장'}</button>
         </footer>
       </div>

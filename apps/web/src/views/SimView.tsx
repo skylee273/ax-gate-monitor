@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GATES, SIM_CONFIG_RANGE, WEEKDAYS, WEEKDAY_LABEL, isDefaultSimConfig, type GateCode, type SimConfig, type SimConfigState, type Snapshot } from '@ax/shared';
 import { clearAdminToken, isSendableToken, readAdminToken, tokenErrorText, writeAdminToken } from '../adminToken';
 import { api, ApiError } from '../api';
+import { Segmented } from '../components/Segmented';
 import { nextDayDateText } from './forecastText';
 import {
   SPEED_PRESETS, bundleSum, changesOf, errorText, errorsFor, fromForm, pctText, scenarioLabel, simClockText, simProgressText, statusPollMs, toForm, weekPreset,
@@ -287,12 +288,9 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
             <input type="time" aria-label="시작 시각" aria-invalid={bad('start') || undefined} value={form.start} onChange={(e) => set({ start: e.target.value })} />
           </label>
           {field('speed', '배속', `1 = 실시간 · 1440 = 하루 1분 · ${R.speed.min}~${num(R.speed.max)} · 기본 ${d.speed}`, form.speed, '배', (v) => set({ speed: v }), { min: R.speed.min, max: R.speed.max })}
-          <div className="sim-presets" role="group" aria-label="배속 빠른 선택">
-            {SPEED_PRESETS.map((v) => (
-              <button key={v} type="button" className={form.speed === String(v) ? 'btn on' : 'btn'} aria-pressed={form.speed === String(v)} onClick={() => set({ speed: String(v) })}>
-                ×{num(v)}
-              </button>
-            ))}
+          <div className="sim-presets">
+            {/* 앱 공용 세그먼트 단추 (step 8-7). 직접 입력한 배속이 목록에 없으면 선택 칸을 숨긴다 */}
+            <Segmented options={SPEED_PRESETS.map((v) => ({ value: String(v), label: `×${num(v)}` }))} value={form.speed} onChange={(v) => set({ speed: v })} label="배속 빠른 선택" />
           </div>
           {field('days', '기간(일)', `1 = 그날 하루만 · ${R.days.min}~${R.days.max} · 자정마다 다음 날로 · 기본 ${d.days}`, form.days, '일', (v) => set({ days: v }), { min: R.days.min, max: R.days.max, step: 1 })}
           {field('seed', '시드', '비우면 날짜 시드 · 같은 시드면 같은 하루', form.seed, '', (v) => set({ seed: v }), { min: 1, step: 1, placeholder: '날짜 시드' })}
