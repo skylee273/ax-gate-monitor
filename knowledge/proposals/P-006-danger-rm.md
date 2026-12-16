@@ -1,12 +1,13 @@
 ---
 id: P-006
 title: 반복되는 문제 `danger-rm`를 지식 항목으로 만들기
-status: proposed
+status: applied
 kind: 새 항목
 key: danger-rm
 item: 
 created: 2026-12-16
-decided_by:
+decided_by: 사용자 (2026-12-16)
+applied: 2026-12-16 K-012 신설 (임시 파일은 scratchpad, 통째 삭제 재시도 금지)
 ---
 
 ## 근거 (로그에서 2번)

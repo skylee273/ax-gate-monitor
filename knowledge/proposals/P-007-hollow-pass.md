@@ -1,12 +1,13 @@
 ---
 id: P-007
 title: K-002 `hollow-pass`가 항목을 만든 뒤에도 반복 — 장치로 강화
-status: proposed
+status: applied
 kind: 강화
 key: hollow-pass
 item: K-002
 created: 2026-12-16
-decided_by:
+decided_by: 사용자 (2026-12-16) 장치 강화 없이 K-002 근거만 보강
+applied: 2026-12-16 K-002 근거에 두 사례 추가, 장치 강화 없음
 ---
 
 ## 근거 (로그에서 2번)

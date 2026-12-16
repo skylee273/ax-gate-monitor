@@ -66,6 +66,7 @@
 | `knowledge` | `knowledge.py` (자동) |
 
 `key`가 반복을 세는 단위다. 같은 종류의 문제에는 같은 키를 쓴다 (`knowledge/INDEX.md`에서 먼저 찾는다).
+작업자가 지시대로 남기는 "문서와 다르게 함 · 문서에 없어 정함" 기록은 `spec-deviation`으로 남긴다. 막힘 · 실패는 이 키로 남기지 않는다 (K-013).
 집계는 `python3 scripts/review/log.py summary`.
 
 ## 지식 DB와 재귀적 개선

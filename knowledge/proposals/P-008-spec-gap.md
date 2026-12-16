@@ -1,12 +1,13 @@
 ---
 id: P-008
 title: K-001 `spec-gap`가 항목을 만든 뒤에도 반복 — 장치로 강화
-status: proposed
+status: applied
 kind: 강화
 key: spec-gap
 item: K-001
 created: 2026-12-16
-decided_by:
+decided_by: 사용자 (2026-12-16) 키 분리(작업자 기록은 spec-deviation) + step 작성 규칙에 경계 처리 추가
+applied: 2026-12-16 K-013 신설(spec-deviation, 막힘 · 실패는 이 키로 남기지 않음), K-001 · review/README.md 갱신, harness.md 작성 규칙 8. 작업자 자기 기록을 집계에서 빼는 것은 승인 범위 밖이라 반영하지 않음 — 사용자 확인 대기
 ---
 
 ## 근거 (로그에서 21번)

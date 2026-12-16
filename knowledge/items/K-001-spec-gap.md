@@ -17,7 +17,7 @@ step 문서가 '이미 있다'고 가정한 파일 · 필드가 실제로는 없
 - 없는 것을 발견한 step은 추측으로 만들지 말고 blocked로 끝낸다 (이번에도 그렇게 해서 잘못된 구현을 피했다).
 
 - pending step의 "읽어야 할 파일"은 커밋할 때 `scripts/review/check_steps.py`가 확인한다 (제안 P-003으로 강화).
-- 구현이 step 문서와 달라지면 `log.py add --type deviation --key spec-gap`으로 남기고 step의 summary에 이유를 적는다. 이 부분은 장치가 아니라 검토 에이전트가 본다.
+- 구현이 step 문서와 달라지거나 문서에 없어 직접 정한 것은 `spec-gap`이 아니라 `spec-deviation`으로 남긴다 (K-013, 제안 P-008).
 
 ## 근거
 - 3-agent-pipeline step 11: 피드에 VOC 급증 값이 없어 blocked → step 1에 `context.vocBadgeMin/vocSpikeRatio`, `clusters[].voc.{count1h, baseline}` 추가로 해결

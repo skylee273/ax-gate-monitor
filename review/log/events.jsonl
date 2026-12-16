@@ -125,3 +125,16 @@
 {"ts": "2026-12-16T09:14:02+09:00", "type": "knowledge", "key": "spec-gap", "summary": "제안 P-008: 강화 `spec-gap` (21번)", "proposal": "P-008"}
 {"ts": "2026-12-16T09:14:02+09:00", "type": "knowledge", "key": "threshold-lowered", "summary": "제안 P-009: 강화 `threshold-lowered` (2번)", "proposal": "P-009"}
 {"ts": "2026-12-16T09:14:07+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 7}
+{"ts": "2026-12-16T09:18:21+09:00", "type": "knowledge", "key": "check-fail", "summary": "P-005 rejected — 사용자", "proposal": "P-005"}
+{"ts": "2026-12-16T09:18:21+09:00", "type": "knowledge", "key": "danger-rm", "summary": "P-006 approved — 사용자", "proposal": "P-006"}
+{"ts": "2026-12-16T09:18:21+09:00", "type": "knowledge", "key": "hollow-pass", "summary": "P-007 approved — 사용자", "proposal": "P-007"}
+{"ts": "2026-12-16T09:18:22+09:00", "type": "knowledge", "key": "spec-gap", "summary": "P-008 approved — 사용자", "proposal": "P-008"}
+{"ts": "2026-12-16T09:18:22+09:00", "type": "knowledge", "key": "threshold-lowered", "summary": "P-009 rejected — 사용자", "proposal": "P-009"}
+{"ts": "2026-12-16T09:18:27+09:00", "type": "risk-touch", "key": "risk-touch", "summary": "scripts/review/test_review.py", "session": "76742a29-b22", "file": "scripts/review/test_review.py"}
+{"ts": "2026-12-16T09:19:06+09:00", "type": "note", "key": "threshold-lowered", "summary": "사용자 승인(2026-12-16): 4-onepack-split step 0의 시뮬레이터 1건 고객 비율 테스트 기준 재정의(빌 기준 30~60% + 고객 기준 60~80%)와 고객 묶음 크기 분포 유지. 제안 P-009는 기각(장치 그대로)."}
+{"ts": "2026-12-16T09:19:06+09:00", "type": "knowledge", "key": "danger-rm", "summary": "P-006 반영: K-012 신설 (임시 파일은 scratchpad, 통째 삭제 재시도 금지)", "proposal": "P-006"}
+{"ts": "2026-12-16T09:19:06+09:00", "type": "knowledge", "key": "hollow-pass", "summary": "P-007 반영: K-002 근거에 두 사례 추가, 장치 강화 없음", "proposal": "P-007"}
+{"ts": "2026-12-16T09:19:06+09:00", "type": "knowledge", "key": "spec-gap", "summary": "P-008 반영: K-013 신설(spec-deviation), knowledge.py SELF_REPORT_KEYS + 테스트, K-001 · review/README.md 갱신, harness.md 작성 규칙 8", "proposal": "P-008"}
+{"ts": "2026-12-16T09:20:31+09:00", "type": "review", "key": "review", "summary": "지식 제안 반영(P-006 · 007 · 008) 검토. 작업자 자기 기록(spec-deviation)을 제안 집계에서 빼는 변경은 장치를 약하게 하고 사용자 승인 범위(키 분리) 밖이라 되돌렸다 — knowledge.py · 테스트 변경 없음, K-013에 '막힘 · 실패는 이 키로 남기지 않음' 추가. 남은 기록만: 집계 제외를 다시 넣는다면 type == deviation으로 좁히고 log.py review → find_proposals 끝까지 도는 테스트를 둘 것, 사용자 확인 대기.", "verdict": "issues", "files": ["scripts/review/knowledge.py", "scripts/review/test_review.py"], "hashes": {"scripts/review/knowledge.py": "0e94eca835bd750b", "scripts/review/test_review.py": "557b6541381a53fa"}, "fixed": 1, "remaining": 2}
+{"ts": "2026-12-16T09:20:31+09:00", "type": "deviation", "key": "review-bypass-risk", "summary": "검토에서 발견: review-bypass-risk", "source": "review"}
+{"ts": "2026-12-16T09:20:31+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 14}

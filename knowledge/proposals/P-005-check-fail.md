@@ -1,12 +1,12 @@
 ---
 id: P-005
 title: 반복되는 문제 `check-fail`를 지식 항목으로 만들기
-status: proposed
+status: rejected
 kind: 새 항목
 key: check-fail
 item: 
 created: 2026-12-16
-decided_by:
+decided_by: 사용자 (2026-12-16) 같은 원인(runSeeds 테스트 5초 제한) 2회, 제한 시간 명시로 이미 고침
 ---
 
 ## 근거 (로그에서 2번)

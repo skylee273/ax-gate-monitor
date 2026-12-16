@@ -1,12 +1,12 @@
 ---
 id: P-009
 title: K-005 `threshold-lowered`가 항목을 만든 뒤에도 반복 — 장치로 강화
-status: proposed
+status: rejected
 kind: 강화
 key: threshold-lowered
 item: K-005
 created: 2026-12-16
-decided_by:
+decided_by: 사용자 (2026-12-16) 장치 그대로. step 0의 1건 고객 비율 기준 재정의와 시뮬레이터 묶음 크기 유지를 승인
 ---
 
 ## 근거 (로그에서 2번)

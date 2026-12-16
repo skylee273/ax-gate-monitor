@@ -16,6 +16,8 @@
 | [K-008](items/K-008-bypass-permissions.md) | 권한 우회 실행은 하지 않는다 | 작업, 장치 설계 | 테스트 (scripts/test_execute.py), 문서 | bypass-permissions |
 | [K-010](items/K-010-guard-false-positive.md) | 차단 장치는 명령 문자열 전체를 본다 — 위험 명령을 글자로만 담아도 막힌다 | 작업, 장치 설계 | 테스트 | guard-false-positive |
 | [K-011](items/K-011-usage-limit.md) | 사용량 한도로 끊긴 작업은 새로 시작하지 말고 이어서 한다 | 작업, 장치 설계 | 설정, hook | usage-limit |
+| [K-012](items/K-012-danger-rm.md) | 임시 파일은 scratchpad에 두고 통째로 지우지 않는다 | 작업 | hook (scripts/review/hooks.py pre-bash), 문서 | danger-rm |
+| [K-013](items/K-013-spec-deviation.md) | 문서와 다르게 했거나 문서에 없어 정한 것은 spec-deviation으로 남긴다 | step 작성, 작업, 검토 | 문서, 검토 에이전트 | spec-deviation |
 
 ## 관찰 중 · 폐기
 
@@ -23,11 +25,7 @@
 
 ## 제안 (승인 대기)
 
-- [P-005](proposals/P-005-check-fail.md) 반복되는 문제 `check-fail`를 지식 항목으로 만들기
-- [P-006](proposals/P-006-danger-rm.md) 반복되는 문제 `danger-rm`를 지식 항목으로 만들기
-- [P-007](proposals/P-007-hollow-pass.md) K-002 `hollow-pass`가 항목을 만든 뒤에도 반복 — 장치로 강화
-- [P-008](proposals/P-008-spec-gap.md) K-001 `spec-gap`가 항목을 만든 뒤에도 반복 — 장치로 강화
-- [P-009](proposals/P-009-threshold-lowered.md) K-005 `threshold-lowered`가 항목을 만든 뒤에도 반복 — 장치로 강화
+- 없음
 
 ## 제안 (결정됨)
 
@@ -35,3 +33,8 @@
 - [P-002](proposals/P-002-guard-false-positive.md) 반복되는 문제 `guard-false-positive`를 지식 항목으로 만들기 — applied
 - [P-003](proposals/P-003-spec-gap.md) K-001 `spec-gap`가 항목을 만든 뒤에도 반복 — 장치로 강화 — applied
 - [P-004](proposals/P-004-usage-limit.md) 반복되는 문제 `usage-limit`를 지식 항목으로 만들기 — applied
+- [P-005](proposals/P-005-check-fail.md) 반복되는 문제 `check-fail`를 지식 항목으로 만들기 — rejected
+- [P-006](proposals/P-006-danger-rm.md) 반복되는 문제 `danger-rm`를 지식 항목으로 만들기 — applied
+- [P-007](proposals/P-007-hollow-pass.md) K-002 `hollow-pass`가 항목을 만든 뒤에도 반복 — 장치로 강화 — applied
+- [P-008](proposals/P-008-spec-gap.md) K-001 `spec-gap`가 항목을 만든 뒤에도 반복 — 장치로 강화 — applied
+- [P-009](proposals/P-009-threshold-lowered.md) K-005 `threshold-lowered`가 항목을 만든 뒤에도 반복 — 장치로 강화 — rejected
