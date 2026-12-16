@@ -1,0 +1,202 @@
+/**
+ * 시뮬레이터(Mock Gateway) 설정: 타입 · 기본값 · 범위 검사.
+ * 웹(더미 데이터 화면) · 서버(설정 전달) · Mock Gateway(하루 만들기)가 함께 쓴다.
+ *
+ * 이 값들은 더미 데이터를 만드는 시뮬레이터 전용 가정값이다. 운영 기준값(Settings)이 아니며,
+ * 특히 gateOps(시뮬레이터가 흉내 내는 현장 창구 운영)는 예측이 가정하는 창구 수(Settings.gates)와 별개다.
+ * CRITICAL: DEFAULT_SIM_CONFIG는 시뮬레이터 코드의 기존 상수와 같아야 한다. 바꾸면 예측 검증(backtest)과 테스트 고정값이 달라진다.
+ */
+import { GATES, type GateCode } from './clusters.js';
+import { formatDbTime, parseDbTime } from './time.js';
+
+export type ScenarioId = 'dispatchT1' | 'onePackBatch' | 'customsSlow' | 'gateT1EStaff' | 'shuttleCon';
+
+export interface SimScenario {
+  id: ScenarioId;
+  label: string;
+  /** 시작 · 종료 (당일 HH:MM, from < to) */
+  from: string;
+  to: string;
+  enabled: boolean;
+}
+
+export interface SimGateOps { counters: number; perCounterPerHour: number }
+
+export interface SimConfig {
+  /** YYYYMMDD. null이면 Mock Gateway를 띄운 날(KST 오늘) */
+  date: string | null;
+  /** 적용(또는 기동) 순간의 시뮬레이터 시각 HH:MM */
+  start: string;
+  /** 배속 (1 = 실시간) */
+  speed: number;
+  /** 실황 난수 시드. null이면 날짜 시드(YYYYMMDD 숫자) */
+  seed: number | null;
+  scenarios: SimScenario[];
+  /** 판매량 배율 (1 = 지금) */
+  salesScale: number;
+  /** 운항 지연 비율 (0.1 = 10%) */
+  flightDelayRate: number;
+  /** 시뮬레이터가 흉내 내는 인도장 실제 창구 운영 (예측 가정값 Settings.gates와 별개) */
+  gateOps: Record<GateCode, SimGateOps>;
+  /** 분할 도착 확률: 원패킹 일괄 처리 시간대 · 그 밖 */
+  split: { onePackBatch: number; other: number };
+  /** 고객 1명의 빌 수를 뽑는 분포(%): 1건 · 2~3건 · 4~8건 · 9~15건. 합 100 */
+  bundleSize: { one: number; twoToThree: number; fourToEight: number; ninePlus: number };
+}
+
+export const SCENARIO_IDS: readonly ScenarioId[] = ['dispatchT1', 'onePackBatch', 'customsSlow', 'gateT1EStaff', 'shuttleCon'];
+
+/** 시뮬레이터 기본 설정 — 기존 시뮬레이터 상수와 같은 값 (현장 확인 전 임시값) */
+export const DEFAULT_SIM_CONFIG: SimConfig = {
+  date: null,
+  start: '15:20',
+  speed: 1,
+  seed: null,
+  scenarios: [
+    { id: 'dispatchT1', label: '통물→T1 보세운송 배차 간격 20분 → 45분 (소형 차량 대체, 적재 34 → 16건)', from: '13:20', to: '15:40', enabled: true },
+    { id: 'onePackBatch', label: '통합물류센터 원패킹 일괄 처리 (처리시간 2.4배)', from: '13:50', to: '15:10', enabled: true },
+    { id: 'customsSlow', label: '세관 면장확정 처리 지연 (1.5배)', from: '13:00', to: '14:30', enabled: true },
+    { id: 'gateT1EStaff', label: 'T1 인도장 동 접수·인도 인력 부족', from: '14:30', to: '16:00', enabled: true },
+    { id: 'shuttleCon', label: '탑승동 셔틀트레인 연계 지연 (+6분)', from: '13:40', to: '15:20', enabled: true },
+  ],
+  salesScale: 1,
+  flightDelayRate: 0.1,
+  gateOps: {
+    T1E: { counters: 6, perCounterPerHour: 40 },
+    T1W: { counters: 4, perCounterPerHour: 40 },
+    CON: { counters: 3, perCounterPerHour: 40 },
+    T2: { counters: 5, perCounterPerHour: 40 },
+  },
+  split: { onePackBatch: 0.3, other: 0.05 },
+  bundleSize: { one: 45, twoToThree: 35, fourToEight: 17, ninePlus: 3 },
+};
+
+export interface SimRange { min: number; max: number; int: boolean }
+
+/** 입력 허용 범위 — 시뮬레이터 전용 임시값 (운영 기준값이 아니다) */
+export const SIM_CONFIG_RANGE = {
+  speed: { min: 1, max: 60, int: false },
+  salesScale: { min: 0.2, max: 3, int: false },
+  flightDelayRate: { min: 0, max: 0.5, int: false },
+  counters: { min: 1, max: 30, int: true },
+  perCounterPerHour: { min: 5, max: 200, int: false },
+  splitProb: { min: 0, max: 1, int: false },
+  bundlePct: { min: 0, max: 100, int: false },
+} as const satisfies Record<string, SimRange>;
+
+/** 시드 범위: 1 ~ 2^31−1 정수 */
+const SEED_MAX = 2 ** 31 - 1;
+/** 묶음 비율 합 허용 오차 (%) */
+const BUNDLE_SUM_TOLERANCE = 0.01;
+const BUNDLE_KEYS = ['one', 'twoToThree', 'fourToEight', 'ninePlus'] as const;
+const GATE_CODES = Object.keys(GATES) as GateCode[];
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const hmMin = (hm: string) => +hm.slice(0, 2) * 60 + +hm.slice(3, 5);
+
+/** 실제 있는 날짜의 YYYYMMDD인가 (KST 달력) */
+function isRealDate(s: string): boolean {
+  return /^\d{8}$/.test(s) && formatDbTime(parseDbTime(s), 8) === s;
+}
+
+/**
+ * 원본 입력을 검사해 SimConfig로 돌려준다. 모든 필드가 있어야 하고, 모르는 필드는 버린다.
+ * 오류는 "필드 경로: 이유" 한국어 문장 목록. 입력을 바꾸지 않는 순수 함수.
+ */
+export function validateSimConfig(raw: unknown): { ok: true; config: SimConfig } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  if (!isObj(raw)) return { ok: false, errors: ['설정: 객체여야 합니다'] };
+
+  const num = (v: unknown, path: string, r: SimRange): number => {
+    if (typeof v !== 'number' || !Number.isFinite(v)) {
+      errors.push(`${path}: 숫자여야 합니다`);
+      return Number.NaN;
+    }
+    if (r.int && !Number.isInteger(v)) errors.push(`${path}: 정수여야 합니다 (받은 값 ${v})`);
+    if (v < r.min || v > r.max) errors.push(`${path}: ${r.min}~${r.max} 사이여야 합니다 (받은 값 ${v})`);
+    return v;
+  };
+  const hm = (v: unknown, path: string): string => {
+    if (typeof v !== 'string' || !HM_RE.test(v)) {
+      errors.push(`${path}: 00:00~23:59의 HH:MM 형식이어야 합니다`);
+      return '';
+    }
+    return v;
+  };
+  const obj = (v: unknown, path: string): Record<string, unknown> | null => {
+    if (!isObj(v)) errors.push(`${path}: 객체여야 합니다`);
+    return isObj(v) ? v : null;
+  };
+
+  // 시간
+  let date: string | null = null;
+  if (raw.date === null) date = null;
+  else if (typeof raw.date === 'string' && isRealDate(raw.date)) date = raw.date;
+  else errors.push('date: 실제 있는 날짜의 YYYYMMDD이거나 null이어야 합니다');
+  const start = hm(raw.start, 'start');
+  const speed = num(raw.speed, 'speed', SIM_CONFIG_RANGE.speed);
+  let seed: number | null = null;
+  if (raw.seed === null) seed = null;
+  else if (typeof raw.seed === 'number' && Number.isInteger(raw.seed) && raw.seed >= 1 && raw.seed <= SEED_MAX) seed = raw.seed;
+  else errors.push(`seed: null이거나 1~${SEED_MAX} 사이의 정수여야 합니다`);
+
+  // 정체 시나리오
+  const scenarios: SimScenario[] = [];
+  if (!Array.isArray(raw.scenarios)) errors.push('scenarios: 배열이어야 합니다');
+  else {
+    if (raw.scenarios.length !== SCENARIO_IDS.length) errors.push(`scenarios: ${SCENARIO_IDS.length}개여야 합니다 (받은 개수 ${raw.scenarios.length})`);
+    raw.scenarios.forEach((s, i) => {
+      const path = `scenarios[${i}]`;
+      const o = obj(s, path);
+      if (!o) return;
+      const id = o.id;
+      if (typeof id !== 'string' || !(SCENARIO_IDS as readonly string[]).includes(id)) errors.push(`${path}.id: ${SCENARIO_IDS.join(' · ')} 중 하나여야 합니다`);
+      if (typeof o.label !== 'string') errors.push(`${path}.label: 문자열이어야 합니다`);
+      const from = hm(o.from, `${path}.from`);
+      const to = hm(o.to, `${path}.to`);
+      if (from && to && hmMin(from) >= hmMin(to)) errors.push(`${path}: 시작 시각(${from})이 종료 시각(${to})보다 앞서야 합니다`);
+      if (typeof o.enabled !== 'boolean') errors.push(`${path}.enabled: true 또는 false여야 합니다`);
+      scenarios.push({ id: id as ScenarioId, label: o.label as string, from, to, enabled: o.enabled as boolean });
+    });
+    const ids = raw.scenarios.map((s) => (isObj(s) ? s.id : undefined));
+    const dup = SCENARIO_IDS.filter((id) => ids.filter((x) => x === id).length > 1);
+    const missing = SCENARIO_IDS.filter((id) => !ids.includes(id));
+    if (dup.length) errors.push(`scenarios: 같은 시나리오가 두 번 이상 있습니다 (${dup.join(', ')})`);
+    if (missing.length) errors.push(`scenarios: 빠진 시나리오가 있습니다 (${missing.join(', ')})`);
+  }
+
+  // 물량 · 운항 · 창구
+  const salesScale = num(raw.salesScale, 'salesScale', SIM_CONFIG_RANGE.salesScale);
+  const flightDelayRate = num(raw.flightDelayRate, 'flightDelayRate', SIM_CONFIG_RANGE.flightDelayRate);
+  const gateOps = {} as Record<GateCode, SimGateOps>;
+  const go = obj(raw.gateOps, 'gateOps');
+  if (go) {
+    for (const g of GATE_CODES) {
+      const o = obj(go[g], `gateOps.${g}`);
+      if (!o) continue;
+      gateOps[g] = {
+        counters: num(o.counters, `gateOps.${g}.counters`, SIM_CONFIG_RANGE.counters),
+        perCounterPerHour: num(o.perCounterPerHour, `gateOps.${g}.perCounterPerHour`, SIM_CONFIG_RANGE.perCounterPerHour),
+      };
+    }
+  }
+
+  // 원패킹 분할
+  const sp = obj(raw.split, 'split');
+  const split = sp
+    ? { onePackBatch: num(sp.onePackBatch, 'split.onePackBatch', SIM_CONFIG_RANGE.splitProb), other: num(sp.other, 'split.other', SIM_CONFIG_RANGE.splitProb) }
+    : { onePackBatch: Number.NaN, other: Number.NaN };
+  const bs = obj(raw.bundleSize, 'bundleSize');
+  const bundleSize = { one: Number.NaN, twoToThree: Number.NaN, fourToEight: Number.NaN, ninePlus: Number.NaN };
+  if (bs) {
+    const before = errors.length;
+    for (const k of BUNDLE_KEYS) bundleSize[k] = num(bs[k], `bundleSize.${k}`, SIM_CONFIG_RANGE.bundlePct);
+    const sum = BUNDLE_KEYS.reduce((s, k) => s + bundleSize[k], 0);
+    // 각 항목이 올바를 때만 합을 본다 (같은 원인으로 오류가 두 번 나지 않게)
+    if (errors.length === before && Math.abs(sum - 100) > BUNDLE_SUM_TOLERANCE) errors.push(`bundleSize: 비율의 합이 100이어야 합니다 (받은 합 ${Math.round(sum * 100) / 100})`);
+  }
+
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, config: { date, start, speed, seed, scenarios, salesScale, flightDelayRate, gateOps, split, bundleSize } };
+}

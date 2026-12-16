@@ -4,3 +4,4 @@ export * from './clusters.js';
 export * from './types.js';
 export * from './time.js';
 export * from './levels.js';
+export * from './sim.js';

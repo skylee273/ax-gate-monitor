@@ -12,8 +12,8 @@
  *   분할은 도착 시각만 다르게 만든다. 인도 · 미인도는 창구 대기열이 정하고, 인도장의 합치기 작업은 흉내 내지 않는다.
  */
 import {
-  clusterOf, formatDbTime, kstDayStart, parseDbTime, STANDARD_PATHS,
-  type B00101HRow, type ClusterId, type FlightRow, type GateCode, type Route, type SaleBillHeader, type SaleType, type VocRow,
+  clusterOf, DEFAULT_SIM_CONFIG, formatDbTime, kstDayStart, parseDbTime, STANDARD_PATHS,
+  type B00101HRow, type SimConfig, type ClusterId, type FlightRow, type GateCode, type Route, type SaleBillHeader, type SaleType, type VocRow,
 } from '@ax/shared';
 
 const MIN = 60_000;
@@ -27,35 +27,43 @@ export interface Scenario {
   enabled: boolean;
 }
 
-export const DEFAULT_SCENARIOS: Scenario[] = [
-  { id: 'dispatchT1', label: '통물→T1 보세운송 배차 간격 20분 → 45분 (소형 차량 대체, 적재 34 → 16건)', from: '13:20', to: '15:40', enabled: true },
-  { id: 'onePackBatch', label: '통합물류센터 원패킹 일괄 처리 (처리시간 2.4배)', from: '13:50', to: '15:10', enabled: true },
-  { id: 'customsSlow', label: '세관 면장확정 처리 지연 (1.5배)', from: '13:00', to: '14:30', enabled: true },
-  { id: 'gateT1EStaff', label: 'T1 인도장 동 접수·인도 인력 부족', from: '14:30', to: '16:00', enabled: true },
-  { id: 'shuttleCon', label: '탑승동 셔틀트레인 연계 지연 (+6분)', from: '13:40', to: '15:20', enabled: true },
-];
+/** 정체 시나리오 기본값 — shared DEFAULT_SIM_CONFIG.scenarios의 사본 (값은 이 파일에 있던 상수와 같다) */
+export const DEFAULT_SCENARIOS: Scenario[] = DEFAULT_SIM_CONFIG.scenarios.map((s) => ({ ...s }));
 
 /** 인도장 창구 운영: 창구 수와 창구 하나가 1시간에 처리하는 건수 */
 export interface GateOps { counters: number; perCounterPerHour: number }
 
-/** 인도장별 창구 운영 기본값 — 현장 확인 전 임시값 */
-export const DEFAULT_GATE_OPS: Record<GateCode, GateOps> = {
-  T1E: { counters: 6, perCounterPerHour: 40 },
-  T1W: { counters: 4, perCounterPerHour: 40 },
-  CON: { counters: 3, perCounterPerHour: 40 },
-  T2: { counters: 5, perCounterPerHour: 40 },
-};
+/** 인도장별 창구 운영 기본값 — 현장 확인 전 임시값. shared DEFAULT_SIM_CONFIG.gateOps의 사본 (T1E 6 · T1W 4 · CON 3 · T2 5개, 창구당 40건/시) */
+export const DEFAULT_GATE_OPS: Record<GateCode, GateOps> = Object.fromEntries(
+  Object.entries(DEFAULT_SIM_CONFIG.gateOps).map(([g, o]) => [g, { ...o }]),
+) as Record<GateCode, GateOps>;
 
 const GATES: readonly GateCode[] = ['T1E', 'T1W', 'CON', 'T2'];
 
 /* ───────── 고객 묶음 · 분할 도착 (시뮬레이터 가정 — 모두 임시값, 실데이터가 오면 다시 맞춘다) ───────── */
+/** 고객 1명의 빌 수 분포(%): 1건 · 2~3건 · 4~8건 · 9~15건 */
+export type BundleSizePct = SimConfig['bundleSize'];
+/** 묶음 크기 구간별 [최소 건수, 최대 건수] — BundleSizePct의 키 순서 */
+const BUNDLE_SIZE_BINS: readonly (readonly [keyof BundleSizePct, number, number])[] = [['one', 1, 1], ['twoToThree', 2, 3], ['fourToEight', 4, 8], ['ninePlus', 9, 15]];
 /**
- * 고객 1명의 빌 수 분포: [누적 확률, 최소 건수, 최대 건수]. 구간 안에서는 균등.
- * 1건 45% · 2~3건 35% · 4~8건 17% · 9~15건 3%.
+ * 비율(%) → [누적 확률, 최소 건수, 최대 건수]. 합으로 나눠 마지막 누적값이 정확히 1이 되게 한다.
+ * 기본값(45 · 35 · 17 · 3)이면 0.45 · 0.8 · 0.97 · 1로 예전 상수와 비트 단위로 같다.
+ */
+function bundleSizeDist(pct: BundleSizePct): (readonly [number, number, number])[] {
+  const total = BUNDLE_SIZE_BINS.reduce((s, [k]) => s + pct[k], 0);
+  let acc = 0;
+  return BUNDLE_SIZE_BINS.map(([k, lo, hi]) => {
+    acc += pct[k];
+    return [acc / total, lo, hi] as const;
+  });
+}
+/**
+ * 고객 1명의 빌 수 분포 기본값: [누적 확률, 최소 건수, 최대 건수]. 구간 안에서는 균등.
+ * 1건 45% · 2~3건 35% · 4~8건 17% · 9~15건 3% (shared DEFAULT_SIM_CONFIG.bundleSize).
  * 뽑은 건수만큼 묶을 빌(같은 편 · 경로 · 판매형태, 판매 시각이 가까운 이웃)이 없으면 있는 만큼만 묶으므로 실제 분포는 작은 쪽으로 치우친다
  * (2026-12-14 기본 시드: 고객의 약 73%가 1건, 가장 큰 묶음 6건).
  */
-const BUNDLE_SIZE_DIST: readonly (readonly [number, number, number])[] = [[0.45, 1, 1], [0.8, 2, 3], [0.97, 4, 8], [1, 9, 15]];
+const BUNDLE_SIZE_DIST: readonly (readonly [number, number, number])[] = bundleSizeDist(DEFAULT_SIM_CONFIG.bundleSize);
 /**
  * 한 고객의 빌은 한 번의 쇼핑에서 가까운 시각에 팔린다: 묶음의 첫 빌 판매부터 이 시간(분) 안에 팔린 빌만 같은 고객으로 묶는다.
  * 폭을 두지 않으면 일찍 팔린 빌이 한두 시간 뒤에 팔린 빌의 원패킹을 기다리게 되어 접수가 크게 늦어진다.
@@ -72,8 +80,8 @@ export interface SplitProb {
   /** 그 밖의 묶음에서 일부가 다음 배차로 밀릴 확률 */
   other: number;
 }
-/** 분할 확률 기본값 — 현장 · 실데이터 확인 전 임시값 */
-export const DEFAULT_SPLIT_PROB: SplitProb = { onePackBatch: 0.3, other: 0.05 };
+/** 분할 확률 기본값 — 현장 · 실데이터 확인 전 임시값. shared DEFAULT_SIM_CONFIG.split의 사본 (0.3 · 0.05) */
+export const DEFAULT_SPLIT_PROB: SplitProb = { ...DEFAULT_SIM_CONFIG.split };
 
 export interface SimResult {
   events: { t: number; row: B00101HRow }[];
@@ -204,19 +212,20 @@ function genFlights(day0: number, rnd: () => number): Flight[] {
   return flights;
 }
 
-/** 지연 비율과 지연 폭(분) — 시뮬레이터 가정 */
-const DELAY_RATE = 0.1;
+/** 지연 비율과 지연 폭(분) — 시뮬레이터 가정. 비율 기본값은 shared DEFAULT_SIM_CONFIG.flightDelayRate (0.1) */
+const DELAY_RATE = DEFAULT_SIM_CONFIG.flightDelayRate;
 const DELAY_MIN: [number, number] = [15, 60];
 
 /**
  * 내부 편 목록 → 운항 정보 행. 지연은 빌 생성과 섞이지 않게 별도 RNG(시드에서 파생)로 정한다.
  * 상태는 조회 시각과 무관한 계획 기준(SCH/DLY)이며, 출발 여부는 flightsAsOf가 계산한다.
  */
-function toFlightRows(flights: Flight[], seed: number): FlightRow[] {
+function toFlightRows(flights: Flight[], seed: number, delayRate: number = DELAY_RATE): FlightRow[] {
   const rnd = mulberry32((seed ^ 0x5f17a3c1) >>> 0);
   return flights.map((f) => {
-    // 편마다 난수 2개를 항상 소비 (지연 여부, 지연 폭) → 앞 편의 지연 여부가 뒤 편에 영향을 주지 않는다
-    const delayed = rnd() < DELAY_RATE;
+    // 편마다 난수 2개를 항상 소비 (지연 여부, 지연 폭) → 앞 편의 지연 여부가 뒤 편에 영향을 주지 않는다.
+    // 지연 비율을 바꿔도 소비 개수는 같으므로 편 목록 · 빌 생성은 달라지지 않는다
+    const delayed = rnd() < delayRate;
     const lateMin = DELAY_MIN[0] + Math.floor(rnd() * (DELAY_MIN[1] - DELAY_MIN[0] + 1));
     return {
       FLGT_NO: f.no,
@@ -233,12 +242,13 @@ function toFlightRows(flights: Flight[], seed: number): FlightRow[] {
 
 /**
  * 날짜별 운항 스케줄. 시드를 생략하면 날짜 시드(simulateDay 기본값과 같음)를 쓰므로,
- * 같은 날짜 · 같은 시드의 simulateDay(...).flights와 같은 결과를 준다. 다음 날 예측용.
+ * 같은 날짜 · 같은 시드 · 같은 지연 비율의 simulateDay(...).flights와 같은 결과를 준다. 다음 날 예측용.
+ * opts.flightDelayRate를 주지 않으면 기본 지연 비율(0.1).
  */
-export function scheduleFor(dayMs: number, seed?: number): FlightRow[] {
+export function scheduleFor(dayMs: number, seed?: number, opts: { flightDelayRate?: number } = {}): FlightRow[] {
   const day0 = kstDayStart(dayMs);
   const s = seed ?? dateSeed(day0);
-  return toFlightRows(genFlights(day0, mulberry32(s)), s);
+  return toFlightRows(genFlights(day0, mulberry32(s)), s, opts.flightDelayRate ?? DELAY_RATE);
 }
 
 /**
@@ -269,16 +279,52 @@ const MIN_AFTER_SALE_MIN = 15;
 /** 출발 이 시간 전까지 물건이 오지 않으면 고객은 포기하고 탑승한다 (분) */
 const GIVE_UP_BEFORE_DEP_MIN = 25;
 
-export function simulateDay(
-  dayMs: number,
-  opts: {
-    scenarios?: Scenario[]; seed?: number; scale?: number; gateOps?: Partial<Record<GateCode, GateOps>>;
-    /** 분할 확률 (주지 않은 항목은 DEFAULT_SPLIT_PROB). 모두 0이면 같은 고객의 빌은 항상 같은 분에 접수된다 */
-    split?: Partial<SplitProb>;
-    /** false면 빌 1건 = 고객 1명 (고객 묶음을 넣기 전과 같은 이력이 나오는지 확인하는 용도). 기본 true */
-    bundle?: boolean;
-  } = {},
-): SimResult {
+export interface SimulateDayOptions {
+  /** 정체 시나리오 (주지 않으면 DEFAULT_SCENARIOS, enabled가 false인 것은 무시) */
+  scenarios?: Scenario[];
+  /** 난수 시드 (주지 않으면 날짜 시드 YYYYMMDD) */
+  seed?: number;
+  /** 판매량 배율 (기본 1) */
+  scale?: number;
+  gateOps?: Partial<Record<GateCode, GateOps>>;
+  /** 분할 확률 (주지 않은 항목은 DEFAULT_SPLIT_PROB). 모두 0이면 같은 고객의 빌은 항상 같은 분에 접수된다 */
+  split?: Partial<SplitProb>;
+  /** false면 빌 1건 = 고객 1명 (고객 묶음을 넣기 전과 같은 이력이 나오는지 확인하는 용도). 기본 true */
+  bundle?: boolean;
+  /** 운항 지연 비율 (기본 0.1). 지연 전용 난수를 쓰므로 편 목록 · 빌 생성의 난수 순서는 바뀌지 않는다 */
+  flightDelayRate?: number;
+  /** 고객 1명의 빌 수 분포(%) (기본 45 · 35 · 17 · 3). 묶음 전용 난수의 소비 개수는 같다 */
+  bundleSize?: BundleSizePct;
+}
+
+/** 평시 기준선(4주 평시를 대신하는 하루)의 고정 시드 */
+export const NORMAL_PROFILE_SEED = 7_777_777;
+
+/**
+ * 시뮬레이터 설정 → simulateDay 옵션.
+ * - live(실황): 설정 전부. 시드가 null이면 넣지 않는다(= 날짜 시드).
+ * - normal(평시 기준선): 시나리오만 끄고 시드는 NORMAL_PROFILE_SEED로 고정. 판매량 · 운항 지연 · 창구 · 분할 · 묶음은 실황과 같다.
+ * - seedFor(dayMs): 그 날 실황에 쓰는 시드 (설정 시드 또는 날짜 시드).
+ * date · start · speed는 하루를 만드는 데 쓰지 않는다 (Mock Gateway의 날짜 · 시계).
+ */
+export function simOptionsOf(config: SimConfig): { live: SimulateDayOptions; normal: SimulateDayOptions; seedFor: (dayMs: number) => number } {
+  const common: SimulateDayOptions = {
+    scale: config.salesScale,
+    flightDelayRate: config.flightDelayRate,
+    gateOps: Object.fromEntries(Object.entries(config.gateOps).map(([g, o]) => [g, { ...o }])) as Record<GateCode, GateOps>,
+    split: { ...config.split },
+    bundleSize: { ...config.bundleSize },
+  };
+  const live: SimulateDayOptions = { ...common, scenarios: config.scenarios.map((s) => ({ ...s })) };
+  if (config.seed !== null) live.seed = config.seed;
+  return {
+    live,
+    normal: { ...common, scenarios: [], seed: NORMAL_PROFILE_SEED },
+    seedFor: (dayMs) => config.seed ?? dateSeed(kstDayStart(dayMs)),
+  };
+}
+
+export function simulateDay(dayMs: number, opts: SimulateDayOptions = {}): SimResult {
   const day0 = kstDayStart(dayMs);
   const seed = opts.seed ?? dateSeed(day0);
   const rnd = mulberry32(seed);
@@ -311,7 +357,7 @@ export function simulateDay(
   /* ── 출국편 ── (이 함수의 첫 난수 소비. scheduleFor가 같은 시드로 같은 스케줄을 재현한다) */
   const flights = genFlights(day0, rnd);
   // 운항 정보(지연 포함)는 별도 RNG로 만들므로 여기서 먼저 만들어도 빌 생성 난수에 영향이 없다
-  const flightRows = toFlightRows(flights, seed);
+  const flightRows = toFlightRows(flights, seed, opts.flightDelayRate ?? DELAY_RATE);
   /** 편명 → 실제 출발시각 (지연 반영) */
   const actualDepOf = new Map(flightRows.map((f) => [f.FLGT_NO, parseDbTime(f.ESTM_DPTR_DTTM ?? f.SCHD_DPTR_DTTM)]));
 
@@ -458,6 +504,7 @@ export function simulateDay(
   const custRnd = mulberry32((seed ^ 0x3b1e6d95) >>> 0);
   const bundle = opts.bundle ?? true;
   const splitProb: SplitProb = { ...DEFAULT_SPLIT_PROB, ...opts.split };
+  const sizeDist = opts.bundleSize ? bundleSizeDist(opts.bundleSize) : BUNDLE_SIZE_DIST;
   const custs: Cust[] = [];
   {
     // 같은 편 · 같은 경로 · 같은 판매형태의 빌을 판매 순서대로 이어서 묶는다. 경로를 나누는 이유: 원패킹(P10)은 통물 경유에만 있다
@@ -475,7 +522,7 @@ export function simulateDay(
         if (bundle) {
           // 고객마다 난수 2개를 항상 소비 (크기 구간, 구간 안의 건수)
           const u = custRnd(), v = custRnd();
-          const [, lo, hi] = BUNDLE_SIZE_DIST.find(([p]) => u < p) ?? BUNDLE_SIZE_DIST[BUNDLE_SIZE_DIST.length - 1];
+          const [, lo, hi] = sizeDist.find(([p]) => u < p) ?? sizeDist[sizeDist.length - 1];
           want = lo + Math.floor(v * (hi - lo + 1));
         }
         // 판매 시각순 이웃 중 첫 빌 판매부터 정해진 폭 안에 팔린 빌만 묶는다.

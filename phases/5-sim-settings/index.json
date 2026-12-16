@@ -5,7 +5,8 @@
     {
       "step": 0,
       "name": "sim-config",
-      "status": "pending"
+      "status": "completed",
+      "summary": "packages/shared/src/sim.ts(index.ts에서 export): 타입 ScenarioId · SimScenario · SimGateOps · SimConfig · SimRange, 상수 SCENARIO_IDS · DEFAULT_SIM_CONFIG · SIM_CONFIG_RANGE{speed,salesScale,flightDelayRate,counters,perCounterPerHour,splitProb,bundlePct}, validateSimConfig(raw) → {ok:true,config}|{ok:false,errors:string[]} ('필드 경로: 이유', 예 'gateOps.T1W.counters: 1~30 사이여야 합니다 (받은 값 31)'). 모든 필드 필수(부분 병합 없음), 모르는 필드 버림, 시나리오는 받은 순서 유지 · label 그대로. apps/mock-gateway/src/sim.ts: SimulateDayOptions(scenarios, seed, scale, gateOps, split, bundle, flightDelayRate, bundleSize) 타입 export, scheduleFor(dayMs, seed?, {flightDelayRate?}), simOptionsOf(config) → {live, normal, seedFor(dayMs)}: live=설정 전부(seed null이면 생략=날짜 시드, salesScale→scale), normal=scenarios [] · seed NORMAL_PROFILE_SEED(7_777_777) · 나머지는 live와 같음. date·start·speed는 simOptionsOf가 쓰지 않음(main.ts 시계 몫). DEFAULT_SCENARIOS · DEFAULT_GATE_OPS · DEFAULT_SPLIT_PROB는 DEFAULT_SIM_CONFIG의 사본으로 이름 · 값 그대로. 난수 소비 순서 불변: 기본 설정 하루의 해시가 변경 전과 같음(테스트 고정), backtest 도착 24.1% · 수령 18.7% 출력 전체 동일. main.ts는 아직 simulateDay(day0)/scheduleFor 기본 호출 그대로(step 1에서 simOptionsOf 사용)."
     },
     {
       "step": 1,

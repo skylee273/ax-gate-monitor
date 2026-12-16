@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { formatDbTime, parseDbTime, type GateCode } from '@ax/shared';
-import { DEFAULT_GATE_OPS, flightsAsOf, scheduleFor, simulateDay, type GateOps, type SimResult } from './sim.js';
+import { DEFAULT_SIM_CONFIG, formatDbTime, parseDbTime, type GateCode, type SimConfig } from '@ax/shared';
+import {
+  DEFAULT_GATE_OPS, DEFAULT_SCENARIOS, DEFAULT_SPLIT_PROB, flightsAsOf, scheduleFor, simOptionsOf, simulateDay, type GateOps, type SimResult,
+} from './sim.js';
 
 const MIN = 60_000;
 const DAY = Date.parse('2026-12-14T12:00:00+09:00');
@@ -554,5 +556,129 @@ describe('시뮬레이터 분할 도착 — 같은 고객의 빌이 인도장에
       expect(new Set(arrived.map((b) => p14.has(b))).size).toBe(1);
     }
     expect(checked).toBeGreaterThan(300);
+  });
+});
+
+describe('시뮬레이터 설정(SimConfig) — 기본 설정은 지금 하루와 같다', () => {
+  const sim = simulateDay(DAY);
+  const normal = simulateDay(DAY, { scenarios: [], seed: 7_777_777 });
+  const full = (s: SimResult) => [s.bills, hashOf(s.events), hashOf([...s.headers.values()]), hashOf(s.vocs), hashOf(s.flights), hashOf(s.truth)];
+  const withConfig = (f: (c: SimConfig) => void): SimConfig => {
+    const c: SimConfig = JSON.parse(JSON.stringify(DEFAULT_SIM_CONFIG));
+    f(c);
+    return c;
+  };
+
+  it('기존 상수 이름과 값이 그대로다 (shared 기본값에서 만든다)', () => {
+    expect(DEFAULT_SCENARIOS.map((s) => [s.id, s.from, s.to, s.enabled])).toEqual(DEFAULT_SIM_CONFIG.scenarios.map((s) => [s.id, s.from, s.to, s.enabled]));
+    expect(DEFAULT_SCENARIOS[0]).toEqual({ id: 'dispatchT1', label: '통물→T1 보세운송 배차 간격 20분 → 45분 (소형 차량 대체, 적재 34 → 16건)', from: '13:20', to: '15:40', enabled: true });
+    expect(DEFAULT_SPLIT_PROB).toEqual({ onePackBatch: 0.3, other: 0.05 });
+    expect(DEFAULT_GATE_OPS).toEqual(DEFAULT_SIM_CONFIG.gateOps);
+    // 사본이다: 내보낸 상수를 바꿔도 shared 기본값은 그대로
+    expect(DEFAULT_GATE_OPS).not.toBe(DEFAULT_SIM_CONFIG.gateOps);
+    expect(DEFAULT_SCENARIOS).not.toBe(DEFAULT_SIM_CONFIG.scenarios);
+  });
+
+  it('기본 설정의 실황 = simulateDay(day) (빌 · 이벤트 · 헤더 · VOC · 운항 · 정답 모두)', () => {
+    const { live } = simOptionsOf(DEFAULT_SIM_CONFIG);
+    expect(full(simulateDay(DAY, live))).toEqual(full(sim));
+    // 설정을 넣기 전 코드(5-sim-settings step 0 이전)로 구한 고정값: [빌 수, 이벤트 · 헤더 · VOC · 운항 · 정답 해시]
+    expect(full(sim)).toEqual([2768, 'ed6c52cbafd679ea', 'dcd98d86d9ff4826', '1a227ad1ce4c0263', 'e04e257df917aedf', '106bbaf72c2cee45']);
+  });
+
+  it('기본 설정의 평시 = simulateDay(day, { scenarios: [], seed: 7_777_777 })', () => {
+    const { normal: n } = simOptionsOf(DEFAULT_SIM_CONFIG);
+    expect(n.seed).toBe(7_777_777);
+    expect(n.scenarios).toEqual([]);
+    expect(full(simulateDay(DAY, n))).toEqual(full(normal));
+    expect(full(normal)).toEqual([2754, '0d9ebc86f602cab9', '27609fb9f01d8aea', 'fef4459e6ac7b095', 'cb3d667e834bde15', '932f0e83ab5b5d2a']);
+  });
+
+  it('평시는 시나리오만 끄고 시드를 고정하며, 나머지(판매량 · 지연 · 창구 · 분할 · 묶음)는 실황과 같다', () => {
+    const c = withConfig((c) => {
+      c.seed = 42; c.salesScale = 1.5; c.flightDelayRate = 0.2;
+      c.gateOps.T2 = { counters: 2, perCounterPerHour: 30 };
+      c.split = { onePackBatch: 0.5, other: 0.1 };
+      c.bundleSize = { one: 60, twoToThree: 30, fourToEight: 10, ninePlus: 0 };
+    });
+    const { live, normal: n } = simOptionsOf(c);
+    expect(live.seed).toBe(42);
+    expect(live.scenarios).toEqual(c.scenarios);
+    expect(n.seed).toBe(7_777_777);
+    expect(n.scenarios).toEqual([]);
+    const { seed: _a, scenarios: _b, ...liveRest } = live;
+    const { seed: _c, scenarios: _d, ...normalRest } = n;
+    expect(normalRest).toEqual(liveRest);
+    expect(liveRest).toEqual({
+      scale: 1.5, flightDelayRate: 0.2, gateOps: c.gateOps, split: c.split, bundleSize: c.bundleSize,
+    });
+  });
+
+  it('seedFor: 시드가 null이면 날짜 시드(YYYYMMDD), 있으면 그 값', () => {
+    expect(simOptionsOf(DEFAULT_SIM_CONFIG).seedFor(DAY)).toBe(20261214);
+    expect(simOptionsOf(withConfig((c) => { c.seed = 42; })).seedFor(DAY)).toBe(42);
+    expect(full(simulateDay(DAY, simOptionsOf(withConfig((c) => { c.seed = 42; })).live))).toEqual(full(simulateDay(DAY, { seed: 42 })));
+  });
+
+  it('판매량 배율 2면 빌이 늘어난다', () => {
+    const big = simulateDay(DAY, simOptionsOf(withConfig((c) => { c.salesScale = 2; })).live);
+    expect(big.bills).toBeGreaterThan(sim.bills * 1.8);
+  });
+
+  it('시나리오를 모두 끄면 정체 시나리오 시간대(13:00~16:00)의 단계 체류가 줄어든다', () => {
+    const off = simulateDay(DAY, simOptionsOf(withConfig((c) => { for (const s of c.scenarios) s.enabled = false; })).live);
+    /** 13:00~16:00에 시작한 단계의 평균 체류(분): 같은 빌의 다음 이력까지 */
+    const meanStay = (s: SimResult) => {
+      const byBill = new Map<string, number[]>();
+      for (const e of s.events) byBill.set(e.row.BILL_NO, [...(byBill.get(e.row.BILL_NO) ?? []), e.t]);
+      const from = parseDbTime('202612141300'), to = parseDbTime('202612141600');
+      const stays: number[] = [];
+      for (const ts of byBill.values()) for (let i = 0; i + 1 < ts.length; i++) if (ts[i] >= from && ts[i] < to) stays.push((ts[i + 1] - ts[i]) / MIN);
+      return { n: stays.length, mean: mean(stays) };
+    };
+    const a = meanStay(sim), b = meanStay(off);
+    expect(a.n).toBeGreaterThan(1000);
+    expect(b.n).toBeGreaterThan(1000);
+    expect(b.mean).toBeLessThan(a.mean);
+  });
+
+  it('운항 지연 비율 0이면 지연 편이 없다 (scheduleFor도 같다)', () => {
+    const c = withConfig((c) => { c.flightDelayRate = 0; });
+    const none = simulateDay(DAY, simOptionsOf(c).live);
+    expect(none.flights.length).toBe(sim.flights.length);
+    expect(none.flights.filter((f) => f.ESTM_DPTR_DTTM !== null || f.FLGT_STAT_CD === 'DLY')).toHaveLength(0);
+    expect(sim.flights.filter((f) => f.ESTM_DPTR_DTTM !== null).length).toBeGreaterThan(0);
+    expect(scheduleFor(NEXT, undefined, { flightDelayRate: 0 }).filter((f) => f.ESTM_DPTR_DTTM !== null)).toHaveLength(0);
+    expect(scheduleFor(DAY, undefined, { flightDelayRate: 0 })).toEqual(none.flights);
+    // 지연 비율을 주지 않으면 지금과 같다
+    expect(scheduleFor(DAY, undefined, { flightDelayRate: 0.1 })).toEqual(scheduleFor(DAY));
+    expect(scheduleFor(DAY, undefined, {})).toEqual(sim.flights);
+    expect(hashOf(scheduleFor(NEXT))).toBe('cffe888c74b6bad8'); // 설정을 넣기 전 코드로 구한 다음 날 스케줄
+  });
+
+  it('운항 지연 비율을 바꿔도 편 목록(편명 · 계획 출발)과 빌 · 헤더는 그대로다', () => {
+    const more = simulateDay(DAY, { flightDelayRate: 0.4 });
+    expect(more.flights.map((f) => [f.FLGT_NO, f.SCHD_DPTR_DTTM])).toEqual(sim.flights.map((f) => [f.FLGT_NO, f.SCHD_DPTR_DTTM]));
+    expect(more.flights.filter((f) => f.ESTM_DPTR_DTTM !== null).length).toBeGreaterThan(sim.flights.filter((f) => f.ESTM_DPTR_DTTM !== null).length);
+    expect(more.bills).toBe(sim.bills);
+  });
+
+  it('분할 확률 0이면 분할 고객이 없다', () => {
+    const st = splitStats(simulateDay(DAY, simOptionsOf(withConfig((c) => { c.split = { onePackBatch: 0, other: 0 }; })).live));
+    expect(st.multi).toBeGreaterThan(200);
+    expect(st.split).toBe(0);
+    expect(splitStats(sim).split).toBeGreaterThan(0);
+  });
+
+  it('묶음 분포 1건 100%면 고객 수 = 빌 수', () => {
+    const solo = simulateDay(DAY, simOptionsOf(withConfig((c) => { c.bundleSize = { one: 100, twoToThree: 0, fourToEight: 0, ninePlus: 0 }; })).live);
+    expect(solo.bills).toBe(sim.bills);
+    expect(customersOf(solo).size).toBe(solo.bills);
+    expect(customersOf(sim).size).toBeLessThan(sim.bills); // 기본은 묶음이 있다
+  });
+
+  it('묶음 분포를 큰 쪽으로 옮기면 고객 수가 줄어든다', () => {
+    const big = simulateDay(DAY, { bundleSize: { one: 0, twoToThree: 0, fourToEight: 50, ninePlus: 50 } });
+    expect(customersOf(big).size).toBeLessThan(customersOf(sim).size);
   });
 });
