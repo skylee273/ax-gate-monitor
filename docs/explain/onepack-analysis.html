@@ -328,8 +328,8 @@
 
   <div class="part">
     <h1>2부 · 화면 영역별 계산식</h1>
-    <p>모든 화면의 숫자가 <b>무엇을 · 어떤 식으로 · 어떤 기준값으로</b> 계산되는지 코드에서 그대로 옮겼습니다. 괄호 안의 <code>파일:줄</code>이 근거입니다. 맨 끝 "확인이 필요한 점"에 코드를 읽고 찾은 의심 지점을 모았습니다.</p>
-    <div class="toc"><a href="#common">0 공통</a><a href="#monitor">A 머리 · 관제</a><a href="#gate">B 인도장 예측</a><a href="#nextday">C 다음 날 계획</a><a href="#accuracy">D 예측 정확도</a><a href="#summary">E 일일 요약</a><a href="#onepack">F 원패킹 분석</a><a href="#data">G 받는 자료</a><a href="#settings">H 설정 서랍</a><a href="#check">! 확인이 필요한 점</a></div>
+    <p>모든 화면의 숫자가 <b>무엇을 · 어떤 식으로 · 어떤 기준값으로</b> 계산되는지 코드에서 그대로 옮겼습니다. 괄호 안의 <code>파일:줄</code>이 근거입니다. 맨 끝에 점검 58건과 그 결정을 모았습니다.</p>
+    <div class="toc"><a href="#common">0 공통</a><a href="#monitor">A 머리 · 관제</a><a href="#gate">B 인도장 예측</a><a href="#nextday">C 다음 날 계획</a><a href="#accuracy">D 예측 정확도</a><a href="#summary">E 일일 요약</a><a href="#onepack">F 원패킹 분석</a><a href="#data">G 받는 자료</a><a href="#settings">H 설정 서랍</a><a href="#check">! 점검 58건 결정</a></div>
   </div>
   <section class="ref" id="common">
     <h2><span class="n">0</span>공통 약속 — 모든 화면이 같이 쓰는 것</h2>
@@ -616,79 +616,70 @@
       <tr><td>(서랍에 없음)</td><td><code>onePack.minSample</code> 30명 · <code>mergeMinPerBill</code> 4분</td><td>원패킹 판정 · 작업량(F)</td></tr>
     </table>
   </section>
-  <section class="ref susp" id="check">
-    <h2><span class="n">!</span>확인이 필요한 점 — 코드를 읽고 찾은 것</h2>
-    <p class="note">세 갈래로 나눠 코드를 읽고 찾았고, <b>아직 고치지 않았습니다</b>. "확실"은 코드만으로 확인한 것이고, "의심"은 의도일 수도 있거나 영향 크기를 확인하지 못한 것입니다. 번호를 말씀해 주시면 고칠지 함께 정하겠습니다.</p>
-
-    <h3>관제 · 머리 (A)</h3>
-    <ol class="sl">
-      <li><span class="k">확실</span> 머리 상태 글자 "수집 오류"는 나올 수 없습니다. 오류가 있으면 항상 "수집 지연 N초"로 나옵니다 (Header.tsx:9,41).</li>
-      <li><span class="k">확실</span> 머리 툴팁의 마지막 수집 시각이 UTC 원문(…Z)이고 서버 벽시계 기준입니다. KST 형식 규칙과 다릅니다 (engine.ts:284).</li>
-      <li><span class="k">확실</span> 구간 규칙 문구 "SLA 이내입니다"는 원활(ratio ≤ 1.1)에서 나오므로 SLA를 10%까지 넘어도 "이내"라고 씁니다 (aggregate.ts:351).</li>
-      <li><span class="k">확실</span> 히트맵 색 경계(0.5~1.4)가 설정의 주의/정체 경계와 연결되어 있지 않습니다 (theme.ts:30-38).</li>
-      <li><span class="k">확실</span> 히트맵 P15 · P16 · P17 행은 "진입 건수 ÷ 평시"인데 툴팁은 "SLA N%"라고 씁니다 (aggregate.ts:179-186, HeatMatrix.tsx:46).</li>
-      <li><span class="k">확실</span> "처리 중 빌"과 인도장 마커의 "체류 빌"에 미인도(05) · 반입등록(06)이 섞이고, 이 빌들은 저장소에서 지워지지 않아 날을 넘겨 쌓일 수 있습니다 (aggregate.ts:65, store.ts:115-120).</li>
-      <li><span class="k">확실</span> 실제 Gateway 모드(평시 없음)에서는 "평시 대비 +0%", "평시 0분"이 실제 값처럼 보이고, VOC 급증 배지는 꺼집니다 (aggregate.ts:261,319).</li>
-      <li><span class="k">확실</span> "현재 vs 평시" 색의 1.05와 "3분 넘으면 강조"는 코드에 박힌 값이라 설정에 없습니다 (BottomPanels.tsx:55,64).</li>
-      <li><span class="k">확실</span> 판매형태 색이 SLA 경계(1.1/1.4)를 "가장 빠른 판매형태 대비"라는 다른 뜻에 씁니다 (BottomPanels.tsx:100).</li>
-      <li><span class="k">확실</span> "리드타임"이 두 가지입니다. 머리는 판매 → 인도(04), 판매형태 표는 판매 → 인도장 접수(P13)입니다 (aggregate.ts:270,306).</li>
-      <li><span class="k">확실</span> 기여 요인 %는 단위가 다른 무게(대기 건 · 완료 건 · VOC 배수)를 한 축에 섞고, 5위 아래 몫을 1위에 몰아 줍니다 (insight.ts:216-244).</li>
-      <li><span class="k">확실</span> 지도 예고 칩은 수집 지연(stale)을 보지 않아 오래된 예측도 그대로 보입니다 (AirportMap.tsx:23-33).</li>
-      <li><span class="k">확실</span> 예고 칩 "14:37 대기 24분"의 시각은 칸 <u>시작</u>, 대기는 칸 <u>끝</u>(30분 뒤) 값입니다 (queue.ts, AirportMap.tsx:30).</li>
-      <li><span class="k">확실</span> 수동 "다시 분석"이 유효한 에이전트 결과를 덮습니다. 에이전트 결과의 시각이 더 이르기 때문입니다 (App.tsx:20-24).</li>
-      <li><span class="k">확실</span> 규칙 카드 문구에 추정 표기가 없고, ③ "상태 표시 미갱신이 문의를 키움"은 비율이 0%여도 나오는 고정 단정문입니다 (insight.ts:250-280).</li>
-      <li><span class="k">확실</span> "정체 구간 연관 N%"는 주의 구간도 정체로 세고, VOC 접수 때가 아니라 <u>지금</u> 등급으로 판정합니다 (aggregate.ts:220).</li>
-      <li><span class="k">확실</span> VOC 평시 비교가 "직전 60분"과 "평시의 이번 정시 1시간"을 비교합니다(14:05에 13:05~14:05 vs 평시 14:00~14:59) (aggregate.ts:116).</li>
-      <li><span class="k">확실</span> 매트릭스 제목은 "체류 빌 건수"인데 최근 1시간에 인도된 빌도 셉니다 (aggregate.ts:201).</li>
-      <li><span class="k">확실</span> "최근 1시간 VOC가 없습니다" 문구는 나올 수 없습니다. 표가 항상 10개 구간을 담기 때문입니다 (aggregate.ts:221).</li>
-      <li><span class="k">확실</span> "수신 중" 점은 연결 상태와 상관없는 고정 장식입니다 (BottomPanels.tsx:189).</li>
-      <li><span class="k">의심</span> VOC를 본문만으로 연결할 때 "직전 ratio가 가장 큰 구간"을 고르므로, 체류–VOC 상관 r이 매핑 규칙 때문에 높게 나올 수 있습니다 (voc.ts:86).</li>
-      <li><span class="k">의심</span> 출국 임박 리스크는 운항 지연 · 결항을 반영하지 않고 헤더 계획 출발을 씁니다 (store.ts:96).</li>
-      <li><span class="k">의심</span> VOC 피드 본문은 가리기 전 원문이 브라우저로 갑니다. 외부 API · 로그 규칙 위반은 아니지만 화면에 개인정보가 보일 수 있습니다 (aggregate.ts:324).</li>
-    </ol>
-
-    <h3>인도장 예측 · 다음 날 · 정확도 (B · C · D)</h3>
-    <ol class="sl" start="24">
-      <li><span class="k">확실</span> <b>"지금 대기"에 창구 앞 실제 줄이 거의 안 잡힙니다.</b> 물건 도착 뒤 3분 넘게 안 받아 간 빌은 "고객이 아직 안 옴"으로 처리하므로, 숫자 대부분이 물건을 기다리는 고객입니다. 그 결과 필요 창구 수가 물건 지연을 창구 부족처럼 보이게 하고, 실제 창구 정체는 작게 나올 수 있습니다 (pickup.ts:226-234).</li>
-      <li><span class="k">확실</span> <b>"정체 예고 N건 중 M건 적중"의 기준이 어긋납니다.</b> 예고는 예측 대기 &gt; 2 × 목표인데 적중은 실제 &gt; 1 × 목표로 판정하고, "실제 대기"는 고객 줄이 아니라 물건이 인도장에 머문 시간(P13 → P14)입니다. 적중이 부풀려질 수 있습니다 (accuracy.ts:161-162, 12-13).</li>
-      <li><span class="k">확실</span> "운항 변경 정보 없음" 문장이 서버와 화면에서 한 번씩, 두 번 나옵니다 (forecast/index.ts:157, GateForecastView.tsx:177).</li>
-      <li><span class="k">확실</span> "최근 24시간"은 조회 창이라 항상 24입니다. 이력이 3시간뿐이어도 "24시간"으로 나옵니다 (forecastText.ts:19-20).</li>
-      <li><span class="k">확실</span> 비교 구간 수 n은 h1 또는 h2가 있는 짝 수인데, 화면 오차는 h1만 씁니다 (accuracy.ts:140).</li>
-      <li><span class="k">확실</span> 다음 날 "가장 바쁜 시간대"는 수령 최대 시간일 뿐이고, 권고 창구가 가장 큰 시간과 다를 수 있습니다. 요약표 부족 표시도 그 한 시간만 봅니다 (forecastText.ts:130-138).</li>
-      <li><span class="k">확실</span> 다음 날은 60분 칸, 오늘은 30분 칸이라 같은 물량이어도 다음 날 권고 창구가 작게 나옵니다. 화면에 이 설명이 없고, "그 시간부터 늘렸을 때" 설명도 없습니다 (nextday.ts:181-188).</li>
-      <li><span class="k">확실</span> 다음 날 표에서 물량 0인 인도장 칸이 "0건 / 1개"로 나옵니다 (queue.ts:75 max(1, …)).</li>
-      <li><span class="k">확실</span> 자정 근처 수요가 빠집니다. 다음 날 0~2시 출발편 수요 일부가 전날로 떨어져 버려지고, 오늘 예측의 안 팔린 물량은 오늘 운항편만 봅니다 (nextday.ts:139, unsold.ts:161).</li>
-      <li><span class="k">확실</span> 오늘 예측 칸이 :00/:30에 맞춰져 있지 않고 지금 시각부터 시작합니다(14:07, 14:37…). 정확도 비교 칸과 최대 5분 어긋납니다 (forecast/index.ts:123).</li>
-      <li><span class="k">확실</span> 설정 주석 "선행시간 100분 ± 30분"과 달리 실제 분포는 40~160분(한쪽 너비 60분) 삼각형입니다 (levels.ts:26, pickup.ts:66).</li>
-      <li><span class="k">확실</span> 도착 예측의 대체 SLA는 설정 SLA가 아니라 상수입니다. 설정에서 SLA를 바꿔도 반영되지 않습니다 (arrival.ts:304,359).</li>
-      <li><span class="k">확실</span> 권고 문장은 목표 대기를 반올림합니다. 7.5분이면 "8분 이내"와 "목표 대기 7.5분"이 함께 나옵니다 (forecastText.ts:46).</li>
-      <li><span class="k">확실</span> 표의 "예상 대기" 행이 구간 <u>끝</u> 값이라는 것이 라벨에 없습니다 (GateForecastView.tsx:103).</li>
-      <li><span class="k">확실</span> 다음 날 화면은 수집 지연(stale) 표시를 하지 않습니다 (NextDayView.tsx).</li>
-      <li><span class="k">의심</span> 실제 Gateway 모드(평시 없음)에서는 다음 날 편당 물량을 "오늘 지금까지" 판매로 내므로 오전에는 작게 나올 수 있습니다 (forecast/index.ts:90-92).</li>
-    </ol>
-
-    <h3>일일 요약 · 원패킹 · 설정 (E · F · H)</h3>
-    <ol class="sl" start="40">
-      <li><span class="k">확실</span> 원패킹 지난 날짜: 판정은 기록할 때의 최소 고객 수로, 화면 문장 · "표본 부족"은 <u>지금</u> 설정으로 정해 앞뒤가 안 맞는 문장이 나올 수 있습니다 (OnePackView.tsx:98, engine.ts:546).</li>
-      <li><span class="k">확실</span> 판매취소 빌 수를 세고도 버립니다. 일부만 취소된 고객은 남은 빌만으로 분할을 나눕니다 (engine.ts:547, split.ts:149-153).</li>
-      <li><span class="k">확실</span> "다시 합친 물건 (늦은 빌)"은 실제로 합친 건수가 아닙니다. 출국 전 고객 · 미인도 · 첫 회차만 받아 간 고객의 늦은 빌도 들어가고, 작업량도 같은 값을 씁니다 (analysis.ts:120).</li>
-      <li><span class="k">확실</span> 일부만 접수되고 출국이 지난 고객은 "원패킹"으로 비교에 들어가 원패킹 미인도 비율을 올립니다. 한 건도 접수되지 않은 고객은 비교에서 빠집니다 (analysis.ts:109, split.ts:116).</li>
-      <li><span class="k">확실</span> "출국이 지났는가"를 헤더 계획 출발로 정합니다. 지연편 고객은 실제 출국 전인데 비교에 들어갈 수 있습니다 (store.ts:96, analysis.ts:110).</li>
-      <li><span class="k">확실</span> 지난 날짜 원패킹 값의 기록 시각이 화면에 없습니다. 서버가 일찍 꺼졌으면 "23:50 전후"가 아닙니다 (types.ts:437-480).</li>
-      <li><span class="k">확실</span> 시간대별 늦은 빌(0~23시)은 날짜 구분 없이 시(時)만 봅니다. 전날 접수분도 같은 칸에 섞입니다 (analysis.ts:126).</li>
-      <li><span class="k">확실</span> 두 집단 미인도 비율이 모두 0%면 구간 폭이 0이 되어 "구간 0.0~0.0%p"가 확정값처럼 보입니다 (analysis.ts:69-71).</li>
-      <li><span class="k">확실</span> 일일 요약 "기록 없음"은 체류 빌이 줄곧 0이었던 구간에도 나옵니다 (summary.ts:59).</li>
-      <li><span class="k">확실</span> 일일 요약 VOC는 표본 칸 하나만 빠져도 1시간 VOC가 통째로 빠질 수 있습니다 (summary.ts:72).</li>
-      <li><span class="k">확실</span> 지난 날짜 요약에 기준이 섞입니다. 예측 적중은 <u>지금</u> 목표 대기, 주의 · 정체 시간은 <u>기록할 때</u>의 SLA · 경계를 씁니다 (summary.ts:115).</li>
-      <li><span class="k">확실</span> 일일 요약의 기록 공백은 첫 기록 전과 마지막 기록 뒤를 세지 않습니다 (summary.ts:46).</li>
-      <li><span class="k">확실</span> 설정 서랍이 SLA 소수를 조용히 반올림하고, 경계값도 % 반올림으로 보여 다른 항목만 저장해도 값이 바뀔 수 있습니다 (SettingsDrawer.tsx:45-46,71).</li>
-      <li><span class="k">확실</span> 설정 파일에 범위 밖 항목이 하나라도 있으면 알림 없이 전체가 기본값으로 돌아갑니다 (settings.ts:104-111).</li>
-      <li><span class="k">확실</span> 원패킹 설정 2개는 서랍에서 바꿀 수 없는데 화면은 "설정의 임시값"이라고 안내합니다 (OnePackView.tsx:265).</li>
-      <li><span class="k">확실</span> 받는 자료 화면의 운항정보 주기 설명("수집 주기마다")이 실제(당일 5분 · 다음 날 30분)와 다릅니다 (dataCatalog.ts:125).</li>
-      <li><span class="k">의심</span> 자정 직후 한 수집 주기 동안 화면의 "오늘"과 서버의 "오늘"이 하루 어긋날 수 있습니다 (OnePackView.tsx:26, routes.ts:62).</li>
-      <li><span class="k">의심</span> 서버를 다시 켜면 이력을 서버 벽시계 날짜 06:00부터 다시 받습니다. 시뮬레이터 날짜가 다르면 그날 이력이 비거나 어긋날 수 있습니다 (engine.ts:124). 더미 데이터 설정 2단계에서 고칠 예정입니다.</li>
-      <li><span class="k">의심</span> 예측 적중의 최소 표본이 화면마다 다릅니다(인도장 예측 6, 일일 요약 1) (accuracy.ts:31, summary.ts:105).</li>
-    </ol>
+  <section class="ref" id="check">
+    <h2><span class="n">!</span>점검 58건 — 결정</h2>
+    <p class="note">2부를 근거로 찾은 58건에 대해 정한 내용입니다(2026-12-16). 아직 구현 전이며, 원문 목록은 <code>docs/explain/decisions-58.md</code>에 있습니다.</p>
+    <table class="t">
+      <tr><th>#</th><th>화면</th><th>문제</th><th>결정</th></tr>
+      <tr><td>1</td><td>머리</td><td>상태 글자 "수집 오류"가 나오지 않음</td><td>그대로 둠</td></tr>
+      <tr><td>2</td><td>머리</td><td>툴팁 마지막 수집 시각이 UTC 원문</td><td>KST HH:MM:SS로 표시</td></tr>
+      <tr><td>3</td><td>관제 · 옆 패널</td><td>원활(≤110%)이면 SLA를 넘어도 "SLA 이내"</td><td>100% 이하만 "SLA 이내", 100~110%는 "SLA를 조금 넘었지만 원활 범위(N%)"</td></tr>
+      <tr><td>4</td><td>관제 · 히트맵</td><td>색 경계가 설정과 별개(고정 6단계)</td><td>설정 경계(100% · 주의 · 정체)에 맞춤</td></tr>
+      <tr><td>5</td><td>관제 · 히트맵</td><td>P15·P16·P17 행 툴팁이 "SLA N%"</td><td>툴팁 · 범례를 "평시 대비 N%"로</td></tr>
+      <tr><td>6</td><td>머리 · 지도</td><td>처리 중 · 체류 빌에 미인도(05) · 반입(06) 섞임, 날 넘겨 쌓임</td><td>진행 중 빌만 셈. 미인도 · 반입은 미인도 현황 패널에만. 출국일 지난 05·06 빌은 저장소에서 정리</td></tr>
+      <tr><td>7</td><td>관제</td><td>평시가 없을 때 "+0%", "평시 0분"이 실제 값처럼 보임</td><td>서버는 null, 화면은 "— (평시 없음)"</td></tr>
+      <tr><td>8</td><td>관제 · 아래</td><td>현재 vs 평시 색에 박힌 1.05, 3분 강조</td><td>1.05 제거, 지금 ÷ 평시를 설정 경계(110/140%)로 판정. 3분 강조 제거</td></tr>
+      <tr><td>9</td><td>관제 · 아래</td><td>판매형태 색이 SLA 경계로 상대 비교</td><td>색 빼고 숫자만. 0건이면 "—"</td></tr>
+      <tr><td>10</td><td>머리 · 아래</td><td>"리드타임" 두 가지 정의</td><td>라벨 구분: 머리 "주문→인도 리드타임", 표 "주문→인도장 도착". 0건은 "—"</td></tr>
+      <tr><td>11</td><td>관제 · 원인 분석</td><td>기여 요인 %가 단위 다른 무게를 섞음</td><td>% 없애고 순위 + 근거 수치("배차 간격 평시의 1.8배")</td></tr>
+      <tr><td>12</td><td>관제 · 지도</td><td>예고 칩이 수집 지연을 무시</td><td>수집 지연이면 흐리게 + 툴팁 "수집 지연"</td></tr>
+      <tr><td>13</td><td>관제 · 지도</td><td>예고 칩 시각은 칸 시작, 대기는 칸 끝 값</td><td>칩 문구에 칸 끝 시각을 씀("15:07 기준 대기 N분")</td></tr>
+      <tr><td>14</td><td>관제 · 원인 분석</td><td>수동 "다시 분석"이 유효한 에이전트 결과를 덮음</td><td>유효한 에이전트 결과가 있으면 그것을 우선, 수동 결과는 받은 시각으로 비교</td></tr>
+      <tr><td>15</td><td>관제 · 인사이트</td><td>규칙 카드에 추정 표기 없음, ③ 고정 단정문</td><td>규칙 카드에 "추정" 칩. ③은 비율이 0이면 숨기고 제목을 사실 서술("상태 조회 문의 N%")로</td></tr>
+      <tr><td>16</td><td>관제 · VOC</td><td>"정체 구간 연관"이 주의도 세고 현재 등급 기준</td><td>라벨을 "주의 · 정체 구간 연관 (현재 등급 기준)"으로</td></tr>
+      <tr><td>17</td><td>관제 · VOC</td><td>평시 VOC를 정시 1시간과 비교(시간대 어긋남)</td><td>평시도 같은 직전 60분 창으로 계산</td></tr>
+      <tr><td>18</td><td>관제 · 매트릭스</td><td>제목 "체류 빌"인데 최근 1시간 인도 빌 포함</td><td>제목을 "처리 중 + 최근 1시간 인도 빌"로</td></tr>
+      <tr><td>19</td><td>관제 · VOC</td><td>"최근 1시간 VOC가 없습니다"가 나올 수 없음</td><td>0건 구간은 표에서 빼서 빈 상태 문구가 나오게</td></tr>
+      <tr><td>20</td><td>관제 · 아래</td><td>"수신 중" 점이 고정 장식</td><td>연결 상태에 따라 표시</td></tr>
+      <tr><td>21</td><td>관제 · VOC</td><td>본문 추정 매핑이 상관 r을 끌어올릴 수 있음</td><td>상관 r은 빌 · 편명 매핑 VOC만으로 계산</td></tr>
+      <tr><td>22</td><td>관제 · 출국 임박</td><td>운항 지연 · 결항 미반영</td><td>운항 정보의 변경 출발 시각 사용, 결항 제외</td></tr>
+      <tr><td>23</td><td>관제 · VOC 피드</td><td>VOC 본문 원문이 브라우저로 감</td><td>피드 본문도 가리기(mask.ts)를 거쳐 보냄</td></tr>
+      <tr><td>24</td><td>인도장 예측</td><td>"지금 대기"에 창구 앞 실제 줄이 거의 안 잡힘</td><td>"창구 앞 줄"과 "물건 기다리는 고객"을 나눠 계산 · 표시. 대기열 시작값은 창구 앞 줄</td></tr>
+      <tr><td>25</td><td>정확도</td><td>정체 예고(2×목표)와 적중(1×목표) 기준이 다름, 실제 값이 대용값</td><td>같은 기준(2×목표)으로 판정. "실제 = 물건이 인도장에 머문 시간(대용)"을 라벨에 명시</td></tr>
+      <tr><td>26</td><td>인도장 예측</td><td>"운항 변경 정보 없음" 문장 두 번</td><td>화면 쪽 추가 문장 제거</td></tr>
+      <tr><td>27</td><td>인도장 예측</td><td>"최근 24시간"이 항상 24</td><td>실제 비교된 첫~마지막 구간 기간으로</td></tr>
+      <tr><td>28</td><td>인도장 예측</td><td>비교 구간 n과 오차 표본 다름</td><td>n을 h1 비교 수로 표시</td></tr>
+      <tr><td>29</td><td>다음 날</td><td>"가장 바쁜 시간대"가 권고 창구 최대와 다를 수 있음</td><td>권고 창구가 가장 큰 시간도 함께 표시, 부족은 하루 중 최대 부족으로</td></tr>
+      <tr><td>30</td><td>다음 날</td><td>60분 칸 · "그 시간부터 늘렸을 때" 설명 없음</td><td>설명 문구 추가</td></tr>
+      <tr><td>31</td><td>다음 날</td><td>물량 0인 칸이 "0건 / 1개"</td><td>물량 0이면 "—"</td></tr>
+      <tr><td>32</td><td>예측 · 다음 날</td><td>자정 근처 수요 누락</td><td>다음 날 0시 전 몫은 0시 칸에 넣고, 늦은 밤에는 다음 날 새벽 편 안 팔린 물량 포함</td></tr>
+      <tr><td>33</td><td>인도장 예측</td><td>칸이 :00/:30에 맞지 않음</td><td>30분 경계에 맞춤</td></tr>
+      <tr><td>34</td><td>설정 · 예측</td><td>"100분 ± 30분" 설명과 실제 분포(40~160분) 다름</td><td>주석 · 설정 라벨을 실제 분포대로</td></tr>
+      <tr><td>35</td><td>예측</td><td>도착 예측 대체 SLA가 상수</td><td>설정 SLA 사용 (백테스트로 영향 확인)</td></tr>
+      <tr><td>36</td><td>인도장 예측</td><td>권고 문장이 목표 대기를 반올림</td><td>반올림하지 않음</td></tr>
+      <tr><td>37</td><td>인도장 예측</td><td>"예상 대기" 행이 구간 끝 값임이 라벨에 없음</td><td>라벨 "예상 대기 (분 · 구간 끝)"</td></tr>
+      <tr><td>38</td><td>다음 날</td><td>수집 지연 표시 없음</td><td>인도장 예측 탭과 같은 표시 추가</td></tr>
+      <tr><td>39</td><td>다음 날</td><td>실제 Gateway 모드에서 오전 물량 과소 가능</td><td>Gateway 연결 재개 때 처리 (보류 목록)</td></tr>
+      <tr><td>40</td><td>원패킹</td><td>지난 날짜 판정 기준(기록 시점)과 화면 문장(지금 설정) 어긋남</td><td>응답에 그때 쓴 최소 고객 수를 싣고 화면은 그 값 사용</td></tr>
+      <tr><td>41</td><td>원패킹</td><td>판매취소 빌 수를 버림</td><td>취소 수를 응답과 화면 안내에 표시</td></tr>
+      <tr><td>42</td><td>원패킹</td><td>"다시 합친 물건"이 실제 합친 건수가 아님</td><td>라벨 "늦게 도착한 빌"로, 설명 보강</td></tr>
+      <tr><td>43</td><td>원패킹</td><td>일부만 접수된 고객이 "원패킹"으로 비교에 들어감</td><td>"일부만 도착" 집단으로 분리</td></tr>
+      <tr><td>44</td><td>원패킹</td><td>출국 판정이 계획 출발 기준</td><td>운항 정보 변경 출발 사용</td></tr>
+      <tr><td>45</td><td>원패킹</td><td>지난 날짜 값의 기록 시각이 없음</td><td>응답에 기록 시각을 싣고 화면 표시</td></tr>
+      <tr><td>46</td><td>원패킹</td><td>시간대별 늦은 빌이 날짜 구분 없음</td><td>전날 접수분은 따로 구분</td></tr>
+      <tr><td>47</td><td>원패킹</td><td>두 집단 모두 0%면 구간 폭 0이 확정값처럼 보임</td><td>두 비율 모두 0 또는 1이면 구간 숨기고 "둘 다 N%"</td></tr>
+      <tr><td>48</td><td>일일 요약</td><td>체류 빌이 없던 구간도 "기록 없음"</td><td>"체류 빌 없음"과 구분</td></tr>
+      <tr><td>49</td><td>일일 요약</td><td>표본 칸 하나 빠지면 1시간 VOC가 통째로 빠짐</td><td>시(時)마다 그 시의 마지막 표본을 더함 (6칸 조건 제거)</td></tr>
+      <tr><td>50</td><td>일일 요약</td><td>적중은 지금 목표, 정체 시간은 기록 시점 기준</td><td>적중도 기록 시점 목표 대기 사용, 화면에 명시</td></tr>
+      <tr><td>51</td><td>일일 요약</td><td>기록 공백이 첫 기록 전 · 마지막 뒤를 안 셈</td><td>06시부터, 끝은 오늘이면 지금 · 지난 날짜는 24시까지</td></tr>
+      <tr><td>52</td><td>설정 서랍</td><td>SLA 소수를 조용히 반올림</td><td>반올림 제거, 경계 %는 소수 1자리</td></tr>
+      <tr><td>53</td><td>설정</td><td>범위 밖 항목 하나면 전체가 기본값</td><td>그 항목만 기본값 + 경고 로그 + 화면 알림</td></tr>
+      <tr><td>54</td><td>설정 서랍</td><td>원패킹 설정 2개를 서랍에서 못 바꿈</td><td>서랍에 추가</td></tr>
+      <tr><td>55</td><td>받는 자료</td><td>운항정보 주기 설명이 실제와 다름</td><td>문구를 실제(당일 5분 · 다음 날 30분)로</td></tr>
+      <tr><td>56</td><td>원패킹 · 공통</td><td>자정 직후 화면과 서버의 "오늘"이 어긋날 수 있음</td><td>서버가 판단한 오늘 날짜를 스냅샷에 싣고 화면이 그 값 사용</td></tr>
+      <tr><td>57</td><td>공통</td><td>재시작 시 이력을 서버 날짜 06:00부터 받음</td><td>더미 데이터 설정 2단계(커밋 3f06761)에서 시뮬레이터 날짜 사용으로 고침 — 완료</td></tr>
+      <tr><td>58</td><td>정확도</td><td>최소 표본이 화면마다 다름(6 / 1)</td><td>둘 다 6. 6 미만이면 "비교 구간 부족"</td></tr>
+    </table>
   </section>
   <footer>계산: apps/server/src/onepack/analysis.ts · 분할 판정: apps/server/src/onepack/split.ts · 연습용 가짜 공항: apps/mock-gateway/src/sim.ts · 화면 계산: apps/server/src/aggregate.ts · forecast/** · summary.ts · apps/web/src/** · 2026-12-16 기준 (커밋 f27b967)</footer>
 </main>
