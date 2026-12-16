@@ -755,3 +755,49 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .tbl td.tone-warn { background-color: var(--tone-warn-bg); color: var(--tone-warn-t); font-weight: 700; }
 .tbl td.tone-crit { background-color: var(--tone-crit-bg); color: var(--tone-crit-t); font-weight: 700; }
 .tbl td.tone-warn small, .tbl td.tone-crit small { color: inherit; font-weight: 700; }
+
+/* === 8-4 VOC 피드 === */
+/* 소셜 피드형 카드: 새 글은 맨 위에 높이 0 → 제 높이로 펼쳐지며 살짝 내려옴(.vf-enter), 배경 하이라이트는 공통 .flash-* (카드 안쪽).
+   움직임 줄이기면 공통 규칙이 animation을 꺼 바로 나타나고 하이라이트 색만 남는다. */
+.vf { gap: 0; }
+.vf-hd { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 6px; border-bottom: 1px solid var(--hairline); }
+.vf-filter { display: flex; align-items: center; gap: 8px; padding: 8px 0 2px; }
+.vf-chip-on { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.vf-chip-on:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vf-count { font-size: 10.5px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.vf-wrap { position: relative; }
+.vf-list { position: relative; max-height: 460px; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; }
+.vf-pill {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 2;
+  padding: 5px 12px; border: 0; border-radius: 999px; background: var(--accent); color: #fff;
+  font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18); animation: vf-pill-in var(--dur-base) var(--ease-out) both;
+}
+.vf-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@keyframes vf-pill-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translateX(-50%); } }
+.vf-item { display: grid; grid-template-rows: 1fr; }
+.vf-in { min-height: 0; overflow: hidden; }
+.vf-item.vf-enter { animation: vf-enter var(--dur-base) var(--ease-out) both; }
+@keyframes vf-enter {
+  from { grid-template-rows: 0fr; opacity: 0; transform: translateY(-8px); }
+  to { grid-template-rows: 1fr; opacity: 1; transform: none; }
+}
+.vf-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 4px 12px; border-bottom: 1px solid var(--hairline); }
+.vf-top { display: flex; align-items: center; gap: 6px; font-size: 10.5px; min-width: 0; }
+.vf-ch { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--chip); color: oklch(0.4 0.012 250); font-size: 10px; font-weight: 700; }
+.vf-chname { color: var(--text3); white-space: nowrap; }
+.vf-match { padding: 1px 6px; border-radius: 4px; font-weight: 600; white-space: nowrap; }
+.vf-m-bill { color: oklch(0.45 0.12 160); background: oklch(0.95 0.04 160); }
+.vf-m-inf { color: oklch(0.48 0.1 245); background: oklch(0.96 0.02 245); }
+.vf-m-none { color: var(--muted); background: var(--chip); }
+.vf-time { margin-left: auto; color: var(--text3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vf-text { margin: 0; font-size: 12px; line-height: 1.5; color: oklch(0.28 0.015 250); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.vf-text.open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+.vf-more { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 11px; cursor: pointer; }
+.vf-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.vf-tag { padding: 2px 9px; border: 1px solid var(--hairline); border-radius: 999px; background: transparent; color: oklch(0.38 0.012 250); font: inherit; font-size: 10.5px; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+.vf-tag:hover { background: var(--hover); }
+.vf-tag[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.vf-tag:focus-visible, .vf-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vf-tag-none { cursor: default; color: var(--text3); }
+.vf-tag-none:hover { background: transparent; }

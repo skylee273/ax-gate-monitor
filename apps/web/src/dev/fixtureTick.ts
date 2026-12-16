@@ -1,9 +1,9 @@
 /**
- * 데모 스냅샷 진행 (순수 함수). 목업 · ?fixture 화면에서 FIXTURE_TICK_MS마다 수집이 새로 온 것처럼 숫자 · 등급 · 히트맵 현재 칸을 조금씩 바꿔
+ * 데모 스냅샷 진행 (순수 함수). 목업 · ?fixture 화면에서 FIXTURE_TICK_MS마다 수집이 새로 온 것처럼 숫자 · 등급 · 히트맵 현재 칸 · VOC 피드(새 글)를 조금씩 바꿔
  * 바뀐 칸 하이라이트 · 숫자 굴리기를 볼 수 있게 한다. 무작위 없이 회차(tick)만으로 정해진다. 실제 집계가 아니다.
  * 회차마다 원본(tick 0)에서 다시 계산하므로 오래 켜 두어도 값이 한쪽으로 흘러가지 않는다.
  */
-import { levelOf, toIsoKst, type ClusterId, type Settings, type Snapshot } from '@ax/shared';
+import { levelOf, toIsoKst, type ClusterId, type Settings, type Snapshot, type VocItem } from '@ax/shared';
 
 export const FIXTURE_TICK_MS = 5000;
 /** 체류 빌 증감표: (회차 + 구간 순번) % 6 */
@@ -12,6 +12,38 @@ const COUNT_DELTA = [0, 3, -2, 4, -1, 2];
 const HEAT_FACTOR = [1, 1.15, 0.9, 1.25, 0.95, 1.1];
 /** 1시간 인도 증감: 회차 % 4 */
 const DELIVERED_DELTA = [0, 2, 5, 3];
+/** 피드에 남기는 최대 건수 (서버 피드와 같음) */
+const FEED_MAX = 20;
+/**
+ * 데모 VOC (가린 문장만 — 이름 · 연락처 · 번호는 [이름] · [전화] · ****로). 실제 VOC가 아니다.
+ * [구간, 채널, 유형, 본문, 매핑, 신뢰도, 키워드]
+ */
+const DEMO_VOC: [ClusterId, VocItem['channel'], VocItem['sentiment'], string, VocItem['matchedBy'], number, string[]][] = [
+  ['gT1E', '인도장 현장', '부정', '동편 인도장 줄이 길어서 20분째 대기 중이에요', 'inferred', 0.66, ['대기 줄']],
+  ['t2g1', '앱 리뷰', '부정', '앱에 계속 "운송 중"으로만 나와요. [이름] 고객 주문 확인 부탁드립니다', 'bill', 1, ['운송 중 표시']],
+  ['gCon', '챗봇', '문의', '탑승동 인도장 운영 시간이 어떻게 되나요?', 'inferred', 0.61, ['운영 시간']],
+  ['tcenter', '콜센터', '부정', '출고 준비 상태에서 바뀌지 않아요. 연락처 [전화] 로 회신 부탁드려요', 'bill', 1, ['출고 지연']],
+  ['gT1W', '인도장 현장', '문의', '서편 인도장 번호표는 어디서 뽑나요?', 'inferred', 0.7, ['번호표']],
+  ['gT2', '앱 리뷰', '긍정', 'T2 인도장은 금방 받았어요. 안내가 친절했습니다', 'inferred', 0.55, []],
+  ['t2g1', '콜센터', '부정', '탑승 시간이 다가오는데 상품이 아직 안 왔어요', 'inferred', 0.78, ['상품 미도착', '탑승 시간']],
+];
+/** 회차마다 새로 붙는 VOC 건수: 회차 % 4 = 3이면 2건(함께 등장), 아니면 1건 */
+const vocPerTick = (tick: number) => (tick % 4 === 3 ? 2 : 1);
+
+/** 1~tick회차에 붙은 데모 VOC, 맨 위가 가장 최근. 앞 회차의 글은 같은 id(F순번) · 같은 내용 */
+function demoFeed(base: Snapshot, tick: number): VocItem[] {
+  const out: VocItem[] = [];
+  let seq = 0;
+  for (let t = 1; t <= tick; t++) {
+    const at = toIsoKst(Date.parse(base.asOf) + t * FIXTURE_TICK_MS);
+    for (let k = 0; k < vocPerTick(t); k++, seq++) {
+      const [clusterId, channel, sentiment, text, matchedBy, confidence, keywords] = DEMO_VOC[seq % DEMO_VOC.length];
+      out.push({ id: `F${seq}`, at, channel, sentiment, text, billNo: matchedBy === 'bill' ? '****' : null, clusterId, matchedBy, confidence, keywords });
+    }
+  }
+  return out.reverse();
+}
+
 /** 등급이 원활 → 주의 → 정체 → 주의 → 원활로 도는 구간 */
 export const LEVEL_CYCLE_ID: ClusterId = 'gT1W';
 
@@ -64,5 +96,7 @@ export function advanceFixture(base: Snapshot, tick: number, settings: Settings 
     kpi: { ...base.kpi, inProcess: base.kpi.inProcess + total, delivered1h: base.kpi.delivered1h + DELIVERED_DELTA[tick % DELIVERED_DELTA.length] },
     clusters,
     stages: base.stages.map((s) => ({ ...s, count: s.count + (stageDelta.get(s.stage) ?? 0) })),
+    // 피드만 새 글이 붙는다 (VOC 건수 · 상관 등 집계는 그대로 — 데모)
+    voc: { ...base.voc, feed: [...demoFeed(base, tick), ...base.voc.feed].slice(0, FEED_MAX) },
   };
 }

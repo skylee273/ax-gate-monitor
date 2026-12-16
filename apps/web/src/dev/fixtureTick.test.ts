@@ -68,4 +68,36 @@ describe('데모 스냅샷 진행 — 목업에서 수집이 새로 온 것처�
     s1.heatmap.rows.forEach((r, j) => r.cells.forEach((v, i) => i !== ci && expect(v).toBe(base.heatmap.rows[j].cells[i])));
     expect(base.heatmap.rows[0].cells[ci]).toBe(r0);
   });
+
+  describe('VOC 피드: 회차마다 가린 데모 VOC가 맨 위에 붙는다 (회차 % 4 = 3이면 2건 함께)', () => {
+    it('건수: 1회째 1 · 2회째 2 · 3회째 4(1 + 1 + 2) · 4회째 5 — 원본 6건 뒤에 그대로 이어지고 20건에서 자른다', () => {
+      const n = (t: number) => advanceFixture(base, t).voc.feed.length;
+      expect(base.voc.feed.length).toBe(6);
+      expect([1, 2, 3, 4].map(n)).toEqual([7, 8, 10, 11]);
+      expect(n(40)).toBe(20);
+      const s = advanceFixture(base, 3);
+      expect(s.voc.feed.slice(4).map((v) => v.id)).toEqual(base.voc.feed.map((v) => v.id));
+    });
+    it('맨 위가 가장 최근: 3회째 [F3, F2, F1, F0], 접수 시각 = 그 회차 asOf (F2 · F3은 3회째, F0은 1회째)', () => {
+      const s = advanceFixture(base, 3);
+      expect(s.voc.feed.slice(0, 4).map((v) => v.id)).toEqual(['F3', 'F2', 'F1', 'F0']);
+      expect(s.voc.feed[0].at).toBe(toIsoKst(FIXTURE_AS_OF_MS + 15_000));
+      expect(s.voc.feed[1].at).toBe(toIsoKst(FIXTURE_AS_OF_MS + 15_000));
+      expect(s.voc.feed[3].at).toBe(toIsoKst(FIXTURE_AS_OF_MS + 5_000));
+    });
+    it('앞 회차의 글은 다음 회차에도 같은 id · 같은 내용 (화면이 새 글만 알아보게)', () => {
+      const a = advanceFixture(base, 2).voc.feed;
+      const b = advanceFixture(base, 3).voc.feed;
+      expect(b.slice(2, 4)).toEqual(a.slice(0, 2));
+    });
+    it('개인정보 없음: 빌번호는 **** 또는 없음, 본문에 숫자 번호 · 전화 형태가 없다', () => {
+      const feed = advanceFixture(base, 12).voc.feed;
+      for (const v of feed.filter((x) => x.id.startsWith('F'))) {
+        expect(v.billNo === null || v.billNo === '****').toBe(true);
+        expect(v.text).not.toMatch(/\d{3,}/);
+        expect(v.billNo != null).toBe(v.matchedBy === 'bill');
+      }
+    });
+  });
 });
+

@@ -1,4 +1,4 @@
-import { CLUSTER_BY_ID, type ClusterId, type Insight, type Snapshot, type VocItem } from '@ax/shared';
+import { CLUSTER_BY_ID, type ClusterId, type Insight, type Snapshot } from '@ax/shared';
 import type { Conn } from '../api';
 import { pct, timeHm, timeHms } from '../format';
 import { MONITOR_POLARITY as P } from '../motion/monitorPolarity';
@@ -8,9 +8,9 @@ import { C, CARD_TONE, LV } from '../theme';
 /** 상관 r: 소수 둘째 자리 */
 const r2 = (n: number) => n.toFixed(2);
 const pctInt = (n: number) => `${Math.round(n)}%`;
-import { LiveDot } from './BottomPanels';
 import { vocBaselineTitle, vsBaselineText } from './monitorText';
 import { SourceTag } from './SidePanel';
+import { VocFeed } from './VocFeed';
 
 type Props = { snap: Snapshot; insight: Insight | null; conn: Conn; onSelect: (id: ClusterId) => void };
 
@@ -130,41 +130,8 @@ export function VocInsight({ snap, insight, conn, onSelect }: Props) {
           )}
         </div>
 
-        <div className="col">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingBottom: 6, borderBottom: '1px solid oklch(0.92 0.004 250)' }}>
-            <span style={{ fontSize: 11, fontWeight: 700 }}>실시간 VOC 피드</span>
-            <LiveDot conn={conn} collector={snap.collector} />
-          </div>
-          {v.feed.length === 0 && <div className="empty">수신된 VOC가 없습니다.</div>}
-          {v.feed.slice(0, 6).map((f) => (
-            <FeedItem key={f.id} f={f} level={f.clusterId ? lvById[f.clusterId] : undefined} />
-          ))}
-        </div>
+        <VocFeed feed={v.feed} asOf={snap.asOf} lvById={lvById} conn={conn} collector={snap.collector} />
       </div>
-    </div>
-  );
-}
-
-const SENT_C: Record<VocItem['sentiment'], string> = { 부정: LV.jam.tc, 문의: C.infoText, 긍정: LV.ok.tc };
-
-function FeedItem({ f, level }: { f: VocItem; level?: 'ok' | 'warn' | 'jam' }) {
-  const L = level ? LV[level] : null;
-  const match =
-    f.matchedBy === 'bill' ? { t: '빌 매핑', c: 'oklch(0.45 0.12 160)', bg: 'oklch(0.95 0.04 160)' }
-    : f.matchedBy === 'inferred' ? { t: `추정 ${Math.round(f.confidence * 100)}%`, c: 'oklch(0.48 0.1 245)', bg: 'oklch(0.96 0.02 245)' }
-    : { t: '미매핑', c: C.muted, bg: 'var(--chip)' };
-  return (
-    <div className="col" style={{ gap: 3, padding: '7px 0', borderBottom: '1px solid var(--line3)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, flexWrap: 'wrap' }}>
-        <span className="mono" style={{ fontSize: 10, color: C.muted }}>{timeHms(f.at)}</span>
-        <span style={{ padding: '1px 5px', borderRadius: 3, background: 'var(--chip)', color: 'oklch(0.4 0.012 250)' }}>{f.channel}</span>
-        <span style={{ fontWeight: 700, color: SENT_C[f.sentiment] }}>{f.sentiment}</span>
-        <span style={{ padding: '1px 5px', borderRadius: 3, background: match.bg, color: match.c, fontWeight: 600 }} title={f.billNo ? `빌번호 ${f.billNo}` : undefined}>{match.t}</span>
-        <span style={{ marginLeft: 'auto', fontWeight: 600, color: L ? L.tc : C.muted }}>
-          {f.clusterId ? `${CLUSTER_BY_ID[f.clusterId]?.name}${L ? ` · ${L.t}` : ''}` : '구간 미상'}
-        </span>
-      </div>
-      <span style={{ fontSize: 11.5, lineHeight: 1.45, color: 'oklch(0.28 0.015 250)' }}>{f.text}</span>
     </div>
   );
 }

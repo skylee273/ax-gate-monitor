@@ -5,6 +5,7 @@ import {
   type Stage, type StageSummary,
 } from '@ax/shared';
 import { maskPii } from './mask.js';
+import { vocFeedKey } from './vocKey.js';
 import { avgMin, avgRatio, type Profile } from './profile.js';
 import { current, isFinal, isTerminalState, type BillState, type BillStore } from './store.js';
 import type { MappedVoc, VocLinkedBy } from './voc.js';
@@ -396,8 +397,9 @@ export function aggregate(inp: AggregateInput): Snapshot {
       correlationR: corr,
       byCluster,
       lag: { clusterId: lagTarget.id, buckets: lagBuckets },
-      // 화면으로 가는 본문은 개인정보를 가린다 (결정 #23). 서버 내부 값(t · linkedBy)은 싣지 않는다
-      feed: [...inp.vocs].filter((v) => v.t <= now).slice(-20).reverse().map(({ t: _t, linkedBy: _l, ...v }) => ({ ...v, text: maskPii(v.text).text })),
+      // 화면으로 가는 본문은 개인정보를 가린다 (결정 #23). 서버 내부 값(t · linkedBy)은 싣지 않는다.
+      // id는 원본 VOC_NO가 아니라 해시 키 (phase 8 step 4 — 피드가 새 글을 알아보는 용도)
+      feed: [...inp.vocs].filter((v) => v.t <= now).slice(-20).reverse().map(({ t, linkedBy: _l, ...v }) => ({ ...v, id: vocFeedKey(t, v.id), text: maskPii(v.text).text })),
       mapping: {
         bill: voc1h.filter((v) => v.matchedBy === 'bill').length,
         inferred: voc1h.filter((v) => v.matchedBy === 'inferred').length,

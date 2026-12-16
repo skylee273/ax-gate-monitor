@@ -11,6 +11,7 @@ import { aggregate, type Baseline, type BaselineVoc } from './aggregate.js';
 import { computeProfile } from './profile.js';
 import { BillStore } from './store.js';
 import { mapVoc } from './voc.js';
+import { vocFeedKey } from './vocKey.js';
 
 const MIN = 60_000;
 /** 2026-12-14 14:05 KST */
@@ -270,7 +271,13 @@ describe('#23 VOC 피드 본문 가리기', () => {
     const json = JSON.stringify(feed);
     expect(json).not.toContain('010-1234-5678');
     expect(json).not.toContain('M12345678');
-    expect(feed.find((v) => v.id === 'V4')!.text).toBe('연락 부탁드려요 [전화], 여권 [여권] 입니다');
+    expect(feed.find((v) => v.id === vocFeedKey(Date.parse('2026-12-14T13:30:00+09:00'), 'V4'))!.text).toBe('연락 부탁드려요 [전화], 여권 [여권] 입니다');
+  });
+  it('피드 id는 원본 VOC_NO가 아니라 해시 키 (V1~V5가 그대로 나가지 않는다)', () => {
+    const ids = snap().voc.feed.map((v) => v.id);
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) expect(id).toMatch(/^v[0-9a-f]{12}$/);
+    expect(JSON.stringify(ids)).not.toMatch(/"V\d"/);
   });
   it('피드에 서버 내부 값(t · linkedBy)을 싣지 않는다', () => {
     for (const v of snap().voc.feed) {
