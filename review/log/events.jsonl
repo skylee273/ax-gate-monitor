@@ -281,3 +281,4 @@
 {"ts": "2026-12-16T13:33:11+09:00", "type": "deviation", "key": "spec-deviation", "summary": "fixture 일일 요약 gapMin을 결정 #51 기준으로 손으로 다시 셈: 12일 230→350(06~08시 120 + 11:00~14:50 230), 13일 42→40(15:10~15:50, 10분 칸), 14일 0→30(진행 중, 09:00~09:30). vocMissingHours 12일 5(06·07·11·12·13시), 나머지 0"}
 {"ts": "2026-12-16T13:34:25+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 17}
 {"ts": "2026-12-16T13:52:34+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 scripts/review/check_steps.py", "files": 14}
+{"ts": "2026-12-16T13:53:40+09:00", "type": "note", "key": "spec-deviation", "summary": "6-calc-fixes step8: #58은 일부 구현 — 일일 요약은 '비교 구간 부족'을 보이나 인도장 예측 탭은 서버가 n<6이면 정확도 null이라 '정확도 집계 중'으로 표시(accuracyText의 부족 분기 미사용). 문서 구현 열에 '일부'로 기록"}
