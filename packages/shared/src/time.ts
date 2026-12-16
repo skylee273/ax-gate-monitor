@@ -26,3 +26,5 @@ export const kstHm = (ms: number) => new Date(ms + KST).toISOString().slice(11, 
 export const kstHms = (ms: number) => new Date(ms + KST).toISOString().slice(11, 19);
 /** KST 기준 당일 0시 epoch ms */
 export const kstDayStart = (ms: number) => Math.floor((ms + KST) / 86_400_000) * 86_400_000 - KST;
+/** KST 요일 (0=일 ~ 6=토) */
+export const kstWeekday = (ms: number) => new Date(ms + KST).getUTCDay();

@@ -5,7 +5,8 @@
     {
       "step": 0,
       "name": "sim-config-week",
-      "status": "pending"
+      "status": "completed",
+      "summary": "shared sim.ts: SimConfig에 days(1~14 정수, 기본 1)·weekdayScale: Record<Weekday,number>(0.2~3, 기본 모두 1) 추가. SIM_CONFIG_RANGE.speed.max 1440, days·weekdayScale 범위 추가. validateSimConfig는 days·weekdayScale이 undefined면 기본값으로 채움(옛 저장 파일 호환, 있으면 검사). 새 export: type Weekday('mon'~'sun'), WEEKDAYS(월~일 순), WEEKDAY_LABEL(월..일), weekdayOf(ms): Weekday(KST), simDayOf(config:{days}, simNow, day0) → {index(0부터, 시작 전은 0), dayMs(그날 0시), endMs(시작일 0시+days일), ended(simNow≥endMs)}, simDaySalesScale(config:{salesScale,weekdayScale}, dayMs) = salesScale×weekdayScale[요일]. time.ts에 kstWeekday(ms)(0=일~6=토) 추가. isDefaultSimConfig는 days·weekdayScale도 비교(다르면 기본 아님). describeSimChanges: '기간 1일 → 7일'(시드 다음), '요일 배율 토 1 → 1.5'(판매량 배율 다음, 월~일 순). Mock Gateway simOptionsOf는 타입 오류 없어 손대지 않음 — step1에서 하루마다 scale=simDaySalesScale(config, dayMs)로 넘길 것(기본값이면 1×1=1로 지금과 같음). 웹 simForm.toForm/fromForm은 아직 새 필드를 다루지 않아 웹에서 적용하면 days·weekdayScale이 기본값으로 돌아감 — step3에서 폼에 추가. backtest 도착 24.1%·수령 18.7% 불변."
     },
     {
       "step": 1,

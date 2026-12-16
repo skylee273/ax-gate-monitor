@@ -7,7 +7,7 @@
  * CRITICAL: DEFAULT_SIM_CONFIG는 시뮬레이터 코드의 기존 상수와 같아야 한다. 바꾸면 예측 검증(backtest)과 테스트 고정값이 달라진다.
  */
 import { GATES, type GateCode } from './clusters.js';
-import { formatDbTime, parseDbTime } from './time.js';
+import { formatDbTime, kstDayStart, kstWeekday, parseDbTime } from './time.js';
 
 export type ScenarioId = 'dispatchT1' | 'onePackBatch' | 'customsSlow' | 'gateT1EStaff' | 'shuttleCon';
 
@@ -22,18 +22,28 @@ export interface SimScenario {
 
 export interface SimGateOps { counters: number; perCounterPerHour: number }
 
+/** KST 요일 */
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+/** 요일 순서 (월~일) — 화면 · 변경 문장 순서 */
+export const WEEKDAYS: readonly Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+export const WEEKDAY_LABEL: Record<Weekday, string> = { mon: '월', tue: '화', wed: '수', thu: '목', fri: '금', sat: '토', sun: '일' };
+
 export interface SimConfig {
   /** YYYYMMDD. null이면 Mock Gateway를 띄운 날(KST 오늘) */
   date: string | null;
   /** 적용(또는 기동) 순간의 시뮬레이터 시각 HH:MM */
   start: string;
-  /** 배속 (1 = 실시간) */
+  /** 배속 (1 = 실시간, 1440 = 하루 1분) */
   speed: number;
+  /** 이어서 진행할 날 수 (1 = 그날 하루만). 시작일(date)부터 자정마다 다음 날로 넘어간다 */
+  days: number;
   /** 실황 난수 시드. null이면 날짜 시드(YYYYMMDD 숫자) */
   seed: number | null;
   scenarios: SimScenario[];
   /** 판매량 배율 (1 = 지금) */
   salesScale: number;
+  /** 요일별 판매량 배율 (KST 요일). 그날 실제 배율 = salesScale × weekdayScale[그날 요일] (simDaySalesScale) */
+  weekdayScale: Record<Weekday, number>;
   /** 운항 지연 비율 (0.1 = 10%) */
   flightDelayRate: number;
   /** 시뮬레이터가 흉내 내는 인도장 실제 창구 운영 (예측 가정값 Settings.gates와 별개) */
@@ -51,6 +61,7 @@ export const DEFAULT_SIM_CONFIG: SimConfig = {
   date: null,
   start: '15:20',
   speed: 1,
+  days: 1,
   seed: null,
   scenarios: [
     { id: 'dispatchT1', label: '통물→T1 보세운송 배차 간격 20분 → 45분 (소형 차량 대체, 적재 34 → 16건)', from: '13:20', to: '15:40', enabled: true },
@@ -60,6 +71,7 @@ export const DEFAULT_SIM_CONFIG: SimConfig = {
     { id: 'shuttleCon', label: '탑승동 셔틀트레인 연계 지연 (+6분)', from: '13:40', to: '15:20', enabled: true },
   ],
   salesScale: 1,
+  weekdayScale: { mon: 1, tue: 1, wed: 1, thu: 1, fri: 1, sat: 1, sun: 1 },
   flightDelayRate: 0.1,
   gateOps: {
     T1E: { counters: 6, perCounterPerHour: 40 },
@@ -75,7 +87,9 @@ export interface SimRange { min: number; max: number; int: boolean }
 
 /** 입력 허용 범위 — 시뮬레이터 전용 임시값 (운영 기준값이 아니다) */
 export const SIM_CONFIG_RANGE = {
-  speed: { min: 1, max: 60, int: false },
+  speed: { min: 1, max: 1440, int: false },
+  days: { min: 1, max: 14, int: true },
+  weekdayScale: { min: 0.2, max: 3, int: false },
   salesScale: { min: 0.2, max: 3, int: false },
   flightDelayRate: { min: 0, max: 0.5, int: false },
   counters: { min: 1, max: 30, int: true },
@@ -102,6 +116,7 @@ function isRealDate(s: string): boolean {
 
 /**
  * 원본 입력을 검사해 SimConfig로 돌려준다. 모든 필드가 있어야 하고, 모르는 필드는 버린다.
+ * 옛 저장 파일 호환: days · weekdayScale이 아예 없으면(undefined) 기본값으로 채운다. 있으면 검사한다.
  * 오류는 "필드 경로: 이유" 한국어 문장 목록. 입력을 바꾸지 않는 순수 함수.
  */
 export function validateSimConfig(raw: unknown): { ok: true; config: SimConfig } | { ok: false; errors: string[] } {
@@ -136,6 +151,7 @@ export function validateSimConfig(raw: unknown): { ok: true; config: SimConfig }
   else errors.push('date: 실제 있는 날짜의 YYYYMMDD이거나 null이어야 합니다');
   const start = hm(raw.start, 'start');
   const speed = num(raw.speed, 'speed', SIM_CONFIG_RANGE.speed);
+  const days = raw.days === undefined ? DEFAULT_SIM_CONFIG.days : num(raw.days, 'days', SIM_CONFIG_RANGE.days);
   let seed: number | null = null;
   if (raw.seed === null) seed = null;
   else if (typeof raw.seed === 'number' && Number.isInteger(raw.seed) && raw.seed >= 1 && raw.seed <= SEED_MAX) seed = raw.seed;
@@ -168,6 +184,11 @@ export function validateSimConfig(raw: unknown): { ok: true; config: SimConfig }
 
   // 물량 · 운항 · 창구
   const salesScale = num(raw.salesScale, 'salesScale', SIM_CONFIG_RANGE.salesScale);
+  const weekdayScale = { ...DEFAULT_SIM_CONFIG.weekdayScale };
+  if (raw.weekdayScale !== undefined) {
+    const ws = obj(raw.weekdayScale, 'weekdayScale');
+    if (ws) for (const w of WEEKDAYS) weekdayScale[w] = num(ws[w], `weekdayScale.${w}`, SIM_CONFIG_RANGE.weekdayScale);
+  }
   const flightDelayRate = num(raw.flightDelayRate, 'flightDelayRate', SIM_CONFIG_RANGE.flightDelayRate);
   const gateOps = {} as Record<GateCode, SimGateOps>;
   const go = obj(raw.gateOps, 'gateOps');
@@ -198,7 +219,7 @@ export function validateSimConfig(raw: unknown): { ok: true; config: SimConfig }
   }
 
   if (errors.length) return { ok: false, errors };
-  return { ok: true, config: { date, start, speed, seed, scenarios, salesScale, flightDelayRate, gateOps, split, bundleSize } };
+  return { ok: true, config: { date, start, speed, days, seed, scenarios, salesScale, weekdayScale, flightDelayRate, gateOps, split, bundleSize } };
 }
 
 /** 시뮬레이터 설정 상태 — Mock Gateway GET/PUT /_sim/config 응답 (서버 GET/PUT /api/sim/config도 그대로 전달) */
@@ -222,6 +243,7 @@ const scenarioById = (c: SimConfig) => new Map(c.scenarios.map((s) => [s.id, s])
 
 /**
  * 하루를 만드는 설정이 기본값과 같은가. 날짜 · 시작 시각 · 배속은 빼고 비교한다 (시간만 바꾼 것은 "기본 데이터").
+ * 기간(days) · 요일 배율은 만드는 자료가 달라지므로 비교한다.
  * 시나리오는 id로 짝지어 시간대 · 켜짐만 본다 (순서 · 이름표는 하루 만들기에 쓰이지 않는다).
  */
 export function isDefaultSimConfig(config: SimConfig): boolean {
@@ -238,6 +260,7 @@ function dataChanges(prev: SimConfig, next: SimConfig): string[] {
     if (a !== b) out.push(`${name} ${fmt(a as never)} → ${fmt(b as never)}`);
   };
   diff('시드', prev.seed, next.seed, (v: number | null) => (v === null ? '날짜 시드' : String(v)));
+  diff('기간', prev.days, next.days, (v: number) => `${v}일`);
   const pm = scenarioById(prev);
   const nm = scenarioById(next);
   for (const id of SCENARIO_IDS) {
@@ -249,6 +272,7 @@ function dataChanges(prev: SimConfig, next: SimConfig): string[] {
     if (a.from !== b.from || a.to !== b.to) out.push(`${name} 시간대 ${a.from}~${a.to} → ${b.from}~${b.to}`);
   }
   diff('판매량 배율', prev.salesScale, next.salesScale);
+  for (const w of WEEKDAYS) diff(`요일 배율 ${WEEKDAY_LABEL[w]}`, prev.weekdayScale[w], next.weekdayScale[w]);
   diff('운항 지연 비율', prev.flightDelayRate, next.flightDelayRate, pct);
   for (const g of GATE_CODES) {
     diff(`시뮬레이터 창구 수(${GATES[g]})`, prev.gateOps[g].counters, next.gateOps[g].counters);
@@ -262,7 +286,7 @@ function dataChanges(prev: SimConfig, next: SimConfig): string[] {
 
 /**
  * 적용 이력(sim-change)에 남길 변경 문장 목록 ("판매량 배율 1 → 1.5"). 같으면 빈 목록. 입력을 바꾸지 않는 순수 함수.
- * 순서: 시간(날짜 · 시작 · 배속) → 시드 → 시나리오(기본값 순) → 물량 · 운항 · 창구 → 분할 → 묶음.
+ * 순서: 시간(날짜 · 시작 · 배속) → 시드 → 기간 → 시나리오(기본값 순) → 물량(판매량 · 요일 배율 월~일) · 운항 · 창구 → 분할 → 묶음.
  */
 export function describeSimChanges(prev: SimConfig, next: SimConfig): string[] {
   const out: string[] = [];
@@ -270,4 +294,32 @@ export function describeSimChanges(prev: SimConfig, next: SimConfig): string[] {
   if (prev.start !== next.start) out.push(`시작 시각 ${prev.start} → ${next.start}`);
   if (prev.speed !== next.speed) out.push(`배속 ${prev.speed} → ${next.speed}`);
   return [...out, ...dataChanges(prev, next)];
+}
+
+const DAY_MS = 86_400_000;
+const WEEKDAY_BY_INDEX: readonly Weekday[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/** 그 시각이 속한 KST 날짜의 요일 */
+export function weekdayOf(dayMs: number): Weekday {
+  return WEEKDAY_BY_INDEX[kstWeekday(dayMs)]!;
+}
+
+/**
+ * 여러 날 시뮬레이션에서 지금이 시작일부터 몇째 날인가 (순수 함수).
+ * - index: 0부터. 시작일 0시(KST)부터 자정마다 +1. 시작 전 시각은 0으로 본다
+ * - dayMs: 그날 0시(KST) epoch ms
+ * - endMs: 기간 끝 = 시작일 0시 + days일 (이 시각부터 끝난 것으로 본다)
+ * - ended: simNow ≥ endMs (index ≥ days)
+ * day0은 시작일의 아무 시각이어도 되고 그날 0시로 맞춘다.
+ */
+export function simDayOf(config: Pick<SimConfig, 'days'>, simNow: number, day0: number): { index: number; dayMs: number; endMs: number; ended: boolean } {
+  const start = kstDayStart(day0);
+  const index = Math.max(0, Math.floor((simNow - start) / DAY_MS));
+  const endMs = start + config.days * DAY_MS;
+  return { index, dayMs: start + index * DAY_MS, endMs, ended: simNow >= endMs };
+}
+
+/** 그날의 실제 판매량 배율 = salesScale × weekdayScale[그날 KST 요일] */
+export function simDaySalesScale(config: Pick<SimConfig, 'salesScale' | 'weekdayScale'>, dayMs: number): number {
+  return config.salesScale * config.weekdayScale[weekdayOf(dayMs)];
 }

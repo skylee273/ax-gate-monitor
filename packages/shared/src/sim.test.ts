@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SIM_CONFIG, describeSimChanges, isDefaultSimConfig, SIM_CONFIG_RANGE, validateSimConfig, type SimConfig } from './sim.js';
+import { DEFAULT_SIM_CONFIG, describeSimChanges, isDefaultSimConfig, SIM_CONFIG_RANGE, simDayOf, simDaySalesScale, validateSimConfig, weekdayOf, WEEKDAYS, type SimConfig } from './sim.js';
+import { kstWeekday, parseDbTime } from './time.js';
 
 /** 기본값의 깊은 사본에 변경을 적용한 원본 입력 */
 const withChange = (f: (c: any) => void): unknown => {
@@ -34,6 +35,12 @@ describe('DEFAULT_SIM_CONFIG — 지금 시뮬레이터 코드의 값과 같다'
     expect(DEFAULT_SIM_CONFIG.bundleSize).toEqual({ one: 45, twoToThree: 35, fourToEight: 17, ninePlus: 3 });
   });
 
+  it('여러 날 · 요일 배율 기본값은 지금 동작 (하루, 모두 1)', () => {
+    expect(DEFAULT_SIM_CONFIG.days).toBe(1);
+    expect(DEFAULT_SIM_CONFIG.weekdayScale).toEqual({ mon: 1, tue: 1, wed: 1, thu: 1, fri: 1, sat: 1, sun: 1 });
+    expect(WEEKDAYS).toEqual(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
+  });
+
   it('정체 시나리오 5개 (id · 시간대 · 켬)', () => {
     expect(DEFAULT_SIM_CONFIG.scenarios.map((s) => [s.id, s.from, s.to, s.enabled])).toEqual([
       ['dispatchT1', '13:20', '15:40', true],
@@ -47,7 +54,9 @@ describe('DEFAULT_SIM_CONFIG — 지금 시뮬레이터 코드의 값과 같다'
 
   it('범위표', () => {
     expect(SIM_CONFIG_RANGE).toEqual({
-      speed: { min: 1, max: 60, int: false },
+      speed: { min: 1, max: 1440, int: false },
+      days: { min: 1, max: 14, int: true },
+      weekdayScale: { min: 0.2, max: 3, int: false },
       salesScale: { min: 0.2, max: 3, int: false },
       flightDelayRate: { min: 0, max: 0.5, int: false },
       counters: { min: 1, max: 30, int: true },
@@ -71,7 +80,7 @@ describe('validateSimConfig', () => {
 
   it('범위 경계값은 통과한다', () => {
     const r = validateSimConfig(withChange((c) => {
-      c.speed = 60; c.salesScale = 0.2; c.flightDelayRate = 0.5; c.seed = 2 ** 31 - 1;
+      c.speed = 1440; c.days = 14; c.weekdayScale.sat = 3; c.weekdayScale.sun = 0.2; c.salesScale = 0.2; c.flightDelayRate = 0.5; c.seed = 2 ** 31 - 1;
       c.gateOps.T1E = { counters: 30, perCounterPerHour: 5 }; c.gateOps.T2 = { counters: 1, perCounterPerHour: 200 };
       c.split = { onePackBatch: 1, other: 0 };
       c.bundleSize = { one: 100, twoToThree: 0, fourToEight: 0, ninePlus: 0 };
@@ -86,7 +95,11 @@ describe('validateSimConfig', () => {
 
   it('범위 밖이면 필드 경로가 붙은 한국어 오류', () => {
     expectError(withChange((c) => { c.speed = 0.5; }), 'speed');
-    expectError(withChange((c) => { c.speed = 61; }), 'speed');
+    expectError(withChange((c) => { c.speed = 1441; }), 'speed');
+    expectError(withChange((c) => { c.days = 0; }), 'days');
+    expectError(withChange((c) => { c.days = 15; }), 'days');
+    expectError(withChange((c) => { c.weekdayScale.sat = 3.1; }), 'weekdayScale.sat');
+    expectError(withChange((c) => { c.weekdayScale.mon = 0.1; }), 'weekdayScale.mon');
     expectError(withChange((c) => { c.salesScale = 0.1; }), 'salesScale');
     expectError(withChange((c) => { c.salesScale = 3.5; }), 'salesScale');
     expectError(withChange((c) => { c.flightDelayRate = -0.01; }), 'flightDelayRate');
@@ -100,13 +113,19 @@ describe('validateSimConfig', () => {
     expectError(withChange((c) => { c.bundleSize.one = 101; c.bundleSize.twoToThree = -1; }), 'bundleSize.one');
     expectError(withChange((c) => { c.seed = 0; }), 'seed');
     expectError(withChange((c) => { c.seed = 2 ** 31; }), 'seed');
-    const errs = errorsOf(withChange((c) => { c.speed = 100; }));
+    const errs = errorsOf(withChange((c) => { c.speed = 2000; }));
     expect(errs).toHaveLength(1);
-    expect(errs[0]).toMatch(/^speed: .*1.*60/);
+    expect(errs[0]).toMatch(/^speed: .*1.*1440/);
     expect(errs[0]).toMatch(/[가-힣]/);
   });
 
-  it('정수가 아니면 실패 (창구 수 · 시드)', () => {
+  it('배속 60 초과(옛 상한)도 이제 통과한다 (하루 1분 = 1440배)', () => {
+    expect(validateSimConfig(withChange((c) => { c.speed = 61; })).ok).toBe(true);
+    expect(validateSimConfig(withChange((c) => { c.speed = 720; })).ok).toBe(true);
+  });
+
+  it('정수가 아니면 실패 (창구 수 · 시드 · 기간)', () => {
+    expectError(withChange((c) => { c.days = 2.5; }), 'days');
     expectError(withChange((c) => { c.gateOps.T2.counters = 2.5; }), 'gateOps.T2.counters');
     expectError(withChange((c) => { c.seed = 12.5; }), 'seed');
   });
@@ -120,6 +139,38 @@ describe('validateSimConfig', () => {
     expectError(withChange((c) => { c.split = null; }), 'split');
     expectError(withChange((c) => { delete c.seed; }), 'seed');
     expectError(withChange((c) => { delete c.date; }), 'date');
+    expectError(withChange((c) => { c.days = '7'; }), 'days');
+    expectError(withChange((c) => { c.days = null; }), 'days');
+    expectError(withChange((c) => { c.weekdayScale = 'x'; }), 'weekdayScale');
+    expectError(withChange((c) => { c.weekdayScale = null; }), 'weekdayScale');
+    expectError(withChange((c) => { delete c.weekdayScale.wed; }), 'weekdayScale.wed');
+    expectError(withChange((c) => { c.weekdayScale.fri = Number.NaN; }), 'weekdayScale.fri');
+  });
+
+  it('옛 저장 파일 호환: days · weekdayScale이 없으면 기본값으로 채운다', () => {
+    const old = withChange((c) => { delete c.days; delete c.weekdayScale; c.salesScale = 1.5; });
+    const r = validateSimConfig(old);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.config.days).toBe(1);
+    expect(r.config.weekdayScale).toEqual({ mon: 1, tue: 1, wed: 1, thu: 1, fri: 1, sat: 1, sun: 1 });
+    expect(r.config.salesScale).toBe(1.5);
+    // 기본값 객체를 그대로 넘기지 않는다 (돌려준 설정을 고쳐도 기본값이 바뀌지 않게)
+    expect(r.config.weekdayScale).not.toBe(DEFAULT_SIM_CONFIG.weekdayScale);
+    // 하나만 빠져도 채운다
+    const r2 = validateSimConfig(withChange((c) => { delete c.days; c.weekdayScale.sat = 1.5; }));
+    expect(r2.ok && r2.config.days).toBe(1);
+    expect(r2.ok && r2.config.weekdayScale.sat).toBe(1.5);
+    // 다른 필드는 지금처럼 모두 있어야 한다
+    expectError(withChange((c) => { delete c.days; delete c.weekdayScale; delete c.speed; }), 'speed');
+  });
+
+  it('새 필드 값은 받은 대로 돌려준다', () => {
+    const r = validateSimConfig(withChange((c) => { c.days = 7; c.weekdayScale.sat = 1.5; c.weekdayScale.sun = 0.5; }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.config.days).toBe(7);
+    expect(r.config.weekdayScale).toEqual({ mon: 1, tue: 1, wed: 1, thu: 1, fri: 1, sat: 1.5, sun: 0.5 });
   });
 
   it('묶음 비율 합이 100(±0.01)이 아니면 실패', () => {
@@ -185,6 +236,7 @@ describe('validateSimConfig', () => {
       c.split.foo = 0.5;
       c.bundleSize.bar = 3;
       c.scenarios[0].color = 'red';
+      c.weekdayScale.holiday = 2;
     }));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -192,6 +244,7 @@ describe('validateSimConfig', () => {
     expect(Object.keys(r.config).sort()).toEqual(Object.keys(DEFAULT_SIM_CONFIG).sort());
     expect(Object.keys(r.config.gateOps).sort()).toEqual(['CON', 'T1E', 'T1W', 'T2']);
     expect(Object.keys(r.config.scenarios[0]).sort()).toEqual(['enabled', 'from', 'id', 'label', 'to']);
+    expect(Object.keys(r.config.weekdayScale)).toEqual(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
   });
 
   it('입력 객체를 바꾸지 않는다 (순수 함수)', () => {
@@ -239,6 +292,8 @@ describe('isDefaultSimConfig — 날짜 · 시작 시각 · 배속은 빼고 기
       (c) => { c.split.onePackBatch = 0.4; },
       (c) => { c.split.other = 0; },
       (c) => { c.bundleSize = { one: 50, twoToThree: 30, fourToEight: 17, ninePlus: 3 }; },
+      (c) => { c.days = 7; },
+      (c) => { c.weekdayScale.sat = 1.5; },
     ];
     for (const f of changes) expect(isDefaultSimConfig(cfg(f))).toBe(false);
   });
@@ -285,6 +340,17 @@ describe('describeSimChanges — 적용 이력에 남길 한국어 변경 문장
       '정체 시나리오 「탑승동 셔틀트레인 연계 지연 (+6분)」 시간대 13:40~15:20 → 14:00~15:00',
     ]);
   });
+  it('기간 · 요일 배율 (요일은 월~일 순)', () => {
+    expect(describeSimChanges(DEFAULT_SIM_CONFIG, next((c) => {
+      c.days = 7;
+      c.weekdayScale.sun = 0.8;
+      c.weekdayScale.sat = 1.5;
+    }))).toEqual([
+      '기간 1일 → 7일',
+      '요일 배율 토 1 → 1.5',
+      '요일 배율 일 1 → 0.8',
+    ]);
+  });
   it('분할 확률 · 묶음 크기', () => {
     expect(describeSimChanges(DEFAULT_SIM_CONFIG, next((c) => {
       c.split = { onePackBatch: 0.5, other: 0.05 };
@@ -301,5 +367,74 @@ describe('describeSimChanges — 적용 이력에 남길 한국어 변경 문장
     const [a0, b0] = [JSON.stringify(a), JSON.stringify(b)];
     describeSimChanges(a, b);
     expect([JSON.stringify(a), JSON.stringify(b)]).toEqual([a0, b0]);
+  });
+});
+
+describe('weekdayOf — KST 요일', () => {
+  it('손계산: 2026-12-14 월 · 2026-12-19 토 · 2026-12-20 일 · 2024-02-29 목', () => {
+    expect(weekdayOf(parseDbTime('20261214'))).toBe('mon');
+    expect(weekdayOf(parseDbTime('20261219'))).toBe('sat');
+    expect(weekdayOf(parseDbTime('20261220'))).toBe('sun');
+    expect(weekdayOf(parseDbTime('20240229'))).toBe('thu');
+  });
+  it('KST 자정 경계: UTC로는 전날이어도 KST 날짜의 요일', () => {
+    // 2026-12-14 00:00 KST = 2026-12-13T15:00Z (UTC로는 일요일)
+    expect(weekdayOf(Date.UTC(2026, 11, 13, 15, 0, 0))).toBe('mon');
+    // 2026-12-13 23:59:59 KST = 2026-12-13T14:59:59Z → 일요일
+    expect(weekdayOf(Date.UTC(2026, 11, 13, 14, 59, 59))).toBe('sun');
+    // 하루 중 아무 시각이어도 같은 요일
+    expect(weekdayOf(parseDbTime('20261214235959'))).toBe('mon');
+  });
+  it('kstWeekday: 0=일 ~ 6=토', () => {
+    expect(kstWeekday(parseDbTime('20261220'))).toBe(0);
+    expect(kstWeekday(parseDbTime('20261214'))).toBe(1);
+    expect(kstWeekday(parseDbTime('20261219'))).toBe(6);
+    expect(kstWeekday(Date.UTC(2026, 11, 13, 15, 0, 0))).toBe(1);
+  });
+});
+
+describe('simDayOf — 시작일부터 몇째 날(0부터)인가, 기간이 끝났는가', () => {
+  const H = 3_600_000;
+  const day0 = parseDbTime('20261214'); // 월요일 0시 KST
+  const days = (n: number) => ({ days: n });
+  it('첫날 안: 0일째, 끝나지 않음', () => {
+    expect(simDayOf(days(1), day0, day0)).toEqual({ index: 0, dayMs: day0, endMs: day0 + 24 * H, ended: false });
+    expect(simDayOf(days(1), day0 + 15 * H + 20 * 60_000, day0)).toEqual({ index: 0, dayMs: day0, endMs: day0 + 24 * H, ended: false });
+    expect(simDayOf(days(1), day0 + 24 * H - 1, day0).ended).toBe(false);
+  });
+  it('day0 + 25시간 → 1일째. days=1이면 끝남, days=7이면 진행 중', () => {
+    expect(simDayOf(days(1), day0 + 25 * H, day0)).toEqual({ index: 1, dayMs: day0 + 24 * H, endMs: day0 + 24 * H, ended: true });
+    expect(simDayOf(days(7), day0 + 25 * H, day0)).toEqual({ index: 1, dayMs: day0 + 24 * H, endMs: day0 + 7 * 24 * H, ended: false });
+  });
+  it('자정 정각에 다음 날로 넘어간다', () => {
+    expect(simDayOf(days(7), day0 + 24 * H, day0).index).toBe(1);
+    expect(simDayOf(days(1), day0 + 24 * H, day0).ended).toBe(true);
+  });
+  it('7일: 일요일(6일째) 23시는 진행 중, 다음 월요일 0시는 끝남', () => {
+    const sunLate = day0 + (6 * 24 + 23) * H;
+    expect(simDayOf(days(7), sunLate, day0)).toMatchObject({ index: 6, ended: false });
+    expect(weekdayOf(simDayOf(days(7), sunLate, day0).dayMs)).toBe('sun');
+    expect(simDayOf(days(7), day0 + 7 * 24 * H, day0)).toMatchObject({ index: 7, ended: true });
+  });
+  it('day0이 0시가 아니어도 그날 0시를 기준으로 센다', () => {
+    expect(simDayOf(days(2), day0 + 25 * H, day0 + 15 * H)).toEqual({ index: 1, dayMs: day0 + 24 * H, endMs: day0 + 48 * H, ended: false });
+  });
+  it('시작 전 시각은 0일째로 본다', () => {
+    expect(simDayOf(days(3), day0 - H, day0)).toMatchObject({ index: 0, dayMs: day0, ended: false });
+  });
+});
+
+describe('simDaySalesScale — 그날 판매량 배율 = salesScale × weekdayScale[요일]', () => {
+  it('기본 설정은 모든 요일 1', () => {
+    for (const d of ['20261214', '20261219', '20261220']) expect(simDaySalesScale(DEFAULT_SIM_CONFIG, parseDbTime(d))).toBe(1);
+  });
+  it('손계산: salesScale 1.2 × 토 1.5 = 1.8, 일 0.5 → 0.6, 월 1 → 1.2', () => {
+    const c = structuredClone(DEFAULT_SIM_CONFIG);
+    c.salesScale = 1.2;
+    c.weekdayScale.sat = 1.5;
+    c.weekdayScale.sun = 0.5;
+    expect(simDaySalesScale(c, parseDbTime('20261219120000'))).toBeCloseTo(1.8, 10);
+    expect(simDaySalesScale(c, parseDbTime('20261220'))).toBeCloseTo(0.6, 10);
+    expect(simDaySalesScale(c, parseDbTime('20261214'))).toBeCloseTo(1.2, 10);
   });
 });
