@@ -1,6 +1,6 @@
-# Step 4: tab-transition-polish
+# Step 4: voc-feed
 
-**탭 전환 · 마무리 · 문서**
+**VOC 피드 — 스레드/인스타형 새 글 피드**
 
 ## 읽어야 할 파일
 
@@ -15,11 +15,10 @@
 - `/apps/web/src/theme.ts`
 - `/apps/web/src/App.tsx`
 - `/docs/explain/screens.html`
-- `/apps/web/src/views/route.ts`
-- `/apps/web/src/views/route.test.ts`
-- `/apps/web/src/components/Header.tsx`
-- `/apps/web/src/components/SettingsDrawer.tsx`
-- `/docs/explain/screens.html`
+- `/apps/web/src/components/VocInsight.tsx`
+- `/apps/web/src/components/BottomPanels.tsx`
+- `/apps/server/src/aggregate.ts`
+- `/packages/shared/src/types.ts`
 
 이전 step에서 만들어진 코드와 `phases/8-ux-motion/index.json`의 이전 step summary를 꼼꼼히 읽고, 설계 의도를 이해한 뒤 작업하라.
 
@@ -38,6 +37,12 @@
 - 모션 줄이기: **OS "동작 줄이기"를 따르고, 설정 서랍에 "움직임 줄이기" 토글**(브라우저 localStorage 저장). 켜지면 움직임(크기 · 위치 · 숫자 굴리기 · 고리) 없이 색 변화만.
 - 밝은/어두운 테마는 지금처럼.
 
+추가 요청(2026-12-16, 인터뷰):
+- **VOC 피드를 스레드/인스타처럼**: 새 VOC가 맨 위에 부드럽게 내려오며 등장(위로 밀어 올림), 스크롤 중이면 "새 VOC N건 ↑" 알약. 카드에 **구간 · 유형 태그**(구간명, 유형, 채널, 몇 분 전), 태그를 누르면 그 구간/유형만 걸러 보기. 본문은 지금처럼 가린(mask) 문장만.
+- **지도 2D/3D 선택**: **CSS 3D 기울임** — 지도를 비스듬히 눕히고(원근) 마커는 서 있는 기둥(높이 = 체류 빌). 새 라이브러리 없음. 2D ↔ 3D 전환은 부드럽게 눕혀지며 바뀜. 선택은 브라우저에 저장.
+- **원패킹 분석 설명**: 원패킹 탭 맨 위에 **접히는 그림 설명 카드** "원패킹 분석이란?" — 그림 3장(한 고객의 빌 여러 개가 한 번에 도착 = 원패킹 / 나눠 도착 = 분할 / 이 화면 숫자 읽는 법). 처음에는 펼쳐져 있고 접으면 기억(localStorage).
+
+
 애플 스타일 규칙(모든 step 공통):
 - 글꼴: 시스템 글꼴 우선(`-apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif`). 숫자는 `font-variant-numeric: tabular-nums`(자리 고정)로, 고정폭 글꼴 대신.
 - 색: 강조는 시스템 색 계열(파랑 #007AFF/#0A84FF, 주황 #FF9500/#FF9F0A, 빨강 #FF3B30/#FF453A, 회색 #8E8E93) — 기존 `theme.ts`의 등급 색과 맞춘다(등급 색 값을 바꾸면 이유를 기록).
@@ -55,12 +60,15 @@
 
 ## 작업
 
-- **탭 전환**: 선택 탭 밑줄이 이전 탭에서 새 탭으로 미끄러지듯 이동(`--dur-base`). 화면 본문은 짧은 페이드 + 4~8px 위로 떠오름(`--dur-fast`). 해시 라우트 동작 · 뒤로 가기는 그대로.
-- **서랍**: 열고 닫을 때 미끄러짐 + 뒤 배경 연한 흐림.
-- **점검**: 1,440배 빨리 감기(phase 7이 끝났으면 더미 데이터 탭의 "1주 빨리 감기")를 Playwright로 60초 돌리며 프레임이 크게 떨어지지 않는지(`performance` 측정, 긴 작업 > 200ms 횟수) 확인하고 수치를 summary에. phase 7이 아직이면 데모 자료로 스냅샷을 1초에 4번 넣어 같은 측정.
-- **움직임 줄이기** 최종 확인: OS 설정 · 서랍 토글 각각에서 모든 움직임이 꺼지고 색 변화만 남는지.
-- `docs/explain/screens.html`에 "화면 움직임 규칙" 절을 더한다(무엇이 언제 빛나나, 색의 뜻, 움직임 줄이기). 스크린샷은 바뀐 화면으로 갈아 끼운다(JPEG base64, 페이지 오류 0 · 깨진 이미지 0 확인).
-- `docs/plan.md`에 이 phase 결과를 적는다.
+관제 탭의 VOC 피드를 소셜 피드처럼 바꾼다.
+
+- **카드**: 위 줄에 채널 아이콘(작은 원형, 채널 코드별 글자/기호 — 사진 · 아바타 없음) · 유형 · "N분 전"(서버 시계 기준, `time.ts`), 본문(이미 가린 문장, 2~3줄 넘으면 "더 보기"로 펼침), 아래 줄에 태그 알약(구간명 · 유형). 카드 사이 여백 넉넉히, 얇은 구분선(애플 스타일).
+- **새 글 등장**: 새 스냅샷에서 처음 보는 VOC는 맨 위에 높이 0 → 제 높이로 펼쳐지며 살짝 내려오고(0.3~0.4초), 배경이 잔잔히 빛났다 사라짐(phase 8 `flash`). 기존 글은 자연스럽게 아래로 밀림. 한 번에 여러 건이면 함께 등장(차례로 튀지 않게).
+- **스크롤 중**: 사용자가 피드를 아래로 내려 보고 있으면 위치를 유지하고 맨 위에 "새 VOC N건 ↑" 알약 → 누르면 맨 위로 부드럽게 스크롤.
+- **태그 필터**: 태그를 누르면 피드 위에 "T1 인도장 동 ×" 필터 칩이 생기고 그 구간/유형만. 다시 누르거나 ×로 해제.
+- **식별 키**: VOC를 구분하는 값이 스냅샷에 없으면 서버에 **개인정보가 아닌** 키(예: VOC 접수 시각 + 순번의 해시, 원본 VOC_NO 그대로 금지)를 더한다 — 서버 변경은 최소로, 테스트 포함. 피드 본문은 반드시 `maskPii`를 거친 문장(phase 6 step 0)만.
+- 순수 함수(`newItems(prevIds, items)`, `filterFeed(items, tag)`, `relativeTime(t, now)`) 손계산 테스트.
+- 움직임 줄이기면 등장 효과 없이 색 하이라이트만.
 
 ## Acceptance Criteria
 

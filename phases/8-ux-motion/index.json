@@ -24,6 +24,21 @@
     },
     {
       "step": 4,
+      "name": "voc-feed",
+      "status": "pending"
+    },
+    {
+      "step": 5,
+      "name": "map-3d",
+      "status": "pending"
+    },
+    {
+      "step": 6,
+      "name": "onepack-explainer",
+      "status": "pending"
+    },
+    {
+      "step": 7,
       "name": "tab-transition-polish",
       "status": "pending"
     }
