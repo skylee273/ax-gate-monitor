@@ -169,7 +169,7 @@ export function useSnapshot() {
           clockRef.current = clockAnchorOf(next, Date.now());
           return next;
         });
-      }, FIXTURE_TICK_MS);
+      }, isMockup() ? 3000 : FIXTURE_TICK_MS); // 발표용 목업은 3초마다 (변화가 빨리 보이게)
     };
 
     if (isFixture()) {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { kstHm, type ClusterId, type ClusterSnapshot, type Forecast, type GateCode, type Level, type Settings } from '@ax/shared';
-import { useLevelRing } from '../motion/hooks';
+import { useLevelRing, useReducedMotion } from '../motion/hooks';
 import { levelCountPolarity, MONITOR_POLARITY as P } from '../motion/monitorPolarity';
 import { Num } from '../motion/Num';
 import { cx } from '../format';
@@ -331,9 +331,16 @@ const ROUTE = {
 };
 
 /** 인천공항 지도형 스키매틱 (북쪽이 위, 배치만 실제와 같고 축척은 아님 — 공식 도면 SVG로 교체 예정) */
+/** 흐르는 점: [경로, 상태색 구간, 점 개수] */
+const FLOW_DOTS: [keyof typeof ROUTE, ClusterId, number][] = [
+  ['shop', 'shop', 2], ['whToS2g', 's2g', 2], ['whToGateW', 's2g', 2], ['s2gToGateE', 's2g', 2],
+  ['centerToT1', 't2g1', 3], ['centerToT2', 't2g2', 3], ['whToCenter', 'tcenter', 2],
+];
+
 function Schematic({ lv }: { lv: Record<ClusterId, Level> }) {
   const rc = (id: ClusterId) => LV[lv[id] ?? 'ok'].c;
   const dash = { animation: 'dash 1.2s linear infinite' };
+  const reduce = useReducedMotion();
   const M = {
     land: 'oklch(0.955 0.012 135)', grass: 'oklch(0.925 0.035 140)', apron: 'oklch(0.925 0.006 250)',
     runway: 'oklch(0.66 0.012 250)', bld: 'oklch(0.995 0.002 250)', bldLine: 'oklch(0.8 0.012 250)',
@@ -420,6 +427,20 @@ function Schematic({ lv }: { lv: Record<ClusterId, Level> }) {
         <path d={ROUTE.centerToT1} stroke={rc('t2g1')} strokeWidth="3.5" strokeDasharray="8 4" style={dash} />
         <path d={ROUTE.centerToT2} stroke={rc('t2g2')} strokeWidth="3.5" strokeDasharray="8 4" style={dash} />
       </g>
+      {/* 물건이 흘러가는 점: 경로를 따라 이동 (정체 구간은 느리게). 움직임 줄이기에서는 그리지 않는다 */}
+      {!reduce && (
+        <g className="flow-dots">
+          {FLOW_DOTS.map(([key, seg, n], i) => {
+            const slow = lv[seg] === 'jam' ? 2.2 : lv[seg] === 'warn' ? 1.5 : 1;
+            const dur = (key === 'centerToT1' || key === 'centerToT2' || key === 'whToCenter' ? 7 : 4.5) * slow;
+            return Array.from({ length: n }, (_, k) => (
+              <circle key={`${i}-${k}`} r="3.6" fill="#fff" stroke={rc(seg)} strokeWidth="2.2">
+                <animateMotion dur={`${dur}s`} begin={`${(-dur * k) / n}s`} repeatCount="indefinite" path={ROUTE[key]} />
+              </circle>
+            ));
+          })}
+        </g>
+      )}
       {/* 축척·방위 */}
       <g transform="translate(596 60)">
         <circle r="15" fill="oklch(1 0 0 / .9)" stroke={M.bldLine} />

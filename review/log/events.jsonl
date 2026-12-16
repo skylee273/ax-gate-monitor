@@ -375,3 +375,5 @@
 {"ts": "2026-12-16T15:32:18+09:00", "type": "deviation", "key": "estimate-wording", "summary": "검토에서 발견: estimate-wording", "phase": "9-flow-analysis", "step": "4", "source": "review"}
 {"ts": "2026-12-16T15:32:18+09:00", "type": "deviation", "key": "spec-deviation", "summary": "발표용 목업 보강: 목업 빌드에서만 첫 화면 숫자 0→값 카운트업(useTweenNumber, MODE=mockup), 카드 순차 등장·마커 톡 등장 CSS(움직임 줄이기에서 꺼짐). step 문서 밖 요청", "phase": "8-ux-motion", "step": "7"}
 {"ts": "2026-12-16T15:32:52+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 20}
+{"ts": "2026-12-16T15:46:35+09:00", "type": "deviation", "key": "spec-deviation", "summary": "발표용 관제 보강: 지도 경로 위 흐르는 점(SMIL, 정체 구간 느리게, 움직임 줄이기 시 미표시), 목업 틱 3초, 카드 호버 떠오름, 막대 등장 성장, 마커 호버 확대", "phase": "8-ux-motion", "step": "7"}
+{"ts": "2026-12-16T15:47:09+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 5}

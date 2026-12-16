@@ -1202,3 +1202,10 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .marker-wrap:nth-child(6) .marker { animation-delay: .70s; } .marker-wrap:nth-child(7) .marker { animation-delay: .77s; }
 .marker-wrap:nth-child(8) .marker { animation-delay: .84s; } .marker-wrap:nth-child(9) .marker { animation-delay: .91s; }
 .marker-wrap:nth-child(10) .marker { animation-delay: .98s; } .marker-wrap:nth-child(n+11) .marker { animation-delay: 1.05s; }
+/* 카드에 올리면 살짝 떠오름 (깊이) · 막대는 처음에 왼쪽에서 자라남 · 지도 마커 올리면 살짝 커짐 */
+.card { transition: box-shadow var(--dur-base, .4s) var(--ease-out, ease), translate var(--dur-base, .4s) var(--ease-out, ease); }
+.card:hover { box-shadow: 0 10px 28px -12px rgb(20 30 60 / .22), 0 2px 6px -2px rgb(20 30 60 / .08); translate: 0 -2px; }
+@keyframes ax-grow { from { scale: 0 1; } to { scale: 1 1; } }
+.view-body .track > .fill { transform-origin: left center; animation: ax-grow .9s var(--ease-out, ease) .3s both; }
+.marker-wrap .marker { transition: scale .2s var(--ease-out, ease); }
+.marker-wrap.hv-on .marker { scale: 1.12; }
