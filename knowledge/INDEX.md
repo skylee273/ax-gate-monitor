@@ -26,6 +26,8 @@
 ## 제안 (승인 대기)
 
 - [P-010](proposals/P-010-mock-memory-retention.md) 반복되는 문제 `mock-memory-retention`를 지식 항목으로 만들기
+- [P-011](proposals/P-011-gate-change.md) K-005 `gate-change`가 항목을 만든 뒤에도 반복 — 장치로 강화
+- [P-012](proposals/P-012-review-missing.md) 반복되는 문제 `review-missing`를 지식 항목으로 만들기
 
 ## 제안 (결정됨)
 

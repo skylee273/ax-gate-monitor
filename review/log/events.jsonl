@@ -282,3 +282,6 @@
 {"ts": "2026-12-16T13:34:25+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 17}
 {"ts": "2026-12-16T13:52:34+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 scripts/review/check_steps.py", "files": 14}
 {"ts": "2026-12-16T13:53:40+09:00", "type": "note", "key": "spec-deviation", "summary": "6-calc-fixes step8: #58은 일부 구현 — 일일 요약은 '비교 구간 부족'을 보이나 인도장 예측 탭은 서버가 n<6이면 정확도 null이라 '정확도 집계 중'으로 표시(accuracyText의 부족 분기 미사용). 문서 구현 열에 '일부'로 기록"}
+{"ts": "2026-12-16T13:55:50+09:00", "type": "knowledge", "key": "gate-change", "summary": "제안 P-011: 강화 `gate-change` (3번)", "proposal": "P-011"}
+{"ts": "2026-12-16T13:55:50+09:00", "type": "knowledge", "key": "review-missing", "summary": "제안 P-012: 새 항목 `review-missing` (2번)", "proposal": "P-012"}
+{"ts": "2026-12-16T13:56:20+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 4}
