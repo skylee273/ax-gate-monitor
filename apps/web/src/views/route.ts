@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 /** 화면 전환: URL 해시(`#/gate?g=T1E`)만 쓴다. 라우터 라이브러리 없음 */
-export type ViewId = 'monitor' | 'gate' | 'nextday' | 'summary' | 'data';
+export type ViewId = 'monitor' | 'gate' | 'nextday' | 'summary' | 'onepack' | 'data';
 
 export const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'monitor', label: '관제' },
   { id: 'gate', label: '인도장 예측' },
   { id: 'nextday', label: '다음 날 계획' },
   { id: 'summary', label: '일일 요약' },
+  { id: 'onepack', label: '원패킹 분석' },
 ];
 
 /** 탭에는 없고 다른 화면에서 들어가는 화면 (받는 자료: 설정에서 들어간다) */

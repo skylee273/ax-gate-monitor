@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type Settings, type Snapshot } from '@ax/shared';
+import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type OnePackAnalysis, type OnePackRangeRow, type Settings, type Snapshot } from '@ax/shared';
 import { adminHeaders, readAdminToken } from './adminToken';
 
 export const isFixture = () => new URLSearchParams(location.search).has('fixture');
@@ -56,6 +56,24 @@ export const api = {
   summaryDays: async (): Promise<string[]> => {
     if (isFixture()) return (await import('./dev/fixture')).fixtureSummaryDays();
     return fetch('/api/summary/days').then((r) => json<string[]>(r));
+  },
+  /**
+   * 원패킹 분석 (하루, 출국일 기준). date(YYYYMMDD)가 없으면 서버의 오늘. 자료가 없으면 ApiError(status 404).
+   * 집계만 온다 (고객번호 없음). 데모 모드(?fixture)에는 표본이 없다
+   */
+  onePack: async (date?: string): Promise<OnePackAnalysis> => {
+    if (isFixture()) throw new ApiError('데모 모드에는 원패킹 분석 표본이 없습니다', 404);
+    return fetch(`/api/onepack${date ? `?date=${encodeURIComponent(date)}` : ''}`).then((r) => json<OnePackAnalysis>(r));
+  },
+  /** 원패킹 분석 기록이 있는 날짜(YYYYMMDD) 목록, 오래된 것부터. 기록 기준이라 오늘 첫 기록 전에는 오늘이 없다 */
+  onePackDays: async (): Promise<string[]> => {
+    if (isFixture()) return [];
+    return fetch('/api/onepack/days').then((r) => json<string[]>(r));
+  },
+  /** 날짜별 추이 행 (양끝 포함 최대 31일). 자료가 없는 날짜는 행이 없다 */
+  onePackRange: async (from: string, to: string): Promise<OnePackRangeRow[]> => {
+    if (isFixture()) return [];
+    return fetch(`/api/onepack/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then((r) => json<OnePackRangeRow[]>(r));
   },
 };
 

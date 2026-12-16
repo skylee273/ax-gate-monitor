@@ -20,7 +20,11 @@ describe('받는 자료 목록이 기준 문서와 맞는가', () => {
 
   it('분석 서버 API 경로가 모두 서버 코드에 있다', () => {
     const dir = join(root, 'apps/server/src');
-    const src = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => readFileSync(join(dir, f), 'utf8')).join('\n');
+    // 라우트가 하위 폴더(onepack/routes.ts 등)에 있어도 찾는다
+    const src = (readdirSync(dir, { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+      .map((f) => readFileSync(join(dir, f), 'utf8'))
+      .join('\n');
     for (const a of SERVER_APIS) expect(src, a.path).toContain(`'${a.path}'`);
   });
 

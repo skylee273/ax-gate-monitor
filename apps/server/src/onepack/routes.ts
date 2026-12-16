@@ -7,7 +7,7 @@
  * - 이력 읽기 · 현재 시각 · 현재 계산은 주입받는다.
  */
 import type { FastifyInstance } from 'fastify';
-import { formatDbTime, parseDbTime, type OnePackAnalysis } from '@ax/shared';
+import { formatDbTime, parseDbTime, type OnePackAnalysis, type OnePackRangeRow } from '@ax/shared';
 import type { HistoryRecord } from '../history.js';
 import { isHistoryDay } from '../summary.js';
 
@@ -15,19 +15,8 @@ import { isHistoryDay } from '../summary.js';
 export const ONEPACK_RANGE_MAX_DAYS = 31;
 const DAY_MS = 24 * 3600_000;
 
-/** 추이 표의 한 행 (하루). 비율은 0~1, 집단이 비어 있으면 null */
-export interface OnePackRangeRow {
-  /** YYYYMMDD — 출국일 */
-  date: string;
-  /** 분할 고객 ÷ 빌 2건 이상 접수 고객 */
-  splitRate: number | null;
-  /** 늦은 빌 수 (다시 합쳐야 하는 대상) */
-  lateBills: number;
-  /** 원패킹 고객의 미인도 비율 */
-  onePackUndeliveredRate: number | null;
-  /** 분할 고객의 미인도 비율 */
-  splitUndeliveredRate: number | null;
-}
+/** 추이 표의 한 행 — 웹과 함께 쓰는 타입이라 `packages/shared`에 있다 */
+export type { OnePackRangeRow };
 
 export interface OnePackRouteDeps {
   history: {

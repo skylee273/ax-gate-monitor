@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { VIEWS, parseHash, toHash, type ViewId } from './route';
 
 describe('화면 목록', () => {
-  it('관제 · 인도장 예측 · 다음 날 계획 · 일일 요약 순서다', () => {
+  it('관제 · 인도장 예측 · 다음 날 계획 · 일일 요약 · 원패킹 분석 순서다', () => {
     expect(VIEWS).toEqual([
       { id: 'monitor', label: '관제' },
       { id: 'gate', label: '인도장 예측' },
       { id: 'nextday', label: '다음 날 계획' },
       { id: 'summary', label: '일일 요약' },
+      { id: 'onepack', label: '원패킹 분석' },
     ]);
   });
 });
@@ -16,6 +17,7 @@ describe('parseHash', () => {
   it('화면과 매개변수를 읽는다', () => {
     expect(parseHash('#/gate?g=T1E')).toEqual({ view: 'gate', params: { g: 'T1E' } });
     expect(parseHash('#/nextday')).toEqual({ view: 'nextday', params: {} });
+    expect(parseHash('#/onepack?date=20261214')).toEqual({ view: 'onepack', params: { date: '20261214' } });
     expect(parseHash('#/summary?d=2026-12-14&x=1')).toEqual({ view: 'summary', params: { d: '2026-12-14', x: '1' } });
   });
 

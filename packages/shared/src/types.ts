@@ -478,3 +478,17 @@ export interface OnePackAnalysis {
     byGate: { gate: GateCode; totalMin: number }[];
   };
 }
+
+/** 원패킹 분석 추이 표의 한 행 (하루, `GET /api/onepack/range`). 비율은 0~1, 집단이 비어 있으면 null */
+export interface OnePackRangeRow {
+  /** YYYYMMDD — 출국일 */
+  date: string;
+  /** 분할 고객 ÷ 빌 2건 이상 접수 고객 */
+  splitRate: number | null;
+  /** 늦은 빌 수 (다시 합쳐야 하는 대상) */
+  lateBills: number;
+  /** 원패킹 고객의 미인도 비율 */
+  onePackUndeliveredRate: number | null;
+  /** 분할 고객의 미인도 비율 */
+  splitUndeliveredRate: number | null;
+}

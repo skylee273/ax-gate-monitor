@@ -12,6 +12,7 @@ import { VocInsight } from './components/VocInsight';
 import { DataCatalogView } from './views/DataCatalogView';
 import { GateForecastView } from './views/GateForecastView';
 import { NextDayView } from './views/NextDayView';
+import { OnePackView } from './views/OnePackView';
 import { SummaryView } from './views/SummaryView';
 import { LV } from './theme';
 import { useRoute } from './views/route';
@@ -68,6 +69,8 @@ export function App() {
         <NextDayView snap={snap} />
       ) : view === 'summary' ? (
         <SummaryView snap={snap} />
+      ) : view === 'onepack' ? (
+        <OnePackView snap={snap} />
       ) : (
         <>
           <AirportMap clusters={snap.clusters} settings={snap.settings} forecast={snap.forecast} selectedId={selId} onSelect={select} onClear={clear} onHeight={setMapH} />
