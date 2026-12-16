@@ -3,7 +3,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  BACKTEST_LIMIT, BACKTEST_TIMES, countByBucket, formatTable, overLimit, runBacktest, wape, type BacktestReport,
+  aggregateCells, ARRIVAL_PARTS, BACKTEST_LIMIT, BACKTEST_TIMES, countByBucket, formatSeeds, formatTable, mean, overLimit, partErrors,
+  poissonWape, runBacktest, runSeeds, seedAt, seedMeanWape, stdev, wape, type BacktestCell, type BacktestReport,
 } from '../../../../scripts/backtest.js';
 
 const MIN = 60_000;
@@ -110,4 +111,103 @@ describe('runBacktest — 시뮬레이터 하루치', () => {
     expect(text).toContain('WAPE');
     expect(text.trimEnd().split('\n').some((l) => l.startsWith('전체'))).toBe(true);
   });
+});
+
+describe('성분별 오차 · 단위 합치기 · 잡음 바닥 (손계산)', () => {
+  const cell = (gate: BacktestCell['gate'], i: number, af: number, aa: number, parts: [number, number][]): BacktestCell => ({
+    gate, start: `S${i}`, arrivalForecast: af, arrivalActual: aa, pickupForecast: af * 2, pickupActual: aa * 2,
+    arrivalParts: Object.fromEntries(ARRIVAL_PARTS.map((p, k) => [p, { forecast: parts[k][0], actual: parts[k][1] }])) as BacktestCell['arrivalParts'],
+  });
+  // 인도장 2곳 × 30분 구간 4개. [예측, 실제]
+  const cells = [
+    cell('T1E', 0, 10, 12, [[4, 6], [6, 6], [0, 0]]), cell('T1E', 1, 8, 6, [[0, 0], [5, 2], [3, 4]]),
+    cell('T1E', 2, 5, 5, [[0, 0], [1, 2], [4, 3]]), cell('T1E', 3, 7, 9, [[0, 0], [0, 0], [7, 9]]),
+    cell('T2', 0, 3, 1, [[3, 1], [0, 0], [0, 0]]), cell('T2', 1, 2, 4, [[0, 0], [2, 4], [0, 0]]),
+    cell('T2', 2, 6, 6, [[0, 0], [2, 3], [4, 3]]), cell('T2', 3, 1, 1, [[0, 0], [0, 0], [1, 1]]),
+  ];
+
+  it('partErrors: 성분별 실제 · 예측 합과 Σ|예측 − 실제| ÷ 도착 실제 전체(44)', () => {
+    const p = partErrors(cells);
+    expect(p.map((x) => x.part)).toEqual(['transit', 'upstream', 'unsold']);
+    expect(p.map((x) => [x.actual, x.forecast])).toEqual([[7, 7], [17, 16], [20, 19]]);
+    expect(p[0].contribution).toBeCloseTo((2 + 2) / 44, 12); // |4−6| + |3−1|
+    expect(p[1].contribution).toBeCloseTo((0 + 3 + 1 + 2 + 1) / 44, 12);
+    expect(p[2].contribution).toBeCloseTo((1 + 1 + 2 + 1) / 44, 12);
+  });
+
+  it('aggregateCells: 60분이면 구간 두 개씩, 인도장 합산이면 인도장을 더한다', () => {
+    expect(aggregateCells(cells, { bucketMin: 30, byGate: true }, 'arrival')).toEqual({ forecast: [10, 8, 5, 7, 3, 2, 6, 1], actual: [12, 6, 5, 9, 1, 4, 6, 1] });
+    expect(aggregateCells(cells, { bucketMin: 60, byGate: true }, 'arrival')).toEqual({ forecast: [18, 12, 5, 7], actual: [18, 14, 5, 7] });
+    expect(aggregateCells(cells, { bucketMin: 30, byGate: false }, 'arrival')).toEqual({ forecast: [13, 10, 11, 8], actual: [13, 10, 11, 10] });
+    expect(aggregateCells(cells, { bucketMin: 60, byGate: false }, 'pickup')).toEqual({ forecast: [46, 38], actual: [46, 42] });
+  });
+
+  it('seedMeanWape: 칸마다 다른 시드들의 평균을 예측으로 쓴다', () => {
+    // 시드 3개 × 칸 2개. 시드 0의 예측 = (나머지 평균) = [(4+6)/2, (10+10)/2] = [5, 10] → (|5−2| + |10−10|) ÷ 12 = 0.25
+    const w = seedMeanWape([[2, 10], [4, 10], [6, 10]]);
+    expect(w[0]).toBeCloseTo(3 / 12, 12);
+    expect(w[1]).toBeCloseTo(0, 12); // 예측 [4, 10]
+    expect(w[2]).toBeCloseTo(3 / 16, 12); // 예측 [3, 10]
+    expect(seedMeanWape([[1, 2]])).toEqual([]);
+  });
+
+  it('poissonWape: Σ√(2m/π) ÷ Σm', () => {
+    // 칸 평균 2 · 8 → (√(4/π) + √(16/π)) ÷ 10
+    expect(poissonWape([[1, 8], [3, 8]])).toBeCloseTo((Math.sqrt(4 / Math.PI) + Math.sqrt(16 / Math.PI)) / 10, 12);
+    expect(poissonWape([])).toBeNull();
+  });
+
+  it('mean · stdev(n − 1)', () => {
+    expect(mean([1, 2, 3, 6])).toBe(3);
+    expect(stdev([1, 2, 3, 6])).toBeCloseTo(Math.sqrt(14 / 3), 12);
+    expect(stdev([5])).toBe(0);
+  });
+});
+
+describe('runBacktest — 성분 · 시드', () => {
+  const base = runBacktest({ dayMs: DAY });
+
+  it('성분별 실제의 합은 도착 실제와 같고, 성분별 예측의 합은 도착 예측(소수 첫째 자리)과 같다', () => {
+    for (const r of base.rows) for (const c of r.cells) {
+      const p = c.arrivalParts;
+      expect(p.transit.actual + p.upstream.actual + p.unsold.actual).toBe(c.arrivalActual);
+      expect(Math.abs(p.transit.forecast + p.upstream.forecast + p.unsold.forecast - c.arrivalForecast)).toBeLessThanOrEqual(0.05 + 1e-9);
+    }
+  });
+
+  it('성분마다 실제 건수가 있다 (비어 있는 비교가 아니다)', () => {
+    for (const p of partErrors(base.rows.flatMap((r) => r.cells))) {
+      expect(p.actual).toBeGreaterThan(100);
+      expect(p.forecast).toBeGreaterThan(100);
+    }
+  });
+
+  it('시드를 주면 다른 하루가 되고, 같은 시드는 같은 결과다', () => {
+    const a = runBacktest({ dayMs: DAY, seed: seedAt(0) });
+    expect(a.total.arrivalActual).not.toBe(base.total.arrivalActual);
+    expect(runBacktest({ dayMs: DAY, seed: seedAt(0) })).toEqual(a);
+  });
+
+  it('runSeeds: 시드별 전체 WAPE의 평균 ± 표준편차와 단위별 참고값', () => {
+    const seeds = [seedAt(0), seedAt(1), seedAt(2)];
+    const each = seeds.map((seed) => runBacktest({ dayMs: DAY, seed }).total);
+    const r = runSeeds({ dayMs: DAY, seeds });
+    expect(r.arrival.mean).toBeCloseTo(mean(each.map((t) => t.arrivalWape!)), 12);
+    expect(r.arrival.sd).toBeCloseTo(stdev(each.map((t) => t.arrivalWape!)), 12);
+    expect(r.pickup.mean).toBeCloseTo(mean(each.map((t) => t.pickupWape!)), 12);
+    expect(r.byTime.map((t) => t.time)).toEqual([...BACKTEST_TIMES]);
+    expect(r.units).toHaveLength(4);
+    // 첫 단위(30분 × 인도장 4곳)는 완료 기준과 같은 값
+    expect(r.units[0].arrival.mean).toBeCloseTo(r.arrival.mean, 12);
+    for (const u of r.units) {
+      for (const v of [u.arrival.mean, u.pickup.mean, u.seedMeanArrival.mean, u.seedMeanPickup.mean, u.poissonArrival!, u.poissonPickup!]) {
+        expect(v).toBeGreaterThan(0);
+        expect(v).toBeLessThan(1);
+      }
+    }
+    const text = formatSeeds(r);
+    expect(text).toContain('여러 시드 (3개');
+    expect(text).toContain('60분 × 인도장 합산');
+    // 하루치 시뮬레이션을 6번 돌린다 — 전체 검사 부하에서 기본 5초를 넘겨 제한 시간만 늘린다 (기대값은 그대로)
+  }, 30_000);
 });

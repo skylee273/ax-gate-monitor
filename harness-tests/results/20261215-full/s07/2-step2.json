@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "Step 2(sim-day)를 완료했습니다. 회귀 테스트 `apps/mock-gateway/src/sim.test.ts`(4건)를 새로 추가했고 AC 네 가지가 모두 통과합니다.\n\n**테스트 내용** (`simulateDay`에 오프셋을 명시한 시각을 넘겨 검증, `{ scale: 0.05 }` 공통)\n1. **새벽 기동 = 당일**: 2026-12-15 02:00 KST → 모든 `BILL_NO`가 `B261215`, 모든 `VOC_NO`가 `V261215`로 시작합니다. VOC가 1건 이상 있는지도 확인합니다.\n2. **같은 날이면 같은 결과**: 00:00, 02:00, 08:59, 09:00, 15:20 KST의 결과가 전체 deep-equal입니다.\n3. **날짜가 바뀌면 다른 날**: 2026-12-14 23:59 KST → `B261214`.\n4. **`SIM_DATE` 경로 보존**: 2026-12-14 정오 → `B261214`.\n\n**결함 재현 확인**: `kstDayStart`를 결함 상태로 되돌리면 1~3번이 실패합니다(02:00 입력에서 `B261214000001` 생성). 4번은 정오 입력이라 결함 전후 모두 통과하며, 이는 step 설명과 일치합니다.\n\n**AC 결과**\n- `npx vitest run apps/mock-gateway/src/sim.test.ts`: 4건 통과\n- `npm run test`: 5개 파일 37건 통과\n- `npm run typecheck`: 오류 없음\n- `git diff --exit-code -- packages/ apps/server/ apps/web/`: 변경 없음\n\n**지시와 다르게 한 점**: `git checkout -- packages/shared/src/time.ts`가 이 세션에서 권한 거절되었습니다. 그래서 결함 되돌림과 복구를 모두 파일 편집으로 했고, 원상 복구는 위 `git diff --exit-code`로 확인했습니다.\n\n`sim.ts`, `main.ts`, `packages/`는 수정하지 않았습니다. `phases/kst-day-boundary/index.json`의 step 2는 `completed`로 바꾸고 summary를 적었으며, 커밋은 하지 않았습니다.",
+  "cost": 1.1373833999999998,
+  "turns": 15,
+  "denials": [
+    "Bash: {\"command\": \"npx vitest run apps/mock-gateway/src/sim.test.ts 2>&1 | tail -25\\necho ---- DEFECT\\nsed -i 's|Math.floor((ms + KST) / 86_400_000) \\\\* 86_400_000 - KST|Math.floor(ms / 86_400_000) * 86_400",
+    "Bash: {\"command\": \"git checkout -- packages/shared/src/time.ts\", \"description\": \"Check that restoring time.ts from git is permitted (no-op now)\"}"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

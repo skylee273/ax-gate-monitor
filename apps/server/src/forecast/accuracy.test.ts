@@ -184,7 +184,7 @@ describe('bucketActuals — 끝난 구간의 실제 값', () => {
     store.apply(row(billNo, S - 300 * MIN, '00', '11'));
     const h: SaleBillHeader = {
       COMP_CD: '01', STOR_CD: '11', BILL_NO: billNo, SALE_TYPE_CD: '1', SALE_DTTM: formatDbTime(S - 300 * MIN, 14),
-      DPTR_DTTM: null, FLGT_NO: 'KE001', DEST_NM: null, DLV_GATE_CD: o.gate === undefined ? 'T1E' : o.gate, BRDG_GATE_NO: null,
+      DPTR_DTTM: null, FLGT_NO: 'KE001', DEST_NM: null, DLV_GATE_CD: o.gate === undefined ? 'T1E' : o.gate, BRDG_GATE_NO: null, DLV_CUST_NO: null,
     };
     store.applyHeader(h);
     if (o.arrived !== undefined) store.apply(row(billNo, S + o.arrived * MIN, '02', '31'));

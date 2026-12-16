@@ -30,6 +30,12 @@ describe('예측 설정 기본값', () => {
     expect(DEFAULT_SETTINGS.targetWaitMin).toBe(10);
     expect(DEFAULT_SETTINGS.pickupLead).toEqual({ medianMin: 100, spreadMin: 30 });
   });
+
+  it('원패킹 분할 분석 기준 기본값(임시값)과 범위', () => {
+    expect(DEFAULT_SETTINGS.onePack).toEqual({ minSample: 30, mergeMinPerBill: 4 });
+    expect(SETTINGS_RANGE.onePackMinSample).toEqual({ min: 5, max: 1000, int: true });
+    expect(SETTINGS_RANGE.onePackMergeMinPerBill).toEqual({ min: 0.5, max: 60, int: false });
+  });
 });
 
 describe('SettingsStore.load', () => {
@@ -57,7 +63,28 @@ describe('SettingsStore.load', () => {
     expect(s.gates).toEqual(DEFAULT_SETTINGS.gates);
     expect(s.targetWaitMin).toBe(DEFAULT_SETTINGS.targetWaitMin);
     expect(s.pickupLead).toEqual(DEFAULT_SETTINGS.pickupLead);
+    expect(s.onePack).toEqual(DEFAULT_SETTINGS.onePack);
     expect(store.get()).toEqual(s);
+  });
+
+  it('원패킹 기준(onePack)이 없는 예전 파일은 기본값으로 채우고, 일부만 있으면 빠진 값만 채운다', async () => {
+    const { onePack: _dropped, ...old } = clone();
+    old.targetWaitMin = 15;
+    await writeFile(file, JSON.stringify(old));
+    const a = await new SettingsStore(file).load();
+    expect(a.targetWaitMin).toBe(15);
+    expect(a.onePack).toEqual({ minSample: 30, mergeMinPerBill: 4 });
+    expect(a.onePack).not.toBe(DEFAULT_SETTINGS.onePack);
+
+    await writeFile(file, JSON.stringify({ ...old, onePack: { mergeMinPerBill: 6.5 } }));
+    const b = await new SettingsStore(file).load();
+    expect(b.targetWaitMin).toBe(15);
+    expect(b.onePack).toEqual({ minSample: 30, mergeMinPerBill: 6.5 });
+  });
+
+  it('저장된 원패킹 기준이 범위 밖이면 파일 전체를 버리고 기본값으로 돌아간다 (기존 보정 방식)', async () => {
+    await writeFile(file, JSON.stringify({ ...clone(), targetWaitMin: 15, onePack: { minSample: 4, mergeMinPerBill: 4 } }));
+    expect(await new SettingsStore(file).load()).toEqual(DEFAULT_SETTINGS);
   });
 
   it('인도장 일부 · 선행시간 일부만 있는 파일도 빠진 부분만 기본값으로 채운다', async () => {
@@ -101,6 +128,11 @@ describe('SettingsStore.save', () => {
     ['vocSpikeRatio 20.1', (s) => { s.vocSpikeRatio = 20.1; }],
     ['riskWindowMin 14', (s) => { s.riskWindowMin = 14; }],
     ['riskWindowMin 481', (s) => { s.riskWindowMin = 481; }],
+    ['onePack.minSample 4', (s) => { s.onePack.minSample = 4; }],
+    ['onePack.minSample 1001', (s) => { s.onePack.minSample = 1001; }],
+    ['onePack.minSample 소수', (s) => { s.onePack.minSample = 30.5; }],
+    ['onePack.mergeMinPerBill 0.4', (s) => { s.onePack.mergeMinPerBill = 0.4; }],
+    ['onePack.mergeMinPerBill 60.1', (s) => { s.onePack.mergeMinPerBill = 60.1; }],
   ];
   it.each(bad)('범위를 벗어난 값은 거절하고 기존 값 · 파일을 바꾸지 않는다: %s', async (_name, mutate) => {
     const store = new SettingsStore(file);
@@ -117,6 +149,23 @@ describe('SettingsStore.save', () => {
     const next = clone() as unknown as { gates: Record<string, unknown> };
     delete next.gates.CON;
     await expect(store.save(next)).rejects.toBeInstanceOf(ZodError);
+  });
+
+  it('원패킹 기준(onePack)이 빠진 값은 저장을 거절한다 (기본값으로 채우는 것은 파일을 읽을 때만)', async () => {
+    const store = new SettingsStore(file);
+    const { onePack: _dropped, ...next } = clone();
+    await expect(store.save(next)).rejects.toBeInstanceOf(ZodError);
+  });
+
+  it('원패킹 기준의 경계값은 받아들이고, 저장 후 다시 읽으면 유지된다', async () => {
+    const store = new SettingsStore(file);
+    const lo = clone();
+    lo.onePack = { minSample: 5, mergeMinPerBill: 0.5 };
+    await expect(store.save(lo)).resolves.toEqual(lo);
+    const hi = clone();
+    hi.onePack = { minSample: 1000, mergeMinPerBill: 60 };
+    await expect(store.save(hi)).resolves.toEqual(hi);
+    expect(await new SettingsStore(file).load()).toEqual(hi);
   });
 
   it('경계값은 받아들인다', async () => {

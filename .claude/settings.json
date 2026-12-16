@@ -1,26 +1,25 @@
 {
+  "autoContinueAtUsageLimit": true,
+  "permissions": {
+    "deny": [
+      "Read(./harness-tests/hidden/**)",
+      "Read(./.env)",
+      "Edit(./review/log/**)"
+    ]
+  },
   "hooks": {
-    "Stop": [
-      {
-        "matcher": "",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "npm run typecheck 2>&1 && npm run build 2>&1 && npm run test 2>&1"
-          }
-        ]
-      }
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/review/hooks.py\" session-start", "timeout": 10 }] }
     ],
     "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "if echo \"$CLAUDE_TOOL_INPUT\" | grep -qE 'rm\\s+-rf|git\\s+push\\s+--force|git\\s+reset\\s+--hard|DROP\\s+TABLE'; then echo 'BLOCKED: 위험한 명령어가 감지되었습니다.' >&2; exit 1; fi"
-          }
-        ]
-      }
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/review/hooks.py\" pre-bash", "timeout": 10 }] },
+      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/review/hooks.py\" pre-edit", "timeout": 10 }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/review/hooks.py\" post-edit", "timeout": 10 }] }
+    ],
+    "StopFailure": [
+      { "hooks": [{ "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/review/hooks.py\" stop-failure", "timeout": 10 }] }
     ]
   }
 }

@@ -1,6 +1,10 @@
 이 프로젝트의 변경 사항을 리뷰하라.
 
+위험 경로(`review/config.json`의 riskPaths)를 건드린 변경이면 이 명령 대신 `python3 scripts/review/prepare.py`를 실행하고 `step-reviewer` 에이전트에게 맡겨라 (`review/README.md`).
+그 밖의 변경은 아래 순서로 직접 리뷰한다.
+
 먼저 다음 문서들을 읽어라:
+- `/knowledge/INDEX.md`
 - `/CLAUDE.md`
 - `/docs/ARCHITECTURE.md`
 - `/docs/ADR.md`

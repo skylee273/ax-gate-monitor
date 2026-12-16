@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatDbTime, STANDARD_PATHS, type B00101HRow, type GateCode, type SaleBillHeader, type SaleType } from '@ax/shared';
 import { BillStore } from '../store.js';
-import { buildRemainingModel, expectedArrival, forecastArrivals, type RemainingModel } from './arrival.js';
+import { buildRemainingModel, expectedArrival, forecastArrivals, transitBursts, type DispatchModel, type RemainingModel } from './arrival.js';
 
 const T0 = Date.parse('2026-12-14T09:00:00+09:00');
 const MIN = 60_000;
@@ -12,7 +12,7 @@ const row = (bill: string, t: number, b: string, l: string): B00101HRow => ({
 });
 const header = (bill: string, type: SaleBillHeader['SALE_TYPE_CD'], gate: GateCode | null): SaleBillHeader => ({
   COMP_CD: '01', STOR_CD: '11', BILL_NO: bill, SALE_TYPE_CD: type, SALE_DTTM: formatDbTime(T0, 14), DPTR_DTTM: null,
-  FLGT_NO: null, DEST_NM: null, DLV_GATE_CD: gate, BRDG_GATE_NO: null,
+  FLGT_NO: null, DEST_NM: null, DLV_GATE_CD: gate, BRDG_GATE_NO: null, DLV_CUST_NO: null,
 });
 
 const PATHS = {
@@ -35,8 +35,13 @@ function walk(store: BillStore, billNo: string, path: (typeof PATHS)[keyof typeo
 }
 
 /** 정해 둔 값만 돌려주는 모델. 키: 'P10' (전체) 또는 'P10/전시통물' */
-const fixedModel = (table: Record<string, number>): RemainingModel => ({
+const fixedModel = (table: Record<string, number>, extra: Partial<RemainingModel> = {}): RemainingModel => ({
   medianMin: (stateId: string, saleType: SaleType | null) => table[saleType ? `${stateId}/${saleType}` : stateId] ?? null,
+  // 같은 시각대 표본 · 평시 통물 경유 비율 · 배차 모델이 없는 경우 (중앙값 한 점으로 계산)
+  stay: () => null,
+  viaCenterShare: () => null,
+  dispatch: () => null,
+  ...extra,
 });
 
 describe('buildRemainingModel', () => {
@@ -250,70 +255,260 @@ describe('forecastArrivals', () => {
   });
 });
 
-describe('forecastArrivals — 운송이 밀렸을 때 (최근 도착 속도로 제한)', () => {
+describe('buildRemainingModel — 같은 시각대 체류시간 · 통물 경유 비율', () => {
+  const at = (h: number, m = 0) => Date.parse('2026-12-14T00:00:00+09:00') + (h * 60 + m) * MIN;
+
+  it('stay: 진입 시각이 앞뒤 3분 안인 평시 표본, 5건이 안 되면 하루 전체 표본', () => {
+    const s = new BillStore();
+    // 원패킹(P10, 00/13)에 10:00~10:02에 들어온 5건은 10분, 14:00~14:02에 들어온 5건은 40분 머묾
+    for (let i = 0; i < 5; i++) walk(s, `AM${i}`, PATHS.통물, at(10, 0) - 20 * MIN + i * 30_000, [5, 5, 5, 5, 10]);
+    for (let i = 0; i < 5; i++) walk(s, `PM${i}`, PATHS.통물, at(14, 0) - 20 * MIN + i * 30_000, [5, 5, 5, 5, 40]);
+    const m = buildRemainingModel(s, -Infinity, Infinity);
+    const day2 = 24 * 60 * MIN; // 다른 날이어도 하루 중 시각으로 찾는다
+    expect(m.stay('P10:00/13', at(10, 1) + day2)).toEqual([10, 10, 10, 10, 10]);
+    expect(m.stay('P10:00/13', at(14, 2) + day2)).toEqual([40, 40, 40, 40, 40]); // 13:59~14:05 → 5건 모두
+    expect(m.stay('P10:00/13', at(14, 4))).toEqual([10, 10, 10, 10, 10, 40, 40, 40, 40, 40]); // 14:01~14:07에는 3건뿐 → 전체
+    expect(m.stay('P10:00/13', at(14, 6))).toEqual([10, 10, 10, 10, 10, 40, 40, 40, 40, 40]); // 14:03~14:09에는 표본 없음 → 전체
+    expect(m.stay('P10:00/13', at(12, 0))).toEqual([10, 10, 10, 10, 10, 40, 40, 40, 40, 40]);
+    expect(m.stay('P11:01/13', at(12, 0))).toBeNull(); // 끝난 표본 없음
+  });
+
+  it('viaCenterShare: 갈림길(P07)을 지난 평시 빌 중 통물 경유(상품위치 22) 비율', () => {
+    const s = new BillStore();
+    const add = (id: string, path: (typeof PATHS)[keyof typeof PATHS], gate: GateCode) => {
+      walk(s, id, path, T0, [5, 5, 5, 5]); // P07에 들어감
+      s.applyHeader(header(id, '1', gate));
+    };
+    for (let i = 0; i < 3; i++) add(`D${i}`, PATHS.대면직행, 'T1E');
+    add('V0', PATHS.대면경유, 'T1E');
+    add('T2V', PATHS.대면경유, 'T2');
+    const m = buildRemainingModel(s, -Infinity, Infinity);
+    expect(m.viaCenterShare('대면', 'T1E')).toBe(0.25);
+    expect(m.viaCenterShare('대면', 'T2')).toBe(1);
+    expect(m.viaCenterShare('전시점', 'T1E')).toBeNull();
+  });
+});
+
+/** 전시통물 빌: entry에 운송 대기(P12)에 들어가고, arrive를 주면 그때 인도장에 도착(P13) */
+function transit(s: BillStore, id: string, gate: GateCode, entry: number, arrive?: number) {
+  walk(s, id, PATHS.통물, entry - 30 * MIN, arrive === undefined ? [5, 5, 5, 5, 5, 5] : [5, 5, 5, 5, 5, 5, (arrive - entry) / MIN]);
+  s.applyHeader(header(id, '3', gate));
+}
+
+describe('transitBursts · 평시 배차 모델', () => {
   /*
-   * 손계산. 처리시간 중앙값은 모두 20분, 구간 30분 × 6.
-   * T1E:
-   *  - 최근 60분 안에 운송(P12)을 거쳐 도착한 빌 8건 → 30분에 4건 (그보다 전에 온 5건, 직행으로 온 4건은 세지 않는다)
-   *  - 운송 대기(P12) 50분째인 빌 10건 → 중앙값(20분)을 넘김. 10 > 4 → 운송 정체로 본다
-   *  - 면장확정(P11) 5분째인 빌 3건 → 15 + 20 = 35분 뒤 (구간 1)
-   *  - 직행(P07, 02/21) 10분째인 빌 2건 → 10분 뒤 (구간 0). 통물 운송을 거치지 않으므로 제한하지 않는다
-   *  운송 경유: 구간 0에 10건이 몰리지만 4건만 도착(6 이월) → 구간 1: 3 + 6 = 9 중 4(5 이월) → 구간 2: 4(1 이월) → 구간 3: 1
-   *  합계: [4 + 2, 4, 4, 1, 0, 0]
-   * T2: 운송 대기 50분째 3건이 있지만 최근 도착이 없어 속도를 모른다 → 제한하지 않고 구간 0에 3
+   * 손계산. T1E로 가는 차 4대 (시각은 T0 기준 분):
+   *   도착 100 · 101 · 102 (운송 대기 진입 80 · 82 · 84)
+   *   도착 120 · 121       (95 · 104)
+   *   도착 140 · 141 · 143 (110 · 115 · 124)
+   *   도착 160 · 160 · 161 · 162 (130 · 135 · 140 · 144)
+   * 묶음 첫 도착 100 · 120 · 140 · 160 → 간격 20 · 20 · 20, 중앙값 20, 편차 0. 적재량 3 · 2 · 3 · 4 → 최대 4.
+   * 마감 → 도착 = 첫 도착 − 마지막으로 실린 빌의 진입: 적재량이 중앙값(3) 이상이고 최대(4) 미만인 차는 2대뿐이라 모든 차로 낸다 → 16 · 16 · 16 · 16.
+   * 묶음 안 지연 = (0+1+2) + (0+1) + (0+1+3) + (0+0+1+2) = 11 ÷ 12건, 가장 큰 값 3.
    */
+  const s = new BillStore();
+  const rows: [number, number][] = [
+    [80, 100], [82, 101], [84, 102], [95, 120], [104, 121], [110, 140], [115, 141], [124, 143], [130, 160], [135, 160], [140, 161], [144, 162],
+  ];
+  rows.forEach(([entry, arrive], i) => transit(s, `B${i}`, 'T1E', T0 + entry * MIN, T0 + arrive * MIN));
+  transit(s, 'T2A', 'T2', T0 + 50 * MIN, T0 + 70 * MIN); // 다른 운송 구간
+  transit(s, 'WAIT', 'T1E', T0 + 150 * MIN); // 아직 도착 전
+
+  it('도착 시각이 6분 안에 몰린 빌을 차 한 대로 묶는다', () => {
+    expect(transitBursts(s, 't2g1', Infinity).map((b) => [(b.at - T0) / MIN, b.n, (b.firstEntry - T0) / MIN, (b.lastEntry - T0) / MIN]))
+      .toEqual([[100, 3, 80, 84], [120, 2, 95, 104], [140, 3, 110, 124], [160, 4, 130, 144]]);
+    expect(transitBursts(s, 't2g2', Infinity).map((b) => b.n)).toEqual([1]);
+    // upTo까지의 도착만 본다
+    expect(transitBursts(s, 't2g1', T0 + 141 * MIN).map((b) => b.n)).toEqual([3, 2, 2]);
+  });
+
+  it('간격 · 적재량 · 마감에서 도착까지 걸리는 시간', () => {
+    const d = buildRemainingModel(s, -Infinity, Infinity).dispatch('t2g1')!;
+    expect(d.intervalMin).toBe(20);
+    expect(d.intervalTolMin).toBe(0);
+    expect(d.maxLoad).toBe(4);
+    expect(d.lagMin).toEqual([16, 16, 16, 16]);
+    expect(d.offsetMin).toBeCloseTo(11 / 12, 12);
+    expect(d.spreadMin).toBe(3);
+    expect(d.burstTodMin).toEqual([9 * 60 + 100, 9 * 60 + 120, 9 * 60 + 140, 9 * 60 + 160]); // T0 = 09:00
+  });
+
+  it('묶음이 3개 미만이면 배차 모델이 없다', () => {
+    expect(buildRemainingModel(s, -Infinity, Infinity).dispatch('t2g2')).toBeNull();
+  });
+});
+
+describe('forecastArrivals — 남은 시간을 분포로', () => {
   const NOW = T0 + 300 * MIN;
   const OPTS = { horizonMin: 180, bucketMin: 30 };
-  const m = fixedModel({ P01: 20, P02: 20, P03: 20, P04: 20, P05: 20, P06: 20, P07: 20, P08: 20, P09: 20, P10: 20, P11: 20, P12: 20 });
-  const add = (s: BillStore, id: string, path: (typeof PATHS)[keyof typeof PATHS], start: number, stays: number[], gate: GateCode) => {
-    walk(s, id, path, start, stays);
-    s.applyHeader(header(id, path === PATHS.통물 ? '3' : '1', gate));
-  };
-  const arrivedViaTransit = (s: BillStore, prefix: string, n: number, minAgo: number, gate: GateCode) => {
-    for (let i = 0; i < n; i++) add(s, `${prefix}${i}`, PATHS.통물, NOW - (minAgo + 40) * MIN, [5, 5, 5, 5, 5, 5, 10], gate);
-  };
-  const waitingTransit = (s: BillStore, prefix: string, n: number, gate: GateCode) => {
-    for (let i = 0; i < n; i++) add(s, `${prefix}${i}`, PATHS.통물, NOW - 80 * MIN, [5, 5, 5, 5, 5, 5], gate); // P12 50분째
+
+  it('현재 단계: 이미 지난 시간보다 긴 표본만 남겨 몫을 나눈다. 그런 표본이 없으면 곧 끝난다고 본다', () => {
+    /*
+     * 면장확정(P11, 01/13) 평시 표본 10 · 20 · 40분, 운송(P12)은 10분 한 점.
+     * A: P11 15분째 → 남은 표본 20 · 40 → 5분 · 25분 뒤에 끝남(각 0.5) → 운송 10분 → 15분 뒤(구간 0) 0.5, 35분 뒤(구간 1) 0.5
+     * B: P11 50분째 → 남은 표본 없음 → 0분 뒤 끝남 → 10분 뒤(구간 0) 1
+     */
+    const model = fixedModel({ P12: 10 }, { stay: (key) => (key === 'P11:01/13' ? [10, 20, 40] : null) });
+    const s = new BillStore();
+    walk(s, 'A', PATHS.통물, NOW - 40 * MIN, [5, 5, 5, 5, 5]);
+    s.applyHeader(header('A', '3', 'T1E'));
+    walk(s, 'B', PATHS.통물, NOW - 75 * MIN, [5, 5, 5, 5, 5]);
+    s.applyHeader(header('B', '3', 'T1E'));
+    const f = forecastArrivals(s, model, NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([1.5, 0.5, 0, 0, 0, 0]);
+    expect(f.parts.upstream.T1E).toEqual([1.5, 0.5, 0, 0, 0, 0]);
+    expect(f.fallbackUsed).toBe(0);
+  });
+
+  it('다음 단계: 그 단계에 들어갈 시각의 표본을 차례로 더한다', () => {
+    /*
+     * 원패킹(P10) 12분째, P10은 20분 한 점 → 8분 뒤 P11 진입.
+     * P11 표본은 진입 시각이 now+8분일 때 5 · 45분, 운송(P12)은 10분 한 점
+     * → 8 + 5 + 10 = 23분 뒤(구간 0) 0.5, 8 + 45 + 10 = 63분 뒤(구간 2) 0.5
+     */
+    const seen: number[] = [];
+    const model = fixedModel({ P10: 20, P12: 10 }, {
+      stay: (key, entryAt) => {
+        if (key !== 'P11:01/13') return null;
+        seen.push((entryAt - NOW) / MIN);
+        return [5, 45];
+      },
+    });
+    const s = new BillStore();
+    walk(s, 'A', PATHS.통물, NOW - 32 * MIN, [5, 5, 5, 5]);
+    s.applyHeader(header('A', '3', 'CON'));
+    const f = forecastArrivals(s, model, NOW, OPTS);
+    expect(f.buckets.CON).toEqual([0.5, 0, 0.5, 0, 0, 0]);
+    expect(seen).toContain(8);
+  });
+
+  it('갈림길 전인 대면 빌은 평시 통물 경유 비율로 두 경로에 나눈다', () => {
+    /*
+     * 처리시간은 모두 10분. 반입(P04)에 막 들어온 대면 빌 4건, T1E의 평시 통물 경유 비율 0.25.
+     * 직행: P04 · P05 · P06 · P07 = 40분 뒤 → 구간 1에 4 × 0.75 = 3
+     * 통물 경유: 위 40분 + P08 · P09 · P10 · P11 · P12 50분 = 90분 뒤 → 구간 3에 4 × 0.25 = 1
+     */
+    const all10 = Object.fromEntries(['P01', 'P04', 'P05', 'P06', 'P07', 'P08', 'P09', 'P10', 'P11', 'P12'].map((k) => [k, 10]));
+    const s = new BillStore();
+    for (let i = 0; i < 4; i++) {
+      walk(s, `F${i}`, PATHS.대면직행, NOW - 5 * MIN, [5]);
+      s.applyHeader(header(`F${i}`, '1', 'T1E'));
+    }
+    const split = forecastArrivals(s, fixedModel(all10, { viaCenterShare: () => 0.25 }), NOW, OPTS);
+    expect(split.buckets.T1E).toEqual([0, 3, 0, 1, 0, 0]);
+    // 평시 비율이 없으면 예전처럼 직행으로 본다
+    expect(forecastArrivals(s, fixedModel(all10), NOW, OPTS).buckets.T1E).toEqual([0, 4, 0, 0, 0, 0]);
+  });
+
+  it('inflow(아직 팔리지 않은 물량)는 판매 시각에 첫 단계로 들어와 같은 흐름을 탄다', () => {
+    // 처리시간 모두 10분. now+10분에 전시통물 4건 판매 → P01 · P02 · P03 · P09 · P10 · P11 · P12 70분 → 80분 뒤(구간 2)
+    const all10 = Object.fromEntries(['P01', 'P02', 'P03', 'P09', 'P10', 'P11', 'P12'].map((k) => [k, 10]));
+    const f = forecastArrivals(new BillStore(), fixedModel(all10), NOW, {
+      ...OPTS, inflow: [{ at: NOW + 10 * MIN, saleType: '전시통물', route: 'viaCenter', gate: 'T2', amount: 4 }],
+    });
+    expect(f.buckets.T2).toEqual([0, 0, 4, 0, 0, 0]);
+    expect(f.parts.inflow.T2).toEqual([0, 0, 4, 0, 0, 0]);
+    expect(f.parts.upstream.T2).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+});
+
+describe('forecastArrivals — 보세운송은 차 단위로 도착한다', () => {
+  /*
+   * 평시 배차(통물 → T1): 간격 20분, 마감 → 도착 15분, 묶음 안 평균 지연 1분, 묶음 폭 3분.
+   * 그래서 "마지막 묶음의 첫 도착 − 15분"이 그 차의 마감이고, 다음 마감은 20분 뒤, 도착은 마감 + 16분.
+   */
+  const NOW = T0 + 300 * MIN; // 14:00
+  const OPTS = { horizonMin: 180, bucketMin: 30 };
+  const DM: DispatchModel = { intervalMin: 20, intervalTolMin: 3, maxLoad: 30, lagMin: [15], offsetMin: 1, spreadMin: 3, burstTodMin: [] };
+  const model = (dm: DispatchModel = DM) => fixedModel({ P11: 20 }, { dispatch: (c) => (c === 't2g1' ? dm : null) });
+  /** 과거 도착 묶음: now − minAgo에 n건 도착 (운송 대기에는 그 20분 전에 들어옴) */
+  const burst = (s: BillStore, prefix: string, minAgo: number, n: number) => {
+    for (let i = 0; i < n; i++) transit(s, `${prefix}${i}`, 'T1E', NOW - (minAgo + 20) * MIN, NOW - minAgo * MIN);
   };
 
-  it('밀린 빌이 한 구간 처리량보다 많으면 운송 경유 빌은 구간마다 최근 속도만큼만 도착한다', () => {
+  it('마감 전에 운송 대기에 들어온 빌이 그 차로 온다 (앞 단계 빌도 들어갈 시각으로 차를 정한다)', () => {
+    /*
+     * 당일 묶음: 50 · 30 · 10분 전 (간격 20분 = 평시). 마지막 묶음의 마감 = 25분 전.
+     * 다음 마감: 5분 전(도착 11분 뒤, 구간 0), 15분 뒤(도착 31분 뒤, 구간 1), 35분 뒤 …
+     * 운송 대기: T1E 2건(20분 전 진입) → 5분 전 마감 차 → 구간 0. T1W 1건(3분 전 진입) → 15분 뒤 마감 차 → 구간 1.
+     * 면장확정(P11, 중앙값 20분) 5분째인 T1E 1건 → 15분 뒤 운송 대기 진입 → 15분 뒤 마감 차 → 구간 1.
+     * 남겨진 빌(마지막 묶음 마감 전에 들어온 빌)이 없으므로 적재 한도는 걸지 않는다.
+     */
     const s = new BillStore();
-    arrivedViaTransit(s, 'R', 8, 30, 'T1E');
-    arrivedViaTransit(s, 'OLD', 5, 90, 'T1E');
-    for (let i = 0; i < 4; i++) add(s, `DIR${i}`, PATHS.대면직행, NOW - 40 * MIN, [5, 5, 5, 5, 10], 'T1E'); // 직행으로 10분 전 도착
-    waitingTransit(s, 'Q', 10, 'T1E');
-    for (let i = 0; i < 3; i++) add(s, `N${i}`, PATHS.통물, NOW - 30 * MIN, [5, 5, 5, 5, 5], 'T1E'); // P11 5분째
-    for (let i = 0; i < 2; i++) add(s, `D${i}`, PATHS.대면직행, NOW - 30 * MIN, [5, 5, 5, 5], 'T1E'); // P07 10분째
-    waitingTransit(s, 'T', 3, 'T2');
-    const f = forecastArrivals(s, m, NOW, OPTS);
-    expect(f.buckets.T1E).toEqual([6, 4, 4, 1, 0, 0]);
-    expect(f.buckets.T2).toEqual([3, 0, 0, 0, 0, 0]);
+    burst(s, 'X', 50, 2); burst(s, 'Y', 30, 2); burst(s, 'Z', 10, 2);
+    transit(s, 'W0', 'T1E', NOW - 20 * MIN); transit(s, 'W1', 'T1E', NOW - 20 * MIN);
+    transit(s, 'W2', 'T1W', NOW - 3 * MIN);
+    walk(s, 'U', PATHS.통물, NOW - 30 * MIN, [5, 5, 5, 5, 5]);
+    s.applyHeader(header('U', '3', 'T1E'));
+    const f = forecastArrivals(s, model(), NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([2, 1, 0, 0, 0, 0]);
+    expect(f.buckets.T1W).toEqual([0, 1, 0, 0, 0, 0]);
+    expect(f.parts.transit.T1E).toEqual([2, 0, 0, 0, 0, 0]);
+    expect(f.parts.upstream.T1E).toEqual([0, 1, 0, 0, 0, 0]);
+    expect(f.dispatch.t2g1).toEqual({ intervalMin: 20, intervalSource: 'baseline', capacity: null, full: false, waiting: 3 });
+    expect(f.throttled).toEqual([]);
+  });
+
+  it('직전 차의 마감 전에 들어온 빌이 남아 있으면 가득 찼던 것 → 그 적재량을 한도로 건다', () => {
+    /*
+     * 마지막 묶음(10분 전)은 2건. 60분 전에 운송 대기에 들어온 T1E 5건이 아직 남아 있다 (마감 25분 전보다 앞) → 한도 2건.
+     * 차: 도착 11분 뒤(구간 0) 2건, 31분 뒤(구간 1) 2건, 51분 뒤(구간 1) 1건
+     */
+    const s = new BillStore();
+    burst(s, 'X', 50, 2); burst(s, 'Y', 30, 2); burst(s, 'Z', 10, 2);
+    for (let i = 0; i < 5; i++) transit(s, `Q${i}`, 'T1E', NOW - 60 * MIN);
+    const f = forecastArrivals(s, model(), NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([2, 3, 0, 0, 0, 0]);
+    expect(f.dispatch.t2g1).toEqual({ intervalMin: 20, intervalSource: 'baseline', capacity: 2, full: true, waiting: 5 });
     expect(f.throttled).toEqual(['T1E']);
   });
 
-  it('밀린 빌이 한 구간 처리량 이하면 제한하지 않는다', () => {
+  it('당일 최근 간격이 평시의 1.5배 이상이면 당일 간격을 쓴다', () => {
+    /*
+     * 당일 묶음: 100 · 55 · 10분 전 → 최근 간격 45 · 45분 (평시 20분의 1.5배 = 30분 이상) → 45분.
+     * 다음 마감: −10 − 15 + 45 = 20분 뒤(도착 36분 뒤, 구간 1), 65분 뒤(도착 81분 뒤, 구간 2)
+     * 운송 대기 1건(5분 전 진입) → 구간 1. 면장확정(P11, 20분)에 막 들어온 1건 → 20분 뒤 진입 → 20분 뒤 마감 차(같은 시각이면 실린다) → 구간 1.
+     */
     const s = new BillStore();
-    arrivedViaTransit(s, 'R', 8, 30, 'T1E');
-    waitingTransit(s, 'Q', 4, 'T1E'); // 4건 = 30분 처리량 4건 → 정체 아님
-    const f = forecastArrivals(s, m, NOW, OPTS);
-    expect(f.buckets.T1E).toEqual([4, 0, 0, 0, 0, 0]);
-    expect(f.throttled).toEqual([]);
+    burst(s, 'X', 100, 2); burst(s, 'Y', 55, 2); burst(s, 'Z', 10, 2);
+    transit(s, 'W', 'T1E', NOW - 5 * MIN);
+    walk(s, 'U', PATHS.통물, NOW - 25 * MIN, [5, 5, 5, 5, 5]);
+    s.applyHeader(header('U', '3', 'T1E'));
+    const f = forecastArrivals(s, model(), NOW, OPTS);
+    expect(f.dispatch.t2g1).toMatchObject({ intervalMin: 45, intervalSource: 'today', full: false });
+    expect(f.buckets.T1E).toEqual([0, 2, 0, 0, 0, 0]);
   });
 
-  it('속도는 소수일 수 있고 건수는 소수 첫째 자리로 낸다. 예측 범위 끝까지 못 온 몫은 버린다', () => {
+  it('간격이 평시의 배수이고 그 사이 마감 때 기다리던 빌이 없었으면 빈 차가 지나간 것 → 평시 간격 그대로', () => {
+    // 묶음 50분 전 · 10분 전 (간격 40분 = 20분 × 2). 마지막 묶음의 빌은 30분 전에 들어왔고, 지나간 마감은 −50 − 15 + 20 = 45분 전 → 그때 기다리던 빌 없음
     const s = new BillStore();
-    arrivedViaTransit(s, 'R', 5, 30, 'CON'); // 60분에 5건 → 30분에 2.5건
-    waitingTransit(s, 'Q', 20, 'CON');
-    const f = forecastArrivals(s, m, NOW, OPTS);
-    expect(f.buckets.CON).toEqual([2.5, 2.5, 2.5, 2.5, 2.5, 2.5]); // 20건 중 15건만 범위 안
-    expect(f.throttled).toEqual(['CON']);
+    burst(s, 'X', 70, 2); burst(s, 'Y', 50, 2); burst(s, 'Z', 10, 2);
+    expect(forecastArrivals(s, model(), NOW, OPTS).dispatch.t2g1).toMatchObject({ intervalMin: 20, intervalSource: 'baseline' });
   });
 
-  it('기준 시각 뒤의 도착은 속도에 넣지 않는다', () => {
+  it('당일 도착 묶음이 아직 없으면 평시 같은 시각의 묶음을 시각표로 쓴다', () => {
+    // 평시 13:52(지금 14:00의 8분 전)에 묶음 → 그 마감 23분 전, 다음 마감 3분 전 → 도착 13분 뒤(구간 0)
     const s = new BillStore();
-    arrivedViaTransit(s, 'R', 8, -10, 'T1E'); // 10분 "뒤"에 도착하는 빌 (지금은 막 운송 대기에 들어옴 → 20분 뒤)
-    const f = forecastArrivals(s, m, NOW, OPTS);
-    expect(f.throttled).toEqual([]);
-    expect(f.buckets.T1E).toEqual([8, 0, 0, 0, 0, 0]);
+    transit(s, 'W', 'CON', NOW - 10 * MIN);
+    const f = forecastArrivals(s, model({ ...DM, burstTodMin: [13 * 60 + 52] }), NOW, OPTS);
+    expect(f.buckets.CON).toEqual([1, 0, 0, 0, 0, 0]);
+  });
+
+  it('마지막 묶음이 아직 내리는 중이면 같은 차의 나머지 빌은 지금 도착한다고 본다', () => {
+    // 1분 전에 첫 빌이 도착(묶음 폭 3분 안). 30분 전에 들어온 빌이 아직 운송 대기로 보이지만 같은 차다 → 구간 0, 가득 찬 것으로 보지 않는다
+    const s = new BillStore();
+    burst(s, 'X', 41, 2); burst(s, 'Y', 21, 2); burst(s, 'Z', 1, 1);
+    transit(s, 'W', 'T1E', NOW - 30 * MIN);
+    const f = forecastArrivals(s, model(), NOW, OPTS);
+    expect(f.buckets.T1E).toEqual([1, 0, 0, 0, 0, 0]);
+    expect(f.dispatch.t2g1).toMatchObject({ capacity: null, full: false });
+  });
+
+  it('배차 모델이 없는 운송 구간(T2)은 체류시간으로 계산한다', () => {
+    const s = new BillStore();
+    transit(s, 'W', 'T2', NOW - 5 * MIN);
+    const f = forecastArrivals(s, fixedModel({ P12: 40 }, { dispatch: (c) => (c === 't2g1' ? DM : null) }), NOW, OPTS);
+    expect(f.buckets.T2).toEqual([0, 1, 0, 0, 0, 0]); // 40 − 5 = 35분 뒤
+    expect(f.dispatch.t2g2).toBeUndefined();
   });
 });

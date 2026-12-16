@@ -20,10 +20,11 @@ const SPREAD_TO_HALF_WIDTH = 2;
  */
 export const MIN_AFTER_SALE_MIN = 15;
 /**
- * 분포의 bins[i] 몫을 선행시간 몇 분으로 볼지. 구간 [i·10, (i+1)·10)의 아래 끝.
+ * 분포의 bins[i] 몫을 선행시간 몇 분으로 볼지. 구간 [i·10, (i+1)·10)의 가운데 (i·10 + 5분).
+ * 아래 끝으로 보면 고객이 평균 5분 늦게 오는 것으로 치우친다.
  * pickup · nextday · unsold가 같은 규칙을 쓰도록 한 곳에 둔다.
  */
-export const leadMinOfBin = (i: number) => i * BIN_MIN;
+export const leadMinOfBin = (i: number) => (i + 0.5) * BIN_MIN;
 const DELIVERED = 'P14';
 const ARRIVED = 'P13';
 const TOP_DRIVERS = 5;
@@ -188,7 +189,7 @@ function departureOf(bill: BillState, byNo: Map<string, FlightRow[]>): Departure
  * 오는 시각이 now + horizonMin과 같으면 마지막 구간, 넘으면 버린다.
  *
  * - 대상: now까지의 이력으로 보아 인도 · 미인도 · 취소로 끝나지 않았고, 인도장과 출국 시각을 알며, 아직 출국 전인 빌.
- * - 분포의 bins[i] 몫은 선행시간 i·10분(구간의 아래 끝)으로 보고 `출국 − i·10분`에 넣는다.
+ * - 분포의 bins[i] 몫은 선행시간 i·10 + 5분(구간의 가운데)으로 보고 `출국 − (i·10 + 5)분`에 넣는다.
  *   단 판매 + 15분보다 이르면 판매 + 15분으로 올린다.
  * - 오는 시각이 now보다 이전인 몫은 backlog에 더한다.
  * - `opts.gates`(창구 설정)를 주면: 물건이 인도장에 도착한 지 `2 × 창구 처리시간`이 넘었는데 인도되지 않은 빌은

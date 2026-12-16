@@ -220,11 +220,32 @@ class StepExecutor:
             f"   - AC 통과 → \"completed\" + \"summary\" 필드에 이 step의 산출물을 한 줄로 요약\n"
             f"   - {self.MAX_RETRIES}회 수정 시도 후에도 실패 → \"error\" + \"error_message\" 기록\n"
             f"   - 사용자 개입이 필요한 경우 (API 키, 인증, 수동 설정 등) → \"blocked\" + \"blocked_reason\" 기록 후 즉시 중단\n"
-            f"6. 모든 변경사항을 커밋하라:\n"
-            f"   {commit_example}\n\n---\n\n"
+            f"6. 커밋하지 마라. 이 세션에는 git commit 권한이 없다 — step이 끝나면 실행기가 직접 커밋한다:\n"
+            f"   {commit_example}\n"
+            f"7. 권한이 거절된 일을 다른 방법으로 다시 시도하지 마라. 꼭 필요한 일이면 \"blocked\"로 끝내라.\n\n---\n\n"
         )
 
     # --- Claude 호출 ---
+
+    # step 세션에 미리 허용하는 도구 (제안 P-001). 권한 검사를 끄지 않는다 — 여기에 없는 일은 묻지 않고 거절되고,
+    # 기준값·합격선 변경처럼 사람에게 물어야 하는 일은 step이 blocked로 끝난다. git commit은 실행기가 직접 한다.
+    # 격리(sandbox)는 아니다: npm 스크립트와 scripts/ 아래 파일은 step이 고칠 수 있으므로, 허용 범위는 사람이 정한다.
+    STEP_ALLOWED_TOOLS = (
+        "Read", "Edit", "Write", "Glob", "Grep", "Agent",
+        "Bash(npm run *)", "Bash(npm test*)", "Bash(npx vitest *)", "Bash(npx tsc *)",
+        "Bash(python3 -m pytest *)", "Bash(python3 scripts/*)", "Bash(bash scripts/*)",
+        "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)",
+        "Bash(ls *)", "Bash(mkdir *)",
+        # 읽기 전용 명령 — 허용된 명령의 출력을 파이프로 줄여 보는 묶음이 통째로 거절되지 않게 한다 (사용자 결정 2026-12-15)
+        "Bash(tail *)", "Bash(head *)", "Bash(grep *)", "Bash(cat *)",
+        "Bash(curl http://localhost:*)", "Bash(curl -s http://localhost:*)",
+        "Bash(curl http://127.0.0.1:*)", "Bash(curl -s http://127.0.0.1:*)",
+    )
+
+    def _claude_command(self) -> list:
+        """프롬프트는 표준 입력으로 넘긴다 (도구 목록 뒤에 붙이면 도구 이름으로 읽힌다)."""
+        return ["claude", "-p", "--output-format", "json", "--permission-prompts", "none",
+                "--allowedTools", *self.STEP_ALLOWED_TOOLS]
 
     def _invoke_claude(self, step: dict, preamble: str) -> dict:
         step_num, step_name = step["step"], step["name"]
@@ -236,7 +257,7 @@ class StepExecutor:
 
         prompt = preamble + step_file.read_text()
         result = subprocess.run(
-            ["claude", "-p", "--dangerously-skip-permissions", "--output-format", "json", prompt],
+            self._claude_command(), input=prompt,
             cwd=self._root, capture_output=True, text=True, timeout=1800,
         )
 

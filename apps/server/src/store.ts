@@ -25,6 +25,8 @@ export interface BillState {
   flightNo: string | null;
   dest: string | null;
   boardingGate: string | null;
+  /** 인도장 고객번호 (헤더의 DLV_CUST_NO — ⚠ 가정 스키마). 헤더를 받기 전이거나 Gateway가 주지 않으면 null */
+  custNo: string | null;
   dep: number | null;
   saleAt: number | null;
   segments: Segment[];
@@ -51,7 +53,7 @@ export class BillStore {
     if (!b) {
       b = {
         billNo: row.BILL_NO, saleType: null, saleTypeSource: null, gate: null, flightNo: null, dest: null, boardingGate: null,
-        dep: null, saleAt: null, segments: [], lastTm: '', headerFetched: false,
+        custNo: null, dep: null, saleAt: null, segments: [], lastTm: '', headerFetched: false,
       };
       this.bills.set(row.BILL_NO, b);
     }
@@ -90,6 +92,7 @@ export class BillStore {
     b.flightNo = h.FLGT_NO;
     b.dest = h.DEST_NM;
     b.boardingGate = h.BRDG_GATE_NO;
+    b.custNo = h.DLV_CUST_NO ?? null;
     b.dep = h.DPTR_DTTM ? parseDbTime(h.DPTR_DTTM) : null;
     if (b.saleAt === null && h.SALE_DTTM) b.saleAt = parseDbTime(h.SALE_DTTM);
     // 헤더를 늦게 받은 경우 처리상태·구간 재계산

@@ -5,7 +5,7 @@
 import { EventEmitter } from 'node:events';
 import {
   CLUSTER_BY_ID, formatDbTime, GATES, kstDayStart, kstHour, LEVEL_LABEL, toIsoKst,
-  type ClusterId, type EventItem, type FlightRow, type Forecast, type ForecastAccuracy, type Insight, type Level, type Snapshot,
+  type ClusterId, type EventItem, type FlightRow, type Forecast, type ForecastAccuracy, type Insight, type Level, type OnePackAnalysis, type Snapshot,
 } from '@ax/shared';
 import { agentResultTiming, isFresh, toInsight, type AgentResult, type AgentResultOutcome } from './agentResult.js';
 import { AGENT_FEED_WINDOW_MIN, baselineRatiosAt, buildAgentFeed, type AgentFeed } from './agentFeed.js';
@@ -19,6 +19,8 @@ import { isStale } from './health.js';
 import { clustersSlot, type HistoryRecord, type HistoryStore } from './history.js';
 import type { InsightService } from './insight.js';
 import { maskPii } from './mask.js';
+import { analyzeOnePack } from './onepack/analysis.js';
+import { groupCustomers, splitInfo } from './onepack/split.js';
 import { computeProfile } from './profile.js';
 import type { SettingsStore } from './settings.js';
 import { computeSignals } from './signals.js';
@@ -340,6 +342,7 @@ export class Engine extends EventEmitter {
         kind: 'clusters', t: now,
         items: snap.clusters.map((c) => ({ id: c.id, count: c.count, avgDwellMin: c.avgDwellMin, ratio: c.ratio, level: c.level, voc1h: c.voc.count1h })),
       });
+      this.recordOnePack(now);
     }
     if (this.error === null) this.recordForecastAndActual(now, snap.forecast);
     const accuracySlot = Math.floor(now / (ACCURACY_REFRESH_MIN * MIN_MS));
@@ -356,6 +359,20 @@ export class Engine extends EventEmitter {
       }).catch((e) => {
         console.warn('[history] 오래된 이력 정리 실패 (수집은 계속):', e instanceof Error ? e.message : e);
       });
+    }
+  }
+
+  /**
+   * 원패킹 분석(오늘 출국분)의 집계를 구간 요약과 같은 10분 칸에 1건 남긴다. 고객번호가 있는 빌이 없으면 쓰지 않는다.
+   * 계산이 실패해도 수집은 계속해야 하므로 경고만 남긴다 (고객번호 · 빌번호는 기록에도 로그에도 남기지 않는다).
+   */
+  private recordOnePack(now: number) {
+    try {
+      const analysis = this.onePack(undefined, now);
+      if (analysis) this.writeHistory({ kind: 'onepack', t: now, analysis });
+    } catch (e) {
+      // 예외 메시지는 남기지 않는다 — 고객번호 · 묶음 키가 메시지에 섞여 로그로 나갈 길을 막는다. 종류만 남긴다
+      console.warn('[onepack] 원패킹 분석 계산 실패 (기록하지 않음, 수집은 계속):', e instanceof Error ? e.name : '알 수 없는 오류');
     }
   }
 
@@ -509,6 +526,26 @@ export class Engine extends EventEmitter {
 
   signals() {
     return computeSignals(this.store, this.baselineStore, this.now());
+  }
+
+  /**
+   * 원패킹 분석 (GET /api/onepack): 스토어의 빌을 고객 묶음으로 나눠 출국일이 `date`(YYYYMMDD)인 고객을 집계한다.
+   * `date`가 없으면 `now`의 KST 날짜(오늘). `now`의 기본값은 Gateway 시각이고, 이력 기록은 스냅샷 시각을 넘긴다.
+   * 고객번호가 있는 빌이 하나도 없으면 null (Gateway가 고객번호를 주지 않거나 아직 수집 전).
+   * 기준값(집단별 최소 고객 수 · 건당 작업시간)은 설정에서 온다. 결과는 집계뿐이다 — 고객번호 · 묶음 키 · 빌번호는 없다.
+   */
+  onePack(date?: string, now: number = this.now()): OnePackAnalysis | null {
+    let hasCustNo = false;
+    for (const b of this.store.bills.values()) {
+      if (b.custNo) {
+        hasCustNo = true;
+        break;
+      }
+    }
+    if (!hasCustNo) return null;
+    const { minSample, mergeMinPerBill } = this.cfg.settings.get().onePack;
+    const { groups, noKey } = groupCustomers(this.store.bills.values());
+    return analyzeOnePack(date ?? formatDbTime(now, 8), groups.map(splitInfo), now, { minSample, mergeMinPerBill }, noKey);
   }
 
   /**

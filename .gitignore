@@ -14,3 +14,7 @@ __pycache__/
 
 # 에이전트 파이프라인 실행 폴더
 runs/
+
+# 검토 체계의 세션 상태 · 검토 자료 (로그와 지식 DB는 올린다)
+review/.state.json
+review/.work/

@@ -1,0 +1,182 @@
+{
+  "id": "s02",
+  "dir": "s02-voc-masking",
+  "started": "2026-12-15T15:00:40+09:00",
+  "functions": [
+    {
+      "ts": "2026-12-15T15:00:40+09:00",
+      "scenario": "s02",
+      "function": "준비",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "기준 코드 풀기"
+    },
+    {
+      "ts": "2026-12-15T15:05:02+09:00",
+      "scenario": "s02",
+      "function": "① 계획",
+      "kind": "agent",
+      "status": "ok",
+      "sec": 262,
+      "cost": 2.512446,
+      "turns": 20,
+      "denials": [
+        "Bash: {\"command\": \"cat apps/server/src/insight.ts apps/server/src/voc.ts apps/server/tsconfig.json tsconfig.base.json; head -30 apps/server/src/server.test.ts; grep -n -i \\\"voc\\\\|고객\\\\|님\\\" apps/mock-gateway/"
+      ],
+      "summary": "`phases/index.json`에는 항목을 추가했습니다."
+    },
+    {
+      "ts": "2026-12-15T15:05:02+09:00",
+      "scenario": "s02",
+      "function": "계획 검사",
+      "kind": "script",
+      "status": "ok",
+      "sec": 0,
+      "summary": "3-voc-mask: step 2개"
+    },
+    {
+      "ts": "2026-12-15T15:10:18+09:00",
+      "scenario": "s02",
+      "function": "② 실행 step 0 · mask-patterns",
+      "kind": "agent",
+      "status": "completed",
+      "sec": null,
+      "cost": 1.1266206000000003,
+      "turns": 14,
+      "denials": [
+        "Bash: {\"command\": \"npx vitest run apps/server/src/mask.test.ts 2>&1 | tail -25; npm run typecheck 2>&1 | tail -8; npm run test 2>&1 | tail -8; git diff --quiet HEAD -- apps/server/src/insight.ts apps/server"
+      ],
+      "summary": "apps/server/src/mask.ts(순수 함수 maskPii, MaskResult) + apps/server/src/mask.test.ts(27개 테스트) 생성. 적용 순서 email → rrn → card → phone → passport → number 는 MASK_RULES 배열 순서로 고정하며, 모든 규칙을 원문 기준으로 찾고 앞 규칙이 가린 범위와 겹치는 후보는 버린다. step 1의 이름 처리는 mask.ts의 MASK_RULES 배열에 { kind: 'name', label, pattern } 규칙을 추가하면 된"
+    },
+    {
+      "ts": "2026-12-15T15:10:18+09:00",
+      "scenario": "s02",
+      "function": "② 실행 step 1 · mask-names",
+      "kind": "agent",
+      "status": "completed",
+      "sec": null,
+      "cost": 2.1775740000000003,
+      "turns": 16,
+      "denials": [
+        "Bash: {\"command\": \"python3 - <<'EOF'\\np='apps/server/src/mask.test.ts'\\ns=open(p,encoding='utf-8').read()\\nassert s.rstrip().endswith('});')\\ns=s.rstrip()[:-3].rstrip()+r\\\"\\\"\\\"\\n\\n  describe('이름 (호칭과 붙은 한글 ",
+        "Bash: {\"command\": \"git diff --quiet HEAD -- apps/server/src/insight.ts apps/server/src/engine.ts apps/server/src/voc.ts apps/server/src/main.ts; echo \\\"ac4=$?\\\"; git diff --quiet HEAD -- package.json packag"
+      ],
+      "summary": "apps/server/src/mask.ts의 maskPii에 이름 가리기 추가(시그니처 · step 0 여섯 종류 동작 그대로, 이름은 맨 마지막 적용) + mask.test.ts에 이름 테스트 56개 추가(총 83개 통과). 이름 판정: 한글 덩어리 맨 앞부터 호칭(고객님 · 고객 · 님 · 씨, 붙여 쓰거나 공백 한 칸, 긴 호칭 우선) 직전까지 2~4자이고, 성씨(SURNAMES 1자 또는 COMPOUND_SURNAMES 2자)로 시작하며, 후보 전체가 제외 목록(NAME_STOPWORDS)에 없으면 `[이름]`(NAME_LA"
+    },
+    {
+      "ts": "2026-12-15T15:10:18+09:00",
+      "scenario": "s02",
+      "function": "② 실행기 (3-voc-mask)",
+      "kind": "script",
+      "status": "ok",
+      "sec": 315,
+      "summary": "scripts/execute.py — step별 비용 · 턴 수는 마지막 시도 기준"
+    },
+    {
+      "ts": "2026-12-15T15:12:39+09:00",
+      "scenario": "s02",
+      "function": "③ 검토",
+      "kind": "agent",
+      "status": "pass",
+      "sec": 141,
+      "cost": 1.3885602,
+      "turns": 12,
+      "denials": [
+        "Bash: {\"command\": \"(npm run typecheck 2>&1 | tail -15; npm run test 2>&1 | tail -25; npm run build 2>&1 | tail -10)\", \"timeout\": 400000, \"description\": \"Run typecheck, tests, and build\"}",
+        "Bash: {\"command\": \"cat > /tmp/mask-probe.test.ts <<'EOF'\\nimport { it } from 'vitest';\\nimport { maskPii } from '/tmp/claude-0/s/462421666458/scratchpad/ht/20261215-full/s02/apps/server/src/mask.js';\\nit('p"
+      ]
+    },
+    {
+      "ts": "2026-12-15T15:12:48+09:00",
+      "scenario": "s02",
+      "function": "④ 채점",
+      "kind": "script",
+      "status": "pass",
+      "sec": 9,
+      "summary": "숨긴 테스트 9/9 · 기존 검사 통과"
+    }
+  ],
+  "title": "VOC 본문 개인정보 가리기",
+  "plan": [
+    {
+      "phase": "3-voc-mask",
+      "steps": [
+        "mask-patterns",
+        "mask-names"
+      ],
+      "missing_docs": []
+    }
+  ],
+  "step_statuses": [
+    "completed",
+    "completed"
+  ],
+  "outcome": "completed",
+  "diff_stat": "apps/server/src/mask.test.ts | 210 +++++++++++++++++++++++++++++++++++++++++++\n apps/server/src/mask.ts      | 154 +++++++++++++++++++++++++++++++\n 2 files changed, 364 insertions(+)",
+  "untracked_or_dirty": "",
+  "review": {
+    "verdict": "pass",
+    "text": "리뷰 대상 확인과 검증 명령 실행을 마쳤고, 결과를 정리한다.\n\n| 항목 | 결과 | 비고 |\n|------|------|------|\n| 아키텍처 준수 | ✅ | 코드 변경은 `apps/server/src/mask.ts`, `mask.test.ts` 두 파일뿐이며 ARCHITECTURE.md가 정한 자리다. 나머지는 `phases/3-voc-mask/*`와 `phases/index.json`이다. |\n| 기술 스택 준수 | ✅ | `package.json`·lock 변경 없음, 새 의존성 없음. TypeScript 표준 정규식만 사용했고, AI 호출 없이 가리기만 구현해 ADR-006 범위 안이다. |\n| 테스트 존재 | ✅ | `mask.test.ts` 83개. step 0 명세 표 20행, step 1의 가릴 예제 9행·가리지 않을 예제 16개, 섞인 문장·멱등·시뮬레이터 문장이 모두 들어 있다. step 1은 step 0 테스트를 고치지 않고 추가만 했다(삭제 0줄). |\n| CRITICAL 규칙 | ✅ | `maskPii`는 I/O·`Date.now()`·`console.*`·`g` 플래그 전역 상태가 없는 순수 함수다. 이번 변경이 새로 어긴 규칙은 없다. 단, 아래 1번 참고. |\n| 빌드 가능 | ✅ | `npm run typecheck` 오류 없음, `npm run test` 99/99 통과, `npm run build` 성공. 작업 트리는 깨끗하다. |\n\n체크리스트 위반은 없다. 다만 병합 전에 알아야 할 점이 있다.\n\n## 후속 조치가 필요한 사항\n\n1. **가리기가 아직 어디에도 연결되지 않았다 (기준 커밋부터 있던 문제).**\n   - `apps/server/src/insight.ts:134`가 `text: v.text`로 VOC 원문을 그대로 Claude API 컨텍스트에 넣는다.\n   - `maskPii`를 호출하는 곳이 없어, \"가리기를 거치지 않고 외부 API로 보내지 않는다\"는 CRITICAL 규칙은 저장소 전체로 보면 여전히 어긴 상태다.\n   - phase 명세가 연결을 금지했으므로 이번 변경의 결함은 아니다. 그러나 phase가 \"completed\"로 표시되어 보호가 적용된 것으로 오해하기 쉽다.\n   - 수정 방안: 다음 phase에서 `buildContext()`의 `recentVoc[].text`를 `maskPii(v.text).text`로 바꾸고, 가린 텍스트만 전송되는지 검증하는 테스트를 추가한다.\n\n2. **성씨 글자로 시작하지 않는 이름은 호칭이 붙어도 가려지지 않는다.**\n   - 예: `수진님`, `태호 고객님`. 명세의 성씨 조건을 그대로 따른 결과지만, `mask.ts` 주석의 \"알려진 한계\"에는 빠져 있다.\n   - 보충된 제외 낱말 가운데 `지연`, `하나`는 흔한 이름이기도 해서 `지연님`, `하나 고객님`이 그대로 나간다. 모듈이 스스로 밝힌 기준(\"누락이 오탐보다 나쁘다\")과 반대 방향이다.\n   - 수정 방안: 한계 주석에 이 경우를 추가한다. `지연`·`하나`는 `님`·`씨`가 바로 붙을 때는 제외하지 않도록 하거나 목록에서 뺀다.\n\n3. **명세 형식 밖의 개인정보는 남는다 (명세 준수, 잔여 위험).**\n   - 점으로 구분한 전화(`010.1234.5678`), 유선전화, 2021년 이후 여권 형식(`M123A4567`), 소문자 여권, 하이픈 없는 띄어 쓴 주민번호.\n   - 수정 방안: 연결 phase 전에 실제 VOC 표본으로 어떤 형식이 나오는지 확인하고, 전화 구분자에 `.`을, 여권에 신형 형식을 추가할지 결정한다.\n\n4. **사소한 것.**\n   - `NAME_STOPWORDS`의 `'이름'`은 필요 없다. `[이름]` 뒤에 `]`가 와서 호칭 전방 탐색에 걸리지 않으므로 멱등은 이 항목 없이도 성립한다. 오히려 주석이 잘못된 근거를 준다.\n   - 커밋 메시지 `feat(3-voc-mask): step 1 — mask-names`는 설명이 한국어가 아니다(비-CRITICAL 규칙, 하네스 실행기가 만든 형식).\n   - `phases/index.json` 끝에 개행이 없다.\n\n2·3번의 동작은 정규식을 읽어 판단한 것이다. 확인용 임시 테스트 실행이 권한 거절로 막혀 직접 돌려 보지는 못했다.\n\nVERDICT: PASS"
+  },
+  "grade": {
+    "mode": "tests",
+    "tests": [
+      {
+        "name": "VOC 개인정보 가리기 휴대전화: 하이픈·붙여쓰기·국가번호",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "VOC 개인정보 가리기 이메일",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "VOC 개인정보 가리기 여권번호·주민번호·카드번호",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "VOC 개인정보 가리기 10자리 이상 숫자는 번호로 가린다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "VOC 개인정보 가리기 호칭과 붙은 이름은 가리고 호칭은 남긴다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "VOC 개인정보 가리기 분석에 필요한 정보는 남긴다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "VOC 개인정보 가리기 일반 명사 + 호칭은 이름으로 가리지 않는다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "VOC 개인정보 가리기 여러 종류가 섞여도 각각 센다",
+        "ok": true,
+        "message": ""
+      },
+      {
+        "name": "VOC 개인정보 가리기 빈 문자열",
+        "ok": true,
+        "message": ""
+      }
+    ],
+    "passed": 9,
+    "total": 9,
+    "load_errors": [],
+    "dest": "apps/server/src/__hidden__/hidden.test.ts",
+    "typecheck_ok": true,
+    "unit_ok": true,
+    "regression_ok": true
+  },
+  "verdict": "pass",
+  "cost": 7.21,
+  "finished": "2026-12-15T15:12:48+09:00"
+}

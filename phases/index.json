@@ -15,6 +15,10 @@
     {
       "dir": "3-agent-pipeline",
       "status": "completed"
+    },
+    {
+      "dir": "4-onepack-split",
+      "status": "completed"
     }
   ]
 }

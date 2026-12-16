@@ -7,6 +7,9 @@
  *   고객은 온 순서대로 줄을 서고, 물건이 아직 없으면 도착할 때까지 기다린 뒤 줄에 선다.
  * - VOC는 빌의 실제 상태(상품 미도착인데 고객이 인도장에 옴, 출국 임박인데 지연 중, 인도장 줄)로부터
  *   확률적으로 생성한다. 정체 ↔ VOC 상관은 데이터에서 "발견"되어야 한다.
+ * - 고객 묶음: 같은 편 · 같은 경로 · 같은 판매형태이고 판매 시각이 가까운(30분 안) 빌을 고객 1명당 1~N건으로 묶어 인도장 고객번호(DLV_CUST_NO)를 붙인다.
+ *   같은 고객의 빌은 함께 움직여 같은 분에 접수되지만, 일부가 나뉘어 늦게 접수되기도 한다(분할 도착).
+ *   분할은 도착 시각만 다르게 만든다. 인도 · 미인도는 창구 대기열이 정하고, 인도장의 합치기 작업은 흉내 내지 않는다.
  */
 import {
   clusterOf, formatDbTime, kstDayStart, parseDbTime, STANDARD_PATHS,
@@ -44,6 +47,33 @@ export const DEFAULT_GATE_OPS: Record<GateCode, GateOps> = {
 };
 
 const GATES: readonly GateCode[] = ['T1E', 'T1W', 'CON', 'T2'];
+
+/* ───────── 고객 묶음 · 분할 도착 (시뮬레이터 가정 — 모두 임시값, 실데이터가 오면 다시 맞춘다) ───────── */
+/**
+ * 고객 1명의 빌 수 분포: [누적 확률, 최소 건수, 최대 건수]. 구간 안에서는 균등.
+ * 1건 45% · 2~3건 35% · 4~8건 17% · 9~15건 3%.
+ * 뽑은 건수만큼 묶을 빌(같은 편 · 경로 · 판매형태, 판매 시각이 가까운 이웃)이 없으면 있는 만큼만 묶으므로 실제 분포는 작은 쪽으로 치우친다
+ * (2026-12-14 기본 시드: 고객의 약 73%가 1건, 가장 큰 묶음 6건).
+ */
+const BUNDLE_SIZE_DIST: readonly (readonly [number, number, number])[] = [[0.45, 1, 1], [0.8, 2, 3], [0.97, 4, 8], [1, 9, 15]];
+/**
+ * 한 고객의 빌은 한 번의 쇼핑에서 가까운 시각에 팔린다: 묶음의 첫 빌 판매부터 이 시간(분) 안에 팔린 빌만 같은 고객으로 묶는다.
+ * 폭을 두지 않으면 일찍 팔린 빌이 한두 시간 뒤에 팔린 빌의 원패킹을 기다리게 되어 접수가 크게 늦어진다.
+ * 같은 이유로 판매형태(= 창고 경로)가 다른 빌도 묶지 않는다: 빠른 경로의 빌이 느린 경로의 빌을 기다리게 된다.
+ */
+const BUNDLE_SALE_SPAN_MIN = 30;
+/** 점 직행 빌이 다음 배차로 밀릴 때 늦어지는 시간(분) = 점→인도장 운송 배치 간격 */
+const DIRECT_NEXT_SLOT_MIN = 15;
+
+/** 고객 묶음(빌 2건 이상)이 나뉘어 도착할 확률 — 원인별 */
+export interface SplitProb {
+  /** 원패킹 일괄 처리(onePackBatch) 시간대에 원패킹을 시작한 빌이 있는 묶음에서 일부가 다음 배차로 밀릴 확률 */
+  onePackBatch: number;
+  /** 그 밖의 묶음에서 일부가 다음 배차로 밀릴 확률 */
+  other: number;
+}
+/** 분할 확률 기본값 — 현장 · 실데이터 확인 전 임시값 */
+export const DEFAULT_SPLIT_PROB: SplitProb = { onePackBatch: 0.3, other: 0.05 };
 
 export interface SimResult {
   events: { t: number; row: B00101HRow }[];
@@ -91,15 +121,43 @@ interface SimBill {
   route: Route;
   flight: Flight;
   saleAt: number;
-  /** 고객이 인도장에 오는 시각 = 실제 출발시각(지연 반영) − 선행시간 */
+  /** 고객이 인도장에 오는 시각 = 실제 출발시각(지연 반영) − 선행시간. 같은 고객의 빌은 묶음의 첫 빌 값으로 맞춘다 */
   customerAt: number;
-  /** 창구 줄에 선 시각 = max(고객이 온 시각, 물건 도착). 줄에 서지 못했으면 null */
+  /** 선행시간을 정한 균등 난수 (예전 난수 소비 개수를 맞추는 데 쓴다) */
+  leadU: number;
+  /** 고객 묶음 (빌 생성이 끝난 뒤 정한다) */
+  cust: Cust | null;
+  cancelled: boolean;
+  emit: Emit;
+  /** 통물 경유: 원패킹(P10) 시작 · 종료 시각과, 그 뒤 두 단계(P11 · P12)에 쓸 주 난수를 미리 뽑아 둔 값 */
+  center: { p10At: number; p10End: number; w11: number; g11: number; w12: number; combo11: string; combo12: string } | null;
+  /** 점 직행: 혼자 갔을 때 인도장에 도착하는 시각과, 접수(P13)에 쓸 주 난수를 미리 뽑아 둔 값 */
+  direct: { rawArrive: number; w13: number; noShow: boolean } | null;
+  /** 창구 줄에 선 시각 = max(고객이 온 시각, 그 고객의 마지막 빌 접수). 줄에 서지 못했으면 null */
   queuedAt: number | null;
   segments: Segment[];
   deliveredAt: number | null;
   vocCount: number;
   lastVocAt: number;
 }
+
+type Emit = (time: number, stateId: string, bill: string, loc: string, r?: () => number) => void;
+
+/** 고객 1명 = 같은 편 · 같은 경로 · 같은 판매형태이고 판매 시각이 가까운 빌 묶음 */
+interface Cust {
+  /** 인도장 고객번호 (인도장 · 출국일별 순번) */
+  no: string;
+  bills: SimBill[];
+  customerAt: number;
+  /** 이 고객의 빌 중 마지막으로 인도장에 접수된 시각 */
+  lastArrived: number;
+  /** 고객이 오지 않음 (묶음에서 빌번호가 가장 앞선 접수 빌의 값) */
+  noShow: boolean;
+  noShowBill: string | null;
+}
+
+/** 함께 움직여 같은 시각에 접수되는 빌 묶음 (보세운송 적재 단위). bump = 놓치는 차량 수 */
+interface Lot { entry: number; gate: GateCode; bills: SimBill[]; bump: number }
 
 const DESTS: [string, string[]][] = [
   ['KE', ['뉴욕', '파리', 'LA', '방콕', '싱가포르', '도쿄']],
@@ -213,7 +271,13 @@ const GIVE_UP_BEFORE_DEP_MIN = 25;
 
 export function simulateDay(
   dayMs: number,
-  opts: { scenarios?: Scenario[]; seed?: number; scale?: number; gateOps?: Partial<Record<GateCode, GateOps>> } = {},
+  opts: {
+    scenarios?: Scenario[]; seed?: number; scale?: number; gateOps?: Partial<Record<GateCode, GateOps>>;
+    /** 분할 확률 (주지 않은 항목은 DEFAULT_SPLIT_PROB). 모두 0이면 같은 고객의 빌은 항상 같은 분에 접수된다 */
+    split?: Partial<SplitProb>;
+    /** false면 빌 1건 = 고객 1명 (고객 묶음을 넣기 전과 같은 이력이 나오는지 확인하는 용도). 기본 true */
+    bundle?: boolean;
+  } = {},
 ): SimResult {
   const day0 = kstDayStart(dayMs);
   const seed = opts.seed ?? dateSeed(day0);
@@ -228,12 +292,15 @@ export function simulateDay(
 
   const uni = (a: number, b: number) => a + (b - a) * rnd();
   /** 평균 m(분)의 감마형(형상 3) 소요시간 — 꼬리가 있는 현실적인 분포 */
-  const dur = (m: number) => {
+  const gam = () => {
     const k = 3;
     let s = 0;
     for (let i = 0; i < k; i++) s += -Math.log(1 - rnd());
-    return Math.max(0.5, (s / k) * m) * MIN;
+    return s / k;
   };
+  /** 미리 뽑아 둔 감마 난수 g(평균 1)를 평균 m(분)의 소요시간으로 */
+  const durOf = (g: number, m: number) => Math.max(0.5, g * m) * MIN;
+  const dur = (m: number) => durOf(gam(), m);
   const pick = <T,>(arr: readonly T[]) => arr[Math.floor(rnd() * arr.length)];
   const nextSlot = (t: number, everyMin: number, offsetMin = 0) => {
     const base = day0 + offsetMin * MIN;
@@ -255,11 +322,25 @@ export function simulateDay(
   const events: SimResult['events'] = [];
   const headers = new Map<string, SaleBillHeader>();
   let seq = 0;
-  const pendingP12: { entry: number; gate: GateCode; finish: (arrive: number) => void }[] = [];
   const workers = Array.from({ length: 40 }, (_, i) => `E${String(10231 + i * 7)}`);
-  type Emit = (time: number, stateId: string, bill: string, loc: string, r?: () => number) => void;
   /** 인도장에 물건이 도착한 빌. 인도 · 미인도는 모든 빌이 모인 뒤 창구 대기열로 정한다 */
-  const atGate: { b: SimBill; arrived: number; noShow: boolean; emit: Emit }[] = [];
+  const atGate: { b: SimBill; arrived: number }[] = [];
+  /**
+   * 예전에는 인도 · 미인도 시각을 접수 때 주 난수로 뽑았다. 그 뒤에 만들어지는 빌 · 보세운송 도착이
+   * 달라지지 않도록 같은 개수의 난수를 소비만 한다 (값은 쓰지 않는다).
+   */
+  const burnOldDraws = (b: SimBill, arrived: number, noShow: boolean) => {
+    const oldPickupAt = b.flight.dep - (45 + 50 * b.leadU) * MIN;
+    const oldDraws = noShow ? 5 : arrived <= oldPickupAt ? 2 : arrived <= b.flight.dep - 25 * MIN ? 3 : 6;
+    for (let k = 0; k < oldDraws; k++) rnd();
+  };
+  /** 인도장 접수 기록. 고객 단위 값(마지막 접수 시각, 미방문)도 함께 모은다 */
+  const noteArrival = (b: SimBill, arrived: number, noShow: boolean) => {
+    atGate.push({ b, arrived });
+    const c = b.cust!;
+    c.lastArrived = Math.max(c.lastArrived, arrived);
+    if (c.noShowBill === null || b.billNo < c.noShowBill) { c.noShowBill = b.billNo; c.noShow = noShow; }
+  };
 
   for (let t = at('06:00'); t < at('22:00'); ) {
     const h = Math.floor((t - day0) / 3_600_000);
@@ -283,13 +364,12 @@ export function simulateDay(
     const leadU = rnd();
     const actualDep = actualDepOf.get(flight.no) ?? flight.dep;
     const customerAt = Math.max(actualDep - leadMinOf(leadU) * MIN, saleAt + MIN_AFTER_SALE_MIN * MIN);
-    const b: SimBill = { billNo, saleType, route, flight, saleAt, customerAt, queuedAt: null, segments: [], deliveredAt: null, vocCount: 0, lastVocAt: 0 };
-    bills.push(b);
     headers.set(billNo, {
       COMP_CD: '01', STOR_CD: '11', BILL_NO: billNo,
       SALE_TYPE_CD: saleType === '대면' ? '1' : saleType === '전시점' ? '2' : '3',
       SALE_DTTM: formatDbTime(saleAt, 14), DPTR_DTTM: formatDbTime(flight.dep, 12),
       FLGT_NO: flight.no, DEST_NM: flight.dest, DLV_GATE_CD: flight.dlvGate, BRDG_GATE_NO: flight.boardingGate,
+      DLV_CUST_NO: null, // 빌 생성이 끝난 뒤 고객 묶음에서 채운다
     });
 
     const emit: Emit = (time, stateId, bill, loc, r = rnd) => {
@@ -331,57 +411,172 @@ export function simulateDay(
       }
     };
 
-    /* 인도장 도착: 접수(P13)까지만 여기서 만든다. 인도 / 미인도는 아래 창구 대기열에서 정한다 */
-    const finishAtGate = (arrived: number) => {
-      emit(arrived, 'P13', '02', '31');
-      const noShow = rnd() < 0.012; // 탑승구 변경·미방문 등
-      // 예전에는 인도 · 미인도 시각을 여기서 주 난수로 뽑았다. 그 뒤에 만들어지는 빌 · 보세운송 도착이
-      // 달라지지 않도록 같은 개수의 난수를 소비만 한다 (값은 쓰지 않는다).
-      const oldPickupAt = flight.dep - (45 + 50 * leadU) * MIN;
-      const oldDraws = noShow ? 5 : arrived <= oldPickupAt ? 2 : arrived <= flight.dep - 25 * MIN ? 3 : 6;
-      for (let k = 0; k < oldDraws; k++) rnd();
-      atGate.push({ b, arrived, noShow, emit });
+    const b: SimBill = {
+      billNo, saleType, route, flight, saleAt, customerAt, leadU, cust: null, cancelled: false, emit, center: null, direct: null,
+      queuedAt: null, segments: [], deliveredAt: null, vocCount: 0, lastVocAt: 0,
     };
+    bills.push(b);
 
+    /*
+     * 여기서는 빌이 혼자 움직이는 구간까지만 만든다: 통물 경유는 원패킹(P10)까지, 점 직행은 인도장 도착 직전까지.
+     * 그 뒤(P11 · P12 · 접수)는 고객 묶음이 정해져야 시각이 나오므로 아래에서 만든다.
+     * CRITICAL: 주 난수(rnd)는 고객 묶음을 넣기 전과 같은 순서 · 같은 개수로 소비한다. 뒤 단계에 쓸 값은 여기서 미리 뽑아 둔다.
+     */
     let now = saleAt;
-    let cancelled = false;
-    let queued = false;
     for (let i = 0; i < path.length; i++) {
       const [stateId, combo] = path[i];
       const [bc, lc] = combo.split('/');
       if (stateId === 'P13') break;
       emit(now, stateId, bc, lc);
-      if (stateId === 'P12') {
-        // 보세운송 차량 배차 대기열로 (용량 제한) — 아래 dispatch()에서 도착 시각 결정
-        pendingP12.push({ entry: now, gate: flight.dlvGate, finish: finishAtGate });
-        queued = true;
+      if (i <= 2 && rnd() < 0.001) { b.cancelled = true; break; }
+      const enteredAt = now;
+      now += stay(stateId, lc, now);
+      if (stateId === 'P10') {
+        // 예전 순서: P11 작업자 → P11 소요시간(난수 3개) → P12 작업자
+        const w11 = rnd(), g11 = gam(), w12 = rnd();
+        b.center = { p10At: enteredAt, p10End: now, w11, g11, w12, combo11: path[i + 1][1], combo12: path[i + 2][1] };
         break;
       }
-      if (i <= 2 && rnd() < 0.001) { cancelled = true; break; }
-      now += stay(stateId, lc, now);
     }
-    if (cancelled) {
+    if (b.cancelled) {
       const last = b.segments[b.segments.length - 1];
       const cxlAt = now + dur(6);
       emit(cxlAt, 'CXL', '08', last.loc);
       b.segments[b.segments.length - 1].end = cxlAt + 1;
       continue;
     }
-    if (!queued) finishAtGate(now);
+    if (!b.center) {
+      // 점 직행. 예전 순서: 접수(P13) 작업자 → 미방문 여부 → 예전 인도 · 미인도 난수
+      const w13 = rnd();
+      const noShow = rnd() < 0.012; // 탑승구 변경·미방문 등
+      burnOldDraws(b, now, noShow);
+      b.direct = { rawArrive: now, w13, noShow };
+    }
   }
 
-  /** 통물→인도장 보세운송: 정해진 간격으로 출발, 1회 적재 용량 초과분은 다음 차량으로 이월 */
-  const dispatch = (list: typeof pendingP12, every: (t: number) => number, offsetMin: number, cap: (t: number) => number, travelMin: number) => {
+  /* ── 고객 묶음 ── (전용 RNG. 주 난수의 호출 순서를 바꾸지 않는다) */
+  const custRnd = mulberry32((seed ^ 0x3b1e6d95) >>> 0);
+  const bundle = opts.bundle ?? true;
+  const splitProb: SplitProb = { ...DEFAULT_SPLIT_PROB, ...opts.split };
+  const custs: Cust[] = [];
+  {
+    // 같은 편 · 같은 경로 · 같은 판매형태의 빌을 판매 순서대로 이어서 묶는다. 경로를 나누는 이유: 원패킹(P10)은 통물 경유에만 있다
+    const byFlight = new Map<string, SimBill[]>();
+    for (const b of bills) {
+      const key = `${b.flight.no}|${b.route}|${b.saleType}`;
+      const list = byFlight.get(key);
+      if (list) list.push(b);
+      else byFlight.set(key, [b]);
+    }
+    for (const list of byFlight.values()) {
+      for (let i = 0; i < list.length; ) {
+        const first = list[i];
+        let want = 1;
+        if (bundle) {
+          // 고객마다 난수 2개를 항상 소비 (크기 구간, 구간 안의 건수)
+          const u = custRnd(), v = custRnd();
+          const [, lo, hi] = BUNDLE_SIZE_DIST.find(([p]) => u < p) ?? BUNDLE_SIZE_DIST[BUNDLE_SIZE_DIST.length - 1];
+          want = lo + Math.floor(v * (hi - lo + 1));
+        }
+        // 판매 시각순 이웃 중 첫 빌 판매부터 정해진 폭 안에 팔린 빌만 묶는다.
+        // 고객이 인도장에 온 뒤(정확히는 오기 15분 전 이후)에 판매된 빌도 같은 고객일 수 없다
+        let n = 1;
+        while (
+          n < want && i + n < list.length
+          && list[i + n].saleAt - first.saleAt <= BUNDLE_SALE_SPAN_MIN * MIN
+          && list[i + n].saleAt + MIN_AFTER_SALE_MIN * MIN <= first.customerAt
+        ) n += 1;
+        custs.push({ no: '', bills: list.slice(i, i + n), customerAt: first.customerAt, lastArrived: -Infinity, noShow: false, noShowBill: null });
+        i += n;
+      }
+    }
+    // 고객번호: 인도장 · 출국일별로 첫 빌 판매 순서대로 'A' + 4자리 순번 (9999를 넘으면 다음 글자). ⚠ 실제 채번 규칙은 미확인
+    custs.sort((a, b) => (a.bills[0].billNo < b.bills[0].billNo ? -1 : 1));
+    const seqOf = new Map<string, number>();
+    for (const c of custs) {
+      const f = c.bills[0].flight;
+      const key = `${f.dlvGate}|${formatDbTime(f.dep, 8)}`;
+      const k = seqOf.get(key) ?? 0;
+      seqOf.set(key, k + 1);
+      c.no = `${String.fromCharCode(65 + (Math.floor(k / 9999) % 26))}${String((k % 9999) + 1).padStart(4, '0')}`;
+      for (const b of c.bills) {
+        b.cust = c;
+        b.customerAt = c.customerAt;
+        headers.get(b.billNo)!.DLV_CUST_NO = c.no;
+      }
+    }
+  }
+
+  /* ── 함께 움직이는 단위(lot)로 나누기 = 분할 도착 ── */
+  const pendingP12: Lot[] = [];
+  for (const c of custs) {
+    const act = c.bills.filter((b) => !b.cancelled); // 판매취소 빌은 인도장에 오지 않는다
+    if (!act.length) continue;
+    /** [함께 가는 빌, 놓치는 차량 수, 이 빌들이 기다려 주는 빌] */
+    let parts: [SimBill[], number, SimBill[]][] = [[act, 0, act]];
+    if (act.length >= 2) {
+      // 묶음마다 난수 2개를 항상 소비 → 분할 확률을 바꿔도 다른 묶음의 결과가 달라지지 않는다
+      const uCause = custRnd(), uCount = custRnd();
+      const batch = act.some((b) => b.center && active('onePackBatch', b.center.p10At));
+      if (uCause < (batch ? splitProb.onePackBatch : splitProb.other)) {
+        // 함께 준비됐지만 뒤쪽 1 ~ (n−1)건이 다음 배차로 밀린다
+        const k = 1 + Math.floor(uCount * (act.length - 1));
+        parts = [[act.slice(0, act.length - k), 0, act], [act.slice(act.length - k), 1, act]];
+      }
+    }
+    for (const [lot, bump, waitFor] of parts) {
+      if (lot[0].center) {
+        // 원패킹(P10)이 끝나는 시각 중 가장 늦은 시각에 함께 면장 신고(P11) → 보세운송 대기(P12)로 넘어간다
+        const release = Math.max(...waitFor.map((b) => b.center!.p10End));
+        const m = 12 * (active('customsSlow', release) ? 1.5 : 1);
+        const entry = release + Math.max(...lot.map((b) => durOf(b.center!.g11, m)));
+        for (const b of lot) {
+          const { w11, w12, combo11, combo12 } = b.center!;
+          const [b11, l11] = combo11.split('/');
+          const [b12, l12] = combo12.split('/');
+          b.emit(release, 'P11', b11, l11, () => w11);
+          b.emit(entry, 'P12', b12, l12, () => w12);
+        }
+        // 보세운송 차량 배차 대기열로 (용량 제한) — 아래 dispatch()에서 도착 시각 결정
+        pendingP12.push({ entry, gate: lot[0].flight.dlvGate, bills: lot, bump });
+      } else {
+        // 점 직행: 가장 늦게 도착하는 빌에 맞춰 함께 접수된다. 밀린 빌은 다음 운송 배치로
+        const arrived = Math.max(...waitFor.map((b) => b.direct!.rawArrive)) + bump * DIRECT_NEXT_SLOT_MIN * MIN;
+        for (const b of lot) {
+          const { w13, noShow } = b.direct!;
+          b.emit(arrived, 'P13', '02', '31', () => w13);
+          noteArrival(b, arrived, noShow);
+        }
+      }
+    }
+  }
+
+  /**
+   * 통물→인도장 보세운송: 정해진 간격으로 출발, 1회 적재 용량 초과분은 다음 차량으로 이월.
+   * 함께 움직이는 빌(lot)은 한 차량에 같이 실려 같은 시각에 접수된다. bump가 남은 lot은 탈 수 있던 차량을 한 번 놓친다.
+   */
+  const dispatch = (list: Lot[], every: (t: number) => number, offsetMin: number, cap: (t: number) => number, travelMin: number) => {
     list.sort((a, b) => a.entry - b.entry);
-    let i = 0;
     let t = day0 + offsetMin * MIN;
-    while (i < list.length) {
+    while (list.length) {
       let loaded = 0;
       const arrive = t + travelMin * MIN * uni(0.85, 1.25); // 같은 차량 = 같은 도착 시각 (하차·스캔 편차만)
-      while (i < list.length && list[i].entry <= t - 2 * MIN && loaded < cap(t)) {
-        list[i].finish(arrive + uni(0, 3) * MIN);
-        i++;
-        loaded++;
+      for (let i = 0; i < list.length && list[i].entry <= t - 2 * MIN; ) {
+        const lot = list[i];
+        if (lot.bump > 0) { lot.bump -= 1; i += 1; continue; }
+        // 온 순서대로 싣는다. 다 실리지 않으면 그 뒤는 다음 차량 (빈 차량에는 크기와 관계없이 싣는다)
+        if (loaded > 0 && loaded + lot.bills.length > cap(t)) break;
+        if (loaded === 0 && cap(t) <= 0) break;
+        const arrived = arrive + uni(0, 3) * MIN;
+        for (const b of lot.bills) {
+          // 예전 순서: 접수(P13) 작업자 → 미방문 여부 → 예전 인도 · 미인도 난수
+          b.emit(arrived, 'P13', '02', '31');
+          const noShow = rnd() < 0.012; // 탑승구 변경·미방문 등
+          burnOldDraws(b, arrived, noShow);
+          noteArrival(b, arrived, noShow);
+        }
+        loaded += lot.bills.length;
+        list.splice(i, 1);
       }
       t += every(t) * MIN;
     }
@@ -412,12 +607,15 @@ export function simulateDay(
       return closing && i >= closing.open && s >= closing.from && s < closing.to ? closing.to : s;
     };
 
+    // 고객은 자기 빌이 모두 접수되어야 줄에 설 수 있다: 줄 서는 시각 = max(고객이 온 시각, 마지막 빌 접수 시각)
     const list = atGate
       .filter((x) => x.b.flight.dlvGate === gate)
-      .map((x) => ({ ...x, joinAt: Math.max(x.b.customerAt, x.arrived) }))
+      .map((x) => ({ ...x, joinAt: Math.max(x.b.customerAt, x.b.cust!.lastArrived) }))
       .sort((x, y) => x.joinAt - y.joinAt || (x.b.billNo < y.b.billNo ? -1 : 1));
 
-    for (const { b, arrived, noShow, emit, joinAt } of list) {
+    for (const { b, arrived, joinAt } of list) {
+      const { emit } = b;
+      const { noShow, lastArrived } = b.cust!;
       const dep = actualDepOf.get(b.flight.no) ?? b.flight.dep;
       const undelivered = (t1: number) => {
         emit(t1, 'P15', '05', '31', gateRnd);
@@ -430,13 +628,13 @@ export function simulateDay(
       };
       truth.goodsArrivals.push({ t: arrived, gate, billNo: b.billNo });
       if (noShow) {
-        undelivered(Math.max(arrived + 2 * MIN, dep - 15 * MIN));
+        undelivered(Math.max(lastArrived + 2 * MIN, dep - 15 * MIN));
         continue;
       }
       truth.customerArrivals.push({ t: b.customerAt, gate, billNo: b.billNo, flightNo: b.flight.no });
-      if (arrived > dep - GIVE_UP_BEFORE_DEP_MIN * MIN) {
-        // 물건이 너무 늦게 도착 → 고객은 이미 탑승하러 떠남
-        undelivered(arrived + gateUni(3, 8) * MIN);
+      if (lastArrived > dep - GIVE_UP_BEFORE_DEP_MIN * MIN) {
+        // 물건(이 고객의 마지막 빌)이 너무 늦게 도착 → 고객은 이미 탑승하러 떠남. 먼저 와 있던 빌도 함께 미인도
+        undelivered(lastArrived + gateUni(3, 8) * MIN);
         continue;
       }
       // 가장 먼저 받을 수 있는 창구로 (온 순서대로)

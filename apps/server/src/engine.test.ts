@@ -22,7 +22,7 @@ const row = (bill: string, t: number, b: string, l: string): B00101HRow => ({
 });
 const header = (bill: string): SaleBillHeader => ({
   COMP_CD: '01', STOR_CD: '11', BILL_NO: bill, SALE_TYPE_CD: '3', SALE_DTTM: formatDbTime(NOW - 60 * MIN, 14), DPTR_DTTM: formatDbTime(NOW + 100 * MIN, 12),
-  FLGT_NO: 'AA101', DEST_NM: '도쿄', DLV_GATE_CD: 'T1E', BRDG_GATE_NO: 'T1 30',
+  FLGT_NO: 'AA101', DEST_NM: '도쿄', DLV_GATE_CD: 'T1E', BRDG_GATE_NO: 'T1 30', DLV_CUST_NO: null,
 });
 const flight = (date: string): FlightRow => ({
   FLGT_NO: 'AA101', DPTR_DT: date, SCHD_DPTR_DTTM: `${date}1700`, ESTM_DPTR_DTTM: null, TMNL_CD: 'T1', BRDG_GATE_NO: null, FLGT_STAT_CD: 'SCH', DEST_NM: '도쿄',
@@ -665,5 +665,210 @@ describe('Engine — 에이전트 결과', () => {
     expect(engine.acceptAgentResult(result(NOW - 5 * MIN, '새 결과')).ok).toBe(true);
     expect(engine.acceptAgentResult(result(NOW - 10 * MIN, '늦게 온 옛 결과'))).toMatchObject({ ok: false, reason: 'timing' });
     expect(engine.snapshot!.insight!.headline.title).toBe('새 결과');
+  });
+});
+
+describe('Engine — 원패킹 분석', () => {
+  let engine: Engine | null = null;
+  afterEach(() => {
+    engine?.stop();
+    engine = null;
+    vi.restoreAllMocks();
+  });
+
+  const at = (hms: string, day = '2026-12-14') => Date.parse(`${day}T${hms}+09:00`);
+  type Gate = NonNullable<SaleBillHeader['DLV_GATE_CD']>;
+  interface Bill { no: string; cust: string | null; gate: Gate; dep: number; received?: number; delivered?: number; undelivered?: number }
+
+  /**
+   * 손으로 만든 하루 (기준 시각 15:20, 출국은 모두 15:00 — 이미 지났다):
+   * - A0001 (T1E) 빌 2건: 13:00:10 · 13:00:40 접수(같은 분 → 원패킹), 13:30 · 13:31 인도 → 다 모인 뒤 인도까지 30분 20초 = 30.3분
+   * - A0002 (T1E) 빌 3건: 12:00 · 12:00 · 12:45 접수(2회 → 분할, 늦은 빌 1건 12시대), 전부 13:00 인도 → 15.0분
+   * - A0003 (T2)  빌 2건: 11:00 · 14:05 접수(2회 → 분할, 늦은 빌 1건 14시대), 둘 다 15:10 미인도
+   * - A0004 (CON) 빌 1건: 분할될 수 없어 대상이 아니다
+   * - 고객번호 없는 빌 1건: noKey
+   */
+  const DEP = at('15:00:00');
+  const DAY_BILLS: Bill[] = [
+    { no: 'N1', cust: 'A0001', gate: 'T1E', dep: DEP, received: at('13:00:10'), delivered: at('13:30:00') },
+    { no: 'N2', cust: 'A0001', gate: 'T1E', dep: DEP, received: at('13:00:40'), delivered: at('13:31:00') },
+    { no: 'N3', cust: 'A0002', gate: 'T1E', dep: DEP, received: at('12:00:05'), delivered: at('13:00:00') },
+    { no: 'N4', cust: 'A0002', gate: 'T1E', dep: DEP, received: at('12:00:30'), delivered: at('13:00:00') },
+    { no: 'N5', cust: 'A0002', gate: 'T1E', dep: DEP, received: at('12:45:00'), delivered: at('13:00:00') },
+    { no: 'N6', cust: 'A0003', gate: 'T2', dep: DEP, received: at('11:00:00'), undelivered: at('15:10:00') },
+    { no: 'N7', cust: 'A0003', gate: 'T2', dep: DEP, received: at('14:05:00'), undelivered: at('15:10:00') },
+    { no: 'N8', cust: 'A0004', gate: 'CON', dep: DEP, received: at('12:00:00'), delivered: at('12:30:00') },
+    { no: 'N9', cust: null, gate: 'T1E', dep: DEP, received: at('12:00:00'), delivered: at('12:30:00') },
+  ];
+
+  /** 주어진 빌의 이력(판매 → 접수 → 인도 / 미인도)과 헤더를 한 번에 내려 주는 Gateway */
+  function billGateway(bills: Bill[], asOf: () => number = () => NOW) {
+    const page = <T,>(items: T[]): Page<T> => ({ items, nextCursor: 'c', hasMore: false, asOf: toIsoKst(asOf()) });
+    const byNo = new Map(bills.map((b) => [b.no, b]));
+    let served = false;
+    const g = {
+      billLocHist: async () => {
+        const items = served ? [] : bills.flatMap((b) => [
+          row(b.no, at('09:00:00'), '00', '02'),
+          ...(b.received ? [row(b.no, b.received, '02', '31')] : []),
+          ...(b.delivered ? [row(b.no, b.delivered, '04', '41')] : []),
+          ...(b.undelivered ? [row(b.no, b.undelivered, '05', '31')] : []),
+        ]);
+        served = true;
+        return page(items);
+      },
+      voc: async () => page<VocRow>([]),
+      billHeaders: async (nos: string[]) => nos.map((no): SaleBillHeader => {
+        const b = byNo.get(no)!;
+        return { ...header(no), DPTR_DTTM: formatDbTime(b.dep, 12), DLV_GATE_CD: b.gate, DLV_CUST_NO: b.cust };
+      }),
+      flights: async (date: string) => [flight(date)],
+      async drain<T>(fetchPage: (c: object) => Promise<Page<T>>, _start: object, onItems: (items: T[]) => void) {
+        const p = await fetchPage({});
+        onItems(p.items);
+        return { cursor: p.nextCursor, asOf: p.asOf, pages: 1 };
+      },
+    };
+    return g as unknown as GatewayClient;
+  }
+  const idle = () => new Promise((r) => setTimeout(r, 0));
+  function memoryHistory() {
+    const recs: HistoryRecord[] = [];
+    const port: HistoryPort = { append: async (r) => void recs.push(r), prune: async () => 0 };
+    return { recs, port, of: (k: HistoryRecord['kind']) => recs.filter((r) => r.kind === k) };
+  }
+  const EMPTY = { customers: 0, bills: 0, undeliveredRate: null, handoverMedianMin: null, handoverP90Min: null };
+
+  it('스토어의 고객 묶음에서 오늘(출국일) 분석을 낸다 — 고객 3명: 원패킹 인도 / 분할 인도 / 분할 미인도', async () => {
+    engine = makeEngine(billGateway(DAY_BILLS));
+    await engine.start();
+    const a = engine.onePack()!;
+    expect(a.date).toBe('20261214');
+    expect(a.noKey).toBe(1);
+    expect(a.onePack).toEqual({ customers: 1, bills: 2, undeliveredRate: 0, handoverMedianMin: 30.3, handoverP90Min: 30.3 });
+    expect(a.split).toEqual({ customers: 2, bills: 5, undeliveredRate: 0.5, handoverMedianMin: 15, handoverP90Min: 15 });
+    // 차 = 0.5 − 0 = 0.5, 표준오차 = sqrt(0 + 0.5 × 0.5 ÷ 2) = 0.35355, 구간 = 0.5 ± 1.96 × 0.35355
+    expect(a.undeliveredDiff!.value).toBe(0.5);
+    expect(a.undeliveredDiff!.low).toBeCloseTo(-0.19296, 4);
+    expect(a.undeliveredDiff!.high).toBeCloseTo(1.19296, 4);
+    expect(a.verdict).toBe('insufficient'); // 집단별 최소 고객 수 30(설정 기본값)에 못 미친다
+    expect(a.byBillCount).toEqual([
+      { bucket: '2-3', onePack: a.onePack, split: a.split, undeliveredDiff: a.undeliveredDiff },
+      { bucket: '4-8', onePack: EMPTY, split: EMPTY, undeliveredDiff: null },
+      { bucket: '9+', onePack: EMPTY, split: EMPTY, undeliveredDiff: null },
+    ]);
+    expect(a.occurrence.customers).toBe(3);
+    expect(a.occurrence.splitCustomers).toBe(2);
+    expect(a.occurrence.splitRate).toBeCloseTo(2 / 3, 10);
+    expect(a.occurrence.lateBills).toBe(2);
+    expect(a.occurrence.byGate).toEqual([
+      { gate: 'T1E', customers: 2, splitCustomers: 1, lateBills: 1 },
+      { gate: 'T1W', customers: 0, splitCustomers: 0, lateBills: 0 },
+      { gate: 'CON', customers: 0, splitCustomers: 0, lateBills: 0 },
+      { gate: 'T2', customers: 1, splitCustomers: 1, lateBills: 1 },
+    ]);
+    expect(a.occurrence.byHour.filter((h) => h.lateBills > 0)).toEqual([{ hour: 12, lateBills: 1 }, { hour: 14, lateBills: 1 }]);
+    expect(a.occurrence.byBatches).toEqual([{ batches: '1', customers: 1 }, { batches: '2', customers: 2 }, { batches: '3+', customers: 0 }]);
+    // 작업량(추정) = 늦은 빌 2건 × 4분(설정 기본값) = 8분 = 0.1인시
+    expect(a.workload).toEqual({
+      estimated: true, lateBills: 2, minPerBill: 4, totalMin: 8, personHours: 0.1,
+      byGate: [{ gate: 'T1E', totalMin: 4 }, { gate: 'T1W', totalMin: 0 }, { gate: 'CON', totalMin: 0 }, { gate: 'T2', totalMin: 4 }],
+    });
+    // 집계만: 고객번호 · 묶음 키 · 빌번호는 결과에 없다
+    expect(JSON.stringify(a)).not.toMatch(/A000\d|N\d|\|/);
+  });
+
+  it('기준값(집단별 최소 고객 수 · 건당 작업시간)은 설정에서 온다', async () => {
+    const settings: Settings = { ...DEFAULT_SETTINGS, onePack: { minSample: 1, mergeMinPerBill: 2.5 } };
+    engine = makeEngine(billGateway(DAY_BILLS), () => settings);
+    await engine.start();
+    const a = engine.onePack()!;
+    expect(a.verdict).toBe('no-difference'); // 표본 기준은 넘지만 구간 [−0.19, 1.19]이 0을 포함한다
+    expect(a.workload).toMatchObject({ minPerBill: 2.5, totalMin: 5, personHours: 0.1 });
+  });
+
+  it('date를 주면 출국일이 그 날짜인 고객만 센다 (없으면 0명 — null이 아니다)', async () => {
+    const tomorrow = at('09:00:00', '2026-12-15');
+    engine = makeEngine(billGateway([
+      ...DAY_BILLS,
+      { no: 'M1', cust: 'A0001', gate: 'T1E', dep: tomorrow, received: at('14:00:00') },
+      { no: 'M2', cust: 'A0001', gate: 'T1E', dep: tomorrow, received: at('14:30:00') },
+    ]));
+    await engine.start();
+    expect(engine.onePack()!.occurrence.customers).toBe(3); // 내일 출국 고객은 오늘 분석에 없다 (같은 고객번호여도 다른 묶음)
+    const next = engine.onePack('20261215')!;
+    expect(next.date).toBe('20261215');
+    // 출국 전이라 비교에는 없고 발생 현황 · 작업량에만 있다
+    expect(next.onePack.customers + next.split.customers).toBe(0);
+    expect(next.occurrence).toMatchObject({ customers: 1, splitCustomers: 1, splitRate: 1, lateBills: 1 });
+    const none = engine.onePack('20261220')!;
+    expect(none.occurrence).toMatchObject({ customers: 0, splitCustomers: 0, splitRate: null, lateBills: 0 });
+  });
+
+  it('고객번호가 있는 빌이 하나도 없으면 null', async () => {
+    engine = makeEngine(billGateway(DAY_BILLS.map((b) => ({ ...b, cust: null }))));
+    expect(engine.onePack()).toBeNull(); // 수집 전 (빈 스토어)
+    await engine.start();
+    expect(engine.store.bills.size).toBe(DAY_BILLS.length);
+    expect(engine.onePack()).toBeNull();
+    expect(engine.onePack('20261214')).toBeNull();
+  });
+
+  it('이력: 구간 요약과 같은 10분 칸마다 집계만 1건 쓴다 (고객 단위 자료는 쓰지 않는다)', async () => {
+    let asOf = NOW; // 15:20
+    const h = memoryHistory();
+    engine = makeEngine(billGateway(DAY_BILLS, () => asOf), undefined, { history: h.port });
+    await engine.start();
+    engine.stop();
+    await idle();
+    expect(h.of('onepack')).toHaveLength(1);
+    asOf = NOW + 9 * MIN; // 15:29 → 같은 칸
+    await tick(engine);
+    engine.stop();
+    await idle();
+    expect(h.of('onepack')).toHaveLength(1);
+    asOf = NOW + 10 * MIN; // 15:30 → 다음 칸
+    await tick(engine);
+    engine.stop();
+    await idle();
+    expect(h.of('onepack')).toHaveLength(2);
+    expect(h.of('clusters')).toHaveLength(2);
+
+    const rec = h.of('onepack')[1]!;
+    if (rec.kind !== 'onepack') throw new Error('onepack 기록이 아님');
+    expect(Object.keys(rec).sort()).toEqual(['analysis', 'kind', 't']);
+    expect(rec.t).toBe(Date.parse(engine.snapshot!.asOf));
+    expect(rec.t).toBe(h.of('clusters')[1]!.t);
+    // 기록은 그 시각 기준으로 계산한 값이다
+    expect(rec.analysis).toEqual(engine.onePack('20261214', rec.t));
+    expect(rec.analysis.occurrence).toMatchObject({ customers: 3, splitCustomers: 2, lateBills: 2 });
+    expect(JSON.stringify(h.of('onepack'))).not.toMatch(/A000\d|N\d|\|/);
+  });
+
+  it('이력: 고객번호가 있는 빌이 없으면 onepack 기록을 쓰지 않는다 (구간 요약은 쓴다)', async () => {
+    const h = memoryHistory();
+    engine = makeEngine(billGateway(DAY_BILLS.map((b) => ({ ...b, cust: null }))), undefined, { history: h.port });
+    await engine.start();
+    engine.stop();
+    await idle();
+    expect(h.of('clusters')).toHaveLength(1);
+    expect(h.of('onepack')).toHaveLength(0);
+  });
+
+  it('이력: 분석 계산이 실패해도 경고만 남기고 구간 요약 기록과 스냅샷은 계속된다', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const h = memoryHistory();
+    // 원패킹 기준이 빠진 잘못된 설정
+    const broken = { ...DEFAULT_SETTINGS, onePack: undefined } as unknown as Settings;
+    engine = makeEngine(billGateway(DAY_BILLS), () => broken, { history: h.port });
+    await engine.start();
+    engine.stop();
+    await idle();
+    expect(engine.snapshot).not.toBeNull();
+    expect(h.of('clusters')).toHaveLength(1);
+    expect(h.of('onepack')).toHaveLength(0);
+    const logged = warn.mock.calls.filter((c) => String(c[0]).includes('[onepack]'));
+    expect(logged).toHaveLength(1);
+    expect(JSON.stringify(logged)).not.toMatch(/A000\d|N\d/);
   });
 });

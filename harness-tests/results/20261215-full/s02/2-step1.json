@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "text": "Step 1(mask-names)을 끝냈습니다. `maskPii`가 호칭과 붙은 한글 이름을 `[이름]`으로 가리고, `phases/3-voc-mask/index.json`은 `completed`로 바꿨습니다. 다만 AC의 `git diff --quiet` 두 줄은 권한 거절로 실행하지 못했습니다.\n\n## 검증 결과\n\n| AC | 결과 |\n|---|---|\n| `npx vitest run apps/server/src/mask.test.ts` | 83개 통과 (step 0의 27개 + 이름 56개) |\n| `npm run typecheck` | 오류 없음 |\n| `npm run test` | 99개 전체 통과 |\n| `git diff --quiet HEAD -- insight.ts …` / `package.json …` | **실행하지 못함** |\n\n- **`git diff --quiet` 대체 확인**: 여러 명령을 묶은 호출이 거절되어 다시 시도하지 않았습니다. `git status --short`에 `mask.ts`, `mask.test.ts`, `index.json` 세 파일만 나오므로 연결 코드와 의존성 파일은 바뀌지 않았습니다. 이 사실은 `index.json`의 summary에도 적어 두었습니다.\n- **step 0 테스트 보존**: `git diff`로 확인하지는 못했습니다. 테스트 파일은 마지막 `});` 앞에 `describe` 블록을 덧붙이는 편집 한 번만 했고, step 0 기대값은 건드리지 않았습니다.\n- **파일 수정 방식**: 처음에 Python 스크립트로 두 파일을 고치려던 호출도 거절되어, Edit 도구로 고쳤습니다.\n- **순수 함수**: `mask.ts`에 `console.`, `Date.now`, I/O import가 없음을 Grep으로 확인했습니다.\n\n## 구현 내용\n\n- **판정**: 한글 덩어리의 맨 앞부터 호칭(`고객님` · `고객` · `님` · `씨`) 직전까지가 2~4자이고, 성씨로 시작하며, 제외 목록에 없으면 가립니다. 호칭과 공백은 원문 그대로 남습니다.\n- **상수**: `NAME_PATTERN`, `SURNAMES`, `COMPOUND_SURNAMES`, `NAME_STOPWORDS`, `NAME_LABEL`과 판정 함수 `isName`.\n- **적용 위치**: step 0 summary가 제안한 `MASK_RULES` 배열 추가 대신, 여섯 종류 루프 뒤에 별도 단계로 넣었습니다. 성씨·제외 목록 판정이 정규식만으로는 안 되기 때문입니다.\n- **성씨 목록**: 명세에 나온 목록 그대로이고 보충하지 않았습니다.\n- **제외 목록**: 명세의 최소 목록 전부에 더해, 성씨 글자로 시작하면서 호칭 앞에 흔히 오는 낱말을 보충했습니다.\n  - 직함·가족 호칭: `차장`, `이사`, `어머님` 등\n  - 지명·때: `인천공항`, `공항`, `오후` 등\n  - 꾸미는 말·조사 붙은 말: `주문하신`, `오신`, `제가` 등\n  - \"씨\"로 끝나는 낱말의 앞부분: `마음`, `손글`, `고추`\n\n## 알려진 한계\n\n명세가 요구한 네 가지(호칭 없는 이름, 앞말과 붙여 쓴 이름, 목록에 없는 성, 영문 이름)는 `mask.ts` 주석에 적었습니다.\n\n반대 방향의 한계도 주석에 추가했습니다. 성씨 글자로 시작하는 2~4자 일반 낱말이 호칭 앞에 오고 제외 목록에 없으면 `[이름]`으로 잘못 가려집니다. `○○하신 고객`, `○○가 고객` 같은 꼴은 목록으로 다 막을 수 없어서, 실제 VOC에서 자주 보이는 낱말을 `NAME_STOPWORDS`에 보태야 합니다.",
+  "cost": 2.1775740000000003,
+  "turns": 16,
+  "denials": [
+    "Bash: {\"command\": \"python3 - <<'EOF'\\np='apps/server/src/mask.test.ts'\\ns=open(p,encoding='utf-8').read()\\nassert s.rstrip().endswith('});')\\ns=s.rstrip()[:-3].rstrip()+r\\\"\\\"\\\"\\n\\n  describe('이름 (호칭과 붙은 한글 ",
+    "Bash: {\"command\": \"git diff --quiet HEAD -- apps/server/src/insight.ts apps/server/src/engine.ts apps/server/src/voc.ts apps/server/src/main.ts; echo \\\"ac4=$?\\\"; git diff --quiet HEAD -- package.json packag"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

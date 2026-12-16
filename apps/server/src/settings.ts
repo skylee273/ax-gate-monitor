@@ -20,10 +20,11 @@ const SettingsSchema = z
     gates: z.object(Object.fromEntries(GATE_CODES.map((g) => [g, GateOpsSchema])) as Record<GateCode, typeof GateOpsSchema>),
     targetWaitMin: num(R.targetWaitMin),
     pickupLead: z.object({ medianMin: num(R.leadMedianMin), spreadMin: num(R.leadSpreadMin) }),
+    onePack: z.object({ minSample: num(R.onePackMinSample), mergeMinPerBill: num(R.onePackMergeMinPerBill) }),
   })
   .refine((s) => s.thresholds.warn < s.thresholds.jam, { message: '주의 경계는 정체 경계보다 작아야 합니다', path: ['thresholds'] });
 
-/** 파일에 없는 항목을 기본값으로 채운다. 이전 형식(예측 항목 없음)의 settings.json도 읽을 수 있게 한다 */
+/** 파일에 없는 항목을 기본값으로 채운다. 이전 형식(예측 항목 · 원패킹 기준 없음)의 settings.json도 읽을 수 있게 한다 */
 function withDefaults(raw: Partial<Settings>): unknown {
   const d = DEFAULT_SETTINGS;
   return {
@@ -32,6 +33,7 @@ function withDefaults(raw: Partial<Settings>): unknown {
     sla: { ...d.sla, ...raw.sla },
     gates: Object.fromEntries(GATE_CODES.map((g) => [g, { ...d.gates[g], ...raw.gates?.[g] }])),
     pickupLead: { ...d.pickupLead, ...raw.pickupLead },
+    onePack: { ...d.onePack, ...raw.onePack },
   };
 }
 

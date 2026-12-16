@@ -14,9 +14,12 @@ describe('시뮬레이터 운항편', () => {
     // 빌 수: 운항편 추가 전 같은 날짜로 돌려 확인한 값 (그대로).
     // 이벤트 · VOC 수: 인도 시각을 창구 대기열로 정하고 고객 선행시간을 바꾸면서 달라진 값
     // (이전: 당일 24945 · 501, 평시 24565 · 152). 인도장 접수(P13)까지는 아래 테스트가 따로 고정한다.
-    expect([sim.bills, sim.events.length, sim.vocs.length]).toEqual([2768, 24927, 820]);
+    // 고객 묶음 · 분할 도착을 넣으면서 다시 달라진 값 (이전: 당일 24927 · 820, 평시 24565 · 393 — bundle: false로 돌리면 그대로 나온다).
+    // 고객은 자기 빌이 모두 접수되어야 받을 수 있어 미인도(빌마다 이벤트 2개 추가: 당일 206 → 236건, 평시 43 → 53건)와
+    // "상품 미도착" VOC가 조금 늘었다. 빌 수는 그대로.
+    expect([sim.bills, sim.events.length, sim.vocs.length]).toEqual([2768, 24987, 903]);
     const normal = simulateDay(DAY, { scenarios: [], seed: 7_777_777 });
-    expect([normal.bills, normal.events.length, normal.vocs.length]).toEqual([2754, 24565, 393]);
+    expect([normal.bills, normal.events.length, normal.vocs.length]).toEqual([2754, 24585, 502]);
   });
 
   it('헤더의 모든 FLGT_NO가 flights에 있고 출발시각이 일치한다', () => {
@@ -146,7 +149,16 @@ function gateTimes(s: SimResult) {
     else if (e.row.REG_PGM_ID === 'DL_UNDLV') p15.add(e.row.BILL_NO);
   }
   const cust = new Map(s.truth.customerArrivals.map((c) => [c.billNo, c]));
-  return { p13, p14, p15, cust };
+  // 같은 고객(인도장 · 출국일 · 고객번호)의 마지막 접수 시각: 고객은 자기 빌이 모두 접수되어야 줄에 설 수 있다
+  const lastOfCust = new Map<string, number>();
+  const keyOf = (billNo: string) => {
+    const h = s.headers.get(billNo)!;
+    return `${h.DLV_GATE_CD}|${h.DPTR_DTTM!.slice(0, 8)}|${h.DLV_CUST_NO}`;
+  };
+  for (const [billNo, t] of p13) lastOfCust.set(keyOf(billNo), Math.max(lastOfCust.get(keyOf(billNo)) ?? -Infinity, t));
+  /** 빌번호 → 그 고객의 마지막 빌이 접수된 시각 */
+  const allIn = new Map([...p13.keys()].map((billNo) => [billNo, lastOfCust.get(keyOf(billNo))!]));
+  return { p13, p14, p15, cust, allIn };
 }
 const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 /** P13→P14 시간(분) 목록 */
@@ -162,11 +174,14 @@ describe('시뮬레이터 인도장 — 고객 수령과 창구 대기열', () =
   const sim = simulateDay(DAY);
   const normal = simulateDay(DAY, { scenarios: [], seed: 7_777_777 });
 
-  it('인도장 접수(P13)까지의 이벤트는 창구 대기열 도입 전과 같다', () => {
-    // 창구 대기열을 넣기 전 코드로 같은 조건을 돌려 구한 지문 (행 수, 행 내용 해시)
-    expect(upToGateFingerprint(sim)).toEqual([21754, '0afe07519e5d7007']);
-    expect(upToGateFingerprint(normal)).toEqual([21732, 'eb281be51a429832']);
-    expect(upToGateFingerprint(simulateDay(DAY, { seed: 42, scale: 0.5 }))).toEqual([10795, '86706942a6590bdb']);
+  it('인도장 접수(P13)까지의 이벤트는 창구 대기열 도입 전과 같다 (빌 1건 = 고객 1명일 때)', () => {
+    // 창구 대기열을 넣기 전 코드로 같은 조건을 돌려 구한 지문 (행 수, 행 내용 해시).
+    // 고객 묶음은 원패킹 뒤의 시각을 바꾸므로 bundle: false로 비교한다. 행 수는 묶음이 있어도 같다.
+    expect(upToGateFingerprint(simulateDay(DAY, { bundle: false }))).toEqual([21754, '0afe07519e5d7007']);
+    expect(upToGateFingerprint(simulateDay(DAY, { bundle: false, scenarios: [], seed: 7_777_777 }))).toEqual([21732, 'eb281be51a429832']);
+    expect(upToGateFingerprint(simulateDay(DAY, { bundle: false, seed: 42, scale: 0.5 }))).toEqual([10795, '86706942a6590bdb']);
+    expect(upToGateFingerprint(sim)[0]).toBe(21754);
+    expect(upToGateFingerprint(normal)[0]).toBe(21732);
   });
 
   it('창구 설정을 바꿔도 인도장 접수(P13)까지의 이벤트와 고객이 오는 시각은 달라지지 않는다', () => {
@@ -264,24 +279,27 @@ describe('시뮬레이터 인도장 — 고객 수령과 창구 대기열', () =
 
   it('창구가 충분하면(50개) 물건이 먼저 도착한 빌의 P13→P14 = 고객이 올 때까지의 시간 + 처리 1건 시간', () => {
     const wide = simulateDay(DAY, { gateOps: scaleCounters(() => 50) });
-    const { p13, p14, cust } = gateTimes(wide);
-    const goodsFirst = [...p14.keys()].filter((k) => p13.get(k)! < cust.get(k)!.t);
+    const { p13, p14, cust, allIn } = gateTimes(wide);
+    // 물건 도착 = 그 고객의 마지막 빌 접수 (빌 1건 고객은 자기 빌의 접수)
+    const goodsFirst = [...p14.keys()].filter((k) => allIn.get(k)! < cust.get(k)!.t);
     expect(goodsFirst.length).toBeGreaterThan(500);
     for (const k of goodsFirst) {
       // 예: 물건 10:00 도착, 고객 10:20 도착, 1건 1.5분 → P14 10:21:30, P13→P14 = 21.5분
       expect((p14.get(k)! - p13.get(k)!) / MIN).toBeCloseTo((cust.get(k)!.t - p13.get(k)!) / MIN + 1.5, 6);
     }
-    // 고객이 먼저 온 빌은 물건 도착 직후 줄에 서므로 P13→P14 = 처리 1건 시간
-    const custFirst = [...p14.keys()].filter((k) => p13.get(k)! >= cust.get(k)!.t);
+    // 고객이 먼저 온 빌은 마지막 물건 도착 직후 줄에 서므로 마지막 접수 → P14 = 처리 1건 시간
+    const custFirst = [...p14.keys()].filter((k) => allIn.get(k)! >= cust.get(k)!.t);
     expect(custFirst.length).toBeGreaterThan(0);
-    for (const k of custFirst) expect((p14.get(k)! - p13.get(k)!) / MIN).toBeCloseTo(1.5, 6);
+    for (const k of custFirst) expect((p14.get(k)! - allIn.get(k)!) / MIN).toBeCloseTo(1.5, 6);
+    // 예: 같은 고객의 빌 2건이 10:00 · 10:40에 접수, 고객은 10:20 도착 → 둘 다 10:41:30 인도 (먼저 온 빌은 P13→P14 41.5분)
+    expect(custFirst.filter((k) => p13.get(k)! < allIn.get(k)!).length).toBeGreaterThan(0);
   });
 
   it('창구가 1개면 온 순서대로 1건씩 처리한다 (T2, 1건 3분)', () => {
     const one = simulateDay(DAY, { gateOps: { T2: { counters: 1, perCounterPerHour: 20 } } });
-    const { p13, p14, cust } = gateTimes(one);
+    const { p14, cust, allIn } = gateTimes(one);
     const q = [...p14.keys()].filter((k) => cust.get(k)!.gate === 'T2')
-      .map((k) => ({ join: Math.max(cust.get(k)!.t, p13.get(k)!), done: p14.get(k)! }))
+      .map((k) => ({ join: Math.max(cust.get(k)!.t, allIn.get(k)!), done: p14.get(k)! }))
       .sort((a, b) => a.join - b.join || a.done - b.done);
     expect(q.length).toBeGreaterThan(100);
     // 손 계산과 같은 점화식: 끝 = max(줄 선 시각, 앞사람 끝) + 3분
@@ -292,21 +310,24 @@ describe('시뮬레이터 인도장 — 고객 수령과 창구 대기열', () =
     }
   });
 
-  it('미인도(P15) 규칙 유지: 출발 25분 전까지 물건이 오지 않으면 인도되지 않는다', () => {
-    const { p13, p14, p15, cust } = gateTimes(sim);
+  it('미인도(P15) 규칙 유지: 출발 25분 전까지 물건(그 고객의 마지막 빌)이 오지 않으면 인도되지 않는다', () => {
+    const { p13, p14, p15, cust, allIn } = gateTimes(sim);
     const dep = actualDepOf(sim);
-    let late = 0;
-    for (const [billNo, t] of p13) {
+    let late = 0, lateByOther = 0;
+    for (const [billNo, own] of p13) {
       const d = dep.get(sim.headers.get(billNo)!.FLGT_NO!)!;
+      const t = allIn.get(billNo)!;
       expect(p14.has(billNo) !== p15.has(billNo), `${billNo}는 인도 또는 미인도 중 하나`).toBe(true);
       if (t > d - 25 * MIN) {
         late += 1;
+        if (own <= d - 25 * MIN) lateByOther += 1; // 이 빌은 제때 왔지만 같은 고객의 다른 빌이 늦음
         expect(p15.has(billNo)).toBe(true);
       } else if (p15.has(billNo)) {
         expect(cust.has(billNo)).toBe(false); // 물건은 제때 왔는데 미인도 = 고객이 오지 않음 (정답에도 없음)
       }
     }
     expect(late).toBeGreaterThan(0);
+    expect(lateByOther).toBeGreaterThan(0);
   });
 
   it('시나리오 gateT1EStaff는 그 시간대 T1E 창구를 절반(올림)으로 줄인다 — 다른 인도장은 그대로', () => {
@@ -340,5 +361,198 @@ describe('시뮬레이터 인도장 — 고객 수령과 창구 대기열', () =
     const again = simulateDay(DAY);
     expect(again.truth).toEqual(sim.truth);
     expect(again.events).toEqual(sim.events);
+  });
+});
+
+/* ───────── 고객 묶음(인도장 고객번호)과 분할 도착 ───────── */
+const hashOf = (x: unknown) => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
+/** 고객 묶음 키: 인도장 · 출국일 · 고객번호 */
+const custKeyOf = (s: SimResult, billNo: string) => {
+  const h = s.headers.get(billNo)!;
+  return `${h.DLV_GATE_CD}|${h.DPTR_DTTM!.slice(0, 8)}|${h.DLV_CUST_NO}`;
+};
+/** 고객 묶음 키 → 빌번호 목록 */
+function customersOf(s: SimResult): Map<string, string[]> {
+  const m = new Map<string, string[]>();
+  for (const billNo of s.headers.keys()) {
+    const k = custKeyOf(s, billNo);
+    m.set(k, [...(m.get(k) ?? []), billNo]);
+  }
+  return m;
+}
+/** 빌 2건 이상이 접수된 고객 수와, 그중 접수일시(분 단위)가 두 가지 이상인 고객 수 */
+function splitStats(s: SimResult) {
+  const minuteOf = new Map<string, string>();
+  for (const e of s.events) if (e.row.REG_PGM_ID === 'DL_GATE_RCEP') minuteOf.set(e.row.BILL_NO, e.row.CHG_HIST_TM.slice(0, 12));
+  let multi = 0, split = 0;
+  for (const bills of customersOf(s).values()) {
+    const minutes = bills.filter((b) => minuteOf.has(b)).map((b) => minuteOf.get(b)!);
+    if (minutes.length < 2) continue;
+    multi += 1;
+    if (new Set(minutes).size >= 2) split += 1;
+  }
+  return { multi, split, ratio: split / multi };
+}
+
+describe('시뮬레이터 고객 묶음 — 인도장 고객번호', () => {
+  const sim = simulateDay(DAY);
+  const normal = simulateDay(DAY, { scenarios: [], seed: 7_777_777 });
+
+  it('모든 헤더에 고객번호가 있다 (영문 1자 + 4자리 순번)', () => {
+    for (const s of [sim, normal]) {
+      expect(s.headers.size).toBe(s.bills);
+      for (const h of s.headers.values()) expect(h.DLV_CUST_NO, h.BILL_NO).toMatch(/^[A-Z]\d{4}$/);
+    }
+    // 인도장 · 출국일별로 A0001부터 빈 번호 없이 붙는다
+    for (const gate of ['T1E', 'T1W', 'CON', 'T2']) {
+      const nos = [...new Set([...sim.headers.values()].filter((h) => h.DLV_GATE_CD === gate).map((h) => h.DLV_CUST_NO!))].sort();
+      expect(nos.length).toBeGreaterThan(50);
+      expect(nos[0]).toBe('A0001');
+      expect(nos[nos.length - 1]).toBe(`A${String(nos.length).padStart(4, '0')}`);
+    }
+  });
+
+  it('같은 고객(인도장 · 출국일 · 고객번호)의 빌은 편명과 고객이 오는 시각이 같다', () => {
+    for (const s of [sim, normal]) {
+      const custAt = new Map(s.truth.customerArrivals.map((c) => [c.billNo, c.t]));
+      let multi = 0, compared = 0;
+      for (const bills of customersOf(s).values()) {
+        if (bills.length < 2) continue;
+        multi += 1;
+        expect(new Set(bills.map((b) => s.headers.get(b)!.FLGT_NO)).size).toBe(1);
+        const ts = bills.filter((b) => custAt.has(b)).map((b) => custAt.get(b)!);
+        if (ts.length >= 2) compared += 1;
+        expect(new Set(ts).size).toBeLessThanOrEqual(1);
+      }
+      expect(multi).toBeGreaterThan(200);
+      expect(compared).toBeGreaterThan(200); // 비교할 것이 없어서 통과하는 일이 없게
+    }
+  });
+
+  it('같은 고객의 빌은 판매형태가 같고 판매 시각이 30분 안에 모여 있다 (한 번의 쇼핑)', () => {
+    for (const s of [sim, normal]) {
+      let multi = 0;
+      for (const bills of customersOf(s).values()) {
+        if (bills.length < 2) continue;
+        multi += 1;
+        const hs = bills.map((b) => s.headers.get(b)!);
+        expect(new Set(hs.map((h) => h.SALE_TYPE_CD)).size).toBe(1);
+        const ts = hs.map((h) => parseDbTime(h.SALE_DTTM));
+        expect(Math.max(...ts) - Math.min(...ts)).toBeLessThanOrEqual(30 * MIN);
+      }
+      expect(multi).toBeGreaterThan(200);
+    }
+  });
+
+  it('묶음 크기: 1건 묶음에 든 빌이 전체 빌의 30~60% (고객 수로는 60~80%), 가장 큰 묶음은 15건 이하', () => {
+    for (const s of [sim, normal]) {
+      const sizes = [...customersOf(s).values()].map((b) => b.length);
+      const singles = sizes.filter((n) => n === 1).length;
+      // 빌 기준. 2026-12-14 기본 시드: 1474 ÷ 2768 = 53.3%, 평시 1455 ÷ 2754 = 52.8%
+      expect(singles / s.bills).toBeGreaterThanOrEqual(0.3);
+      expect(singles / s.bills).toBeLessThanOrEqual(0.6);
+      // 고객 기준. 뽑는 분포는 1건 45%지만 판매 시각이 가까운 이웃이 없으면 1건이 되므로 더 높다 (73.5% · 72.8%)
+      expect(singles / sizes.length).toBeGreaterThanOrEqual(0.6);
+      expect(singles / sizes.length).toBeLessThanOrEqual(0.8);
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(15);
+      expect(sizes.filter((n) => n >= 4).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('고객이 오는 시각은 그 고객의 모든 빌 판매 15분 뒤 이후다', () => {
+    const custAt = new Map(sim.truth.customerArrivals.map((c) => [c.billNo, c.t]));
+    for (const [billNo, t] of custAt) expect(t).toBeGreaterThanOrEqual(parseDbTime(sim.headers.get(billNo)!.SALE_DTTM) + 15 * MIN - 1000);
+  });
+
+  it('같은 시드로 두 번 만들면 고객번호도 같다', () => {
+    expect([...simulateDay(DAY).headers.values()]).toEqual([...sim.headers.values()]);
+    const a = simulateDay(DAY, { seed: 42 }), b = simulateDay(DAY, { seed: 42 });
+    expect([...a.headers.values()]).toEqual([...b.headers.values()]);
+    expect(a.events).toEqual(b.events);
+  });
+
+  it('고객 묶음은 별도 난수 흐름을 쓴다: 빌 · 헤더(고객번호 제외)는 묶음 도입 전과 같다', () => {
+    // 고객 묶음을 넣기 전 코드로 같은 조건을 돌려 구한 값 (헤더에서 DLV_CUST_NO를 뺀 해시)
+    const bare = (s: SimResult) => hashOf([...s.headers.values()].map(({ DLV_CUST_NO: _, ...rest }) => rest));
+    expect(bare(sim)).toBe('98b7cc6bbf6b2e49');
+    expect(bare(normal)).toBe('8d2b31a12bbee5a3');
+    expect(bare(simulateDay(DAY, { seed: 42, scale: 0.5 }))).toBe('d8f075ea42160fff');
+  });
+
+  it('bundle: false(빌 1건 = 고객 1명)면 이력 · 정답 · VOC가 묶음 도입 전과 완전히 같다', () => {
+    // 고객 묶음을 넣기 전 코드로 같은 조건을 돌려 구한 값: [빌 수, 이벤트 수, VOC 수, 이벤트 해시, 정답 해시, VOC 해시]
+    const fp = (s: SimResult) => [s.bills, s.events.length, s.vocs.length, hashOf(s.events), hashOf(s.truth), hashOf(s.vocs)];
+    expect(fp(simulateDay(DAY, { bundle: false }))).toEqual([2768, 24927, 820, 'c5b11afb5025d5ba', 'b63cd8a2585c6ed0', '6e7bd79e48d9f6e7']);
+    expect(fp(simulateDay(DAY, { bundle: false, scenarios: [], seed: 7_777_777 }))).toEqual([2754, 24565, 393, 'c38d664ef997a38c', '773f80e49a8bf8d4', '8e61de3324210d54']);
+    expect(fp(simulateDay(DAY, { bundle: false, seed: 42, scale: 0.5 }))).toEqual([1356, 12222, 284, '6eed4db903a49875', '96d8f4f6ed05e6a3', '792de5b0ed070c9b']);
+    const solo = simulateDay(DAY, { bundle: false });
+    expect(new Set([...solo.headers.keys()].map((b) => custKeyOf(solo, b))).size).toBe(solo.bills);
+  });
+});
+
+describe('시뮬레이터 분할 도착 — 같은 고객의 빌이 인도장에 나뉘어 접수된다', () => {
+  const sim = simulateDay(DAY);
+  const normal = simulateDay(DAY, { scenarios: [], seed: 7_777_777 });
+  const NO_SPLIT = { onePackBatch: 0, other: 0 };
+
+  it('빌 2건 이상 고객 중 접수일시(분)가 두 가지 이상인 고객은 5~40%', () => {
+    // 당일(정체 시나리오 있음): 42 ÷ 530 = 7.9%
+    const st = splitStats(sim);
+    expect(st.multi).toBeGreaterThan(200);
+    expect(st.ratio).toBeGreaterThanOrEqual(0.05);
+    expect(st.ratio).toBeLessThanOrEqual(0.4);
+    // 평시(시나리오 없음)에는 '그 밖' 확률 5%만 남는다: 22 ÷ 542 = 4.1%
+    const base = splitStats(normal);
+    expect(base.multi).toBeGreaterThan(200);
+    expect(base.ratio).toBeGreaterThanOrEqual(0.02);
+    expect(base.ratio).toBeLessThanOrEqual(0.1);
+  });
+
+  it('분할 확률을 0으로 둬도 미인도 건수는 묶음 도입 전에서 크게 벗어나지 않는다 (당일 206 → 239건, 평시 43 → 45건)', () => {
+    const undelivered = (s: SimResult) => s.events.filter((e) => e.row.REG_PGM_ID === 'DL_UNDLV').length;
+    // 고정값: 묶는 방식을 바꾸면 이 수가 달라진다. 크게 늘면 일찍 팔린 빌이 늦게 팔린 빌을 오래 기다리는 묶음이 생긴 것이다
+    expect(undelivered(simulateDay(DAY, { bundle: false }))).toBe(206);
+    expect(undelivered(simulateDay(DAY, { split: NO_SPLIT }))).toBe(239);
+    expect(undelivered(sim)).toBe(236);
+    expect(undelivered(simulateDay(DAY, { bundle: false, scenarios: [], seed: 7_777_777 }))).toBe(43);
+    expect(undelivered(simulateDay(DAY, { split: NO_SPLIT, scenarios: [], seed: 7_777_777 }))).toBe(45);
+    expect(undelivered(normal)).toBe(53);
+  });
+
+  it('분할 확률을 모두 0으로 두면 분할 고객이 없다 (같은 고객의 빌은 같은 분에 접수)', () => {
+    for (const o of [{}, { scenarios: [], seed: 7_777_777 }]) {
+      const st = splitStats(simulateDay(DAY, { ...o, split: NO_SPLIT }));
+      expect(st.multi).toBeGreaterThan(200);
+      expect(st.split).toBe(0);
+    }
+  });
+
+  it('원패킹 일괄 처리 시나리오가 있으면 없을 때보다 분할 고객이 많다', () => {
+    const off = simulateDay(DAY, { scenarios: [] });
+    const on = simulateDay(DAY, { scenarios: [{ id: 'onePackBatch', label: '', from: '13:50', to: '15:10', enabled: true }] });
+    expect(splitStats(on).split).toBeGreaterThan(splitStats(off).split);
+  });
+
+  it('분할 확률은 고객 묶음 구성(고객번호)을 바꾸지 않는다', () => {
+    const none = simulateDay(DAY, { split: NO_SPLIT });
+    expect([...none.headers.values()]).toEqual([...sim.headers.values()]);
+  });
+
+  it('고객 묶음은 모든 빌이 접수된 뒤에 인도된다: 인도(P14)는 그 고객의 마지막 접수 뒤', () => {
+    const { p13, p14 } = gateTimes(sim);
+    let checked = 0;
+    for (const bills of customersOf(sim).values()) {
+      const arrived = bills.filter((b) => p13.has(b));
+      if (arrived.length < 2) continue;
+      const last = Math.max(...arrived.map((b) => p13.get(b)!));
+      for (const b of arrived) {
+        if (!p14.has(b)) continue;
+        checked += 1;
+        expect(p14.get(b)!).toBeGreaterThanOrEqual(last + SERVICE - 1);
+      }
+      // 한 고객의 빌은 모두 인도되거나 모두 미인도다
+      expect(new Set(arrived.map((b) => p14.has(b))).size).toBe(1);
+    }
+    expect(checked).toBeGreaterThan(300);
   });
 });

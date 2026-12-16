@@ -239,6 +239,11 @@ export function SettingsDrawer({ initial, onClose, onSaved }: Props) {
             {num('중앙값(분)', '출국 전 수령 시점의 가운데 값', form.leadMedianMin, '분', (v) => set({ leadMedianMin: v }), DEFAULT_SETTINGS.pickupLead.medianMin, RANGE.leadMedianMin)}
             {num('퍼짐(분)', '중앙값 앞뒤로 흩어지는 정도', form.leadSpreadMin, '분', (v) => set({ leadSpreadMin: v }), DEFAULT_SETTINGS.pickupLead.spreadMin, RANGE.leadSpreadMin)}
           </section>
+          <section className="col">
+            <span className="ttl" style={{ marginBottom: 4 }}>받는 자료</span>
+            <span className="set-note">Gateway에서 받아야 하는 테이블 관계(ERD)와 API 목록</span>
+            <a className="btn dc-link" href="#/data" onClick={onClose}>받는 자료 · API 보기</a>
+          </section>
         </div>
         {askToken && (
           <label className="field admin-pw">

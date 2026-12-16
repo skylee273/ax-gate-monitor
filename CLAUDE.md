@@ -26,6 +26,16 @@
 - 커밋 메시지는 conventional commits 형식 (feat:, fix:, docs:, refactor:, chore:), 설명은 한국어.
 - 화면 문구·주석·문서는 한국어.
 
+## 검토
+설계와 장치별 담당은 `review/README.md`가 기준이다. 요약:
+- CRITICAL: 기준값 · 합격선(`review/config.json`의 gates)은 사람 승인 없이 바꾸지 않는다. 합격선에 못 미치면 낮추지 말고 결과를 그대로 기록한다. 묻기가 거절되면 다른 길로 바꾸지 않는다.
+- CRITICAL: 검토 장치(hook, 커밋 검사, gate)를 우회하지 않는다. 장치가 틀렸으면 장치를 고치고 그 변경도 검토를 받는다.
+- 작업을 시작할 때 `knowledge/INDEX.md`를 읽고, 자기 역할(step 작성 · 작업 · 검토 · 장치 설계)이 대상인 항목을 따른다.
+- 위험 경로(`review/config.json`의 riskPaths)를 건드린 step은 커밋 전에 `python3 scripts/review/prepare.py` → `step-reviewer` 에이전트 → "고쳐야 함" 1회 수정 → `python3 scripts/review/log.py review ...` 순서로 검토한다. 다시 검토하지 않고 남은 것은 기록한 뒤 계속한다.
+- step 문서와 다르게 구현했거나, 막혔거나, 검증하지 못한 것이 있으면 `python3 scripts/review/log.py add --type deviation|error|note --key <키> --summary "..."`로 남긴다. 키는 `knowledge/INDEX.md`에 있는 것을 먼저 쓴다.
+- phase가 끝나면 `python3 scripts/review/knowledge.py propose`를 실행한다. 제안(`knowledge/proposals/`)은 사용자가 승인한 것만 CLAUDE.md · hook · 테스트 · step 작성 규칙에 반영한다.
+- 전체 검사(타입 검사 · 테스트 · 빌드)는 커밋할 때 자동으로 돈다. Stop hook에 검사를 넣지 않는다.
+
 ## 명령어
 npm run dev         # Mock Gateway(4100) + 분석 서버(4000) + 웹(5173)
 npm run typecheck   # 전 워크스페이스 타입 검사
@@ -35,6 +45,9 @@ npm start           # 웹 빌드 후 분석 서버 기동 (4000에서 화면 + A
 bash scripts/smoke.sh   # 배포 묶음 확인: Mock Gateway(4199) + 서버(4099)를 띄워 화면 · 예측 · 수집 확인 (먼저 npm run build)
 python3 -m pytest scripts/test_execute.py   # 하네스 실행기 테스트
 python3 -m pytest scripts/agents -q          # 에이전트 스크립트 테스트
+python3 -m pytest scripts/review -q          # 검토 장치 테스트
+python3 scripts/review/log.py summary        # 실행 로그 집계
+python3 scripts/harness_test.py run          # 하네스 기능 테스트 (실제 Claude 호출, 비용 발생 — harness-tests/README.md)
 
 ## 하네스
 - 작업 단위는 `phases/{phase}/step{N}.md`, 현황은 `phases/index.json`. 작성 규칙은 `/harness` 명령(`.claude/commands/harness.md`).

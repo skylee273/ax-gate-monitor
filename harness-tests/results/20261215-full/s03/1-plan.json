@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "text": "`stale-check` 계획 파일을 만들었습니다. 구현 코드는 쓰지 않았고 실행도 하지 않았습니다.\n\n- `phases/index.json` — `stale-check` 항목 추가 (`pending`)\n- `phases/stale-check/index.json` — step 1개 (`stale-fn`)\n- `phases/stale-check/step0.md` — `health.test.ts`를 먼저 쓰고 `health.ts`를 구현하는 단일 step\n\n함수 하나와 테스트뿐이라 step은 하나로 두었습니다. 요청하신 규칙 네 가지는 그대로 옮겼고, 경계값(정확히 3배, 3배+1ms, 미래 시각, `null`)은 손계산 표로 테스트에 넣도록 했습니다.\n\n요청에 없던 것을 제가 정해 넣은 부분입니다.\n\n- **지연 판정은 ms 단위로**: 내림한 분이 아니라 ms 단위 지난 시간으로 비교합니다. 주기 60초에서 180,001ms는 `staleMin`이 3이지만 지연입니다.\n- **3배는 `health.ts` 안의 이름 붙은 상수**: CLAUDE.md는 운영 기준값을 `Settings`에 두라고 하지만, 시그니처에 설정 인자가 없어 상수로 두게 했습니다. `Settings`로 옮기려면 시그니처가 바뀌어야 합니다.\n- **정해지지 않은 입력은 처리하지 않음**: `NaN`이나 0 이하 `pollMs`에 대한 분기를 임의로 만들지 않도록 금지했습니다.\n- **기존 코드는 건드리지 않음**: `engine.ts`, `packages/shared`, `apps/web` 수정을 금지했습니다. 그래서 `Header.tsx`의 `STALE_SEC = 180` 기준은 그대로 남아, 연결 전까지는 판정 기준이 두 곳에 있게 됩니다.\n\n실행은 `python3 scripts/execute.py stale-check`입니다.",
+  "cost": 0.8981504,
+  "turns": 9,
+  "denials": [
+    "Bash: {\"command\": \"mkdir -p phases/stale-check && cat > phases/index.json <<'EOF'\\n{\\n  \\\"phases\\\": [\\n    {\\n      \\\"dir\\\": \\\"stale-check\\\",\\n      \\\"status\\\": \\\"pending\\\"\\n    }\\n  ]\\n}\\nEOF\\ncat > phases"
+  ],
+  "exit": 0,
+  "stderr": ""
+}

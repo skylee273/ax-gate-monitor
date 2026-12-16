@@ -2,11 +2,11 @@
  * 이력 저장 (ADR-005): 날짜별 JSONL 파일에 요약 기록을 한 줄씩 쌓는다.
  * 파일 이름은 기록 시각 t의 KST 날짜 (YYYYMMDD.jsonl).
  *
- * 장기 보관되는 파일이므로 스냅샷 전체 · 빌번호 · VOC 본문은 쓰지 않는다. 아래 요약 기록만 쓴다.
+ * 장기 보관되는 파일이므로 스냅샷 전체 · 빌번호 · 고객번호 · VOC 본문은 쓰지 않는다. 아래 요약 기록만 쓴다.
  */
 import { appendFile, mkdir, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { formatDbTime, kstDayStart, type ClusterId, type GateCode, type Level } from '@ax/shared';
+import { formatDbTime, kstDayStart, type ClusterId, type GateCode, type Level, type OnePackAnalysis } from '@ax/shared';
 
 export type HistoryRecord =
   /** 구간별 현황 요약 (10분마다) */
@@ -16,9 +16,11 @@ export type HistoryRecord =
   /** 구간이 끝난 뒤의 실제 값 */
   | { kind: 'actual'; t: number; gate: GateCode; bucketStart: number; arrivals: number; delivered: number; avgWaitMin: number | null }
   /** 새로 만들어진 인사이트의 머리 문장 */
-  | { kind: 'insight'; t: number; headline: string; source: string };
+  | { kind: 'insight'; t: number; headline: string; source: string }
+  /** 원패킹 분석 집계 (10분마다, 그 시각의 오늘 출국분). 집계 수치뿐이다 — 고객 단위 자료(고객번호 · 묶음 키 · 빌번호)는 쓰지 않는다 */
+  | { kind: 'onepack'; t: number; analysis: OnePackAnalysis };
 
-const KINDS: ReadonlySet<string> = new Set<HistoryRecord['kind']>(['clusters', 'forecast', 'actual', 'insight']);
+const KINDS: ReadonlySet<string> = new Set<HistoryRecord['kind']>(['clusters', 'forecast', 'actual', 'insight', 'onepack']);
 const FILE_RE = /^(\d{8})\.jsonl$/;
 const DAY_MS = 24 * 3600_000;
 
