@@ -35,6 +35,8 @@ const insufficientLine = (onePackN: number, splitN: number, minSample: number) =
 export function verdictLine(a: Pick<OnePackAnalysis, 'verdict' | 'undeliveredDiff' | 'onePack' | 'split'>, minSample: number): string {
   const d = a.undeliveredDiff;
   if (a.verdict === 'insufficient' || !d) return insufficientLine(a.onePack.customers, a.split.customers, minSample);
+  // 결정 #47: 두 비율이 모두 0 또는 모두 1이면 서버가 구간을 주지 않는다 — 폭 0인 구간 대신 "둘 다 N%"
+  if (d.low === null || d.high === null) return `두 집단의 미인도 비율이 같습니다 (둘 다 ${pct(a.onePack.undeliveredRate)}).`;
   const caveat = '상관관계이며 원인으로 단정할 수 없습니다.';
   if (a.verdict === 'split-worse') {
     return `분할 고객의 미인도 비율이 원패킹보다 ${one(d.value)}%p 높습니다 (95% 구간 ${one(d.low)}~${one(d.high)}%p). ${caveat}`;
@@ -57,6 +59,7 @@ export function workloadLine(w: OnePackAnalysis['workload']): string {
 export function bucketDiffText(row: BucketRow, minSample: number): { short: boolean; text: string } {
   const d = row.undeliveredDiff;
   if (!d || row.onePack.customers < minSample || row.split.customers < minSample) return { short: true, text: '표본 부족' };
+  if (d.low === null || d.high === null) return { short: false, text: `${one(d.value)}%p (둘 다 ${pct(row.onePack.undeliveredRate)})` };
   return { short: false, text: `${one(d.value)}%p (95% 구간 ${one(d.low)}~${one(d.high)}%p)` };
 }
 

@@ -121,7 +121,8 @@ describe('GET /api/onepack · /api/onepack/days · /api/onepack/range', () => {
       const firstAt = at('10:00:00', day);
       const lastAt = isSplit ? at('11:00:00', day) : firstAt;
       return {
-        key: `T1E|${date}|A${String(i).padStart(4, '0')}`, gate: 'T1E', depAt: at('12:00:00', day), billCount: 2, receivedCount: 2,
+        key: `T1E|${date}|A${String(i).padStart(4, '0')}`, gate: 'T1E', depAt: at('12:00:00', day), departAt: at('12:00:00', day),
+        billCount: 2, receivedCount: 2, canceledBills: 0,
         batches: isSplit ? 2 : 1, split: isSplit, firstAt, lastAt, spreadMin: isSplit ? 60 : 0,
         lateBills: isSplit ? 1 : 0, lateAt: isSplit ? [lastAt] : [], complete: true,
         undelivered: i < bad, deliveredAt: i < bad ? null : at('11:30:00', day), handoverMin: i < bad ? null : 30,
@@ -195,6 +196,33 @@ describe('GET /api/onepack · /api/onepack/days · /api/onepack/range', () => {
     expect(res.json().occurrence.splitCustomers).toBe(4);
     expect(calls).toEqual([['20261212', '20261212', 'onepack']]);
     expect(asked).toEqual([]);
+  });
+
+  it('결정 #40 · #45 등 이전에 쓴 옛 기록은 새 필드를 채워 준다: 계산 시각 = 기록 시각, 건당 시간 = workload 값, 나머지 null', async () => {
+    // 옛 형식: 새 필드(computedAt · minSample · mergeMinPerBill · canceledBills · partlyCanceledCustomers · partial · noneReceived · byHourPrevDay)가 없다
+    const { computedAt: _c, minSample: _m, mergeMinPerBill: _p, canceledBills: _x, partlyCanceledCustomers: _y, partial: _z, noneReceived: _n, ...old } = D12_LAST;
+    const { byHourPrevDay: _h, ...oldOcc } = old.occurrence;
+    const legacy = { ...old, occurrence: oldOcc } as unknown as OnePackAnalysis;
+    setup([rec(at('23:40:00', '2026-12-12'), legacy)]);
+    const res = await get('/api/onepack?date=20261212');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      ...D12_LAST,
+      computedAt: '2026-12-12T23:40:00+09:00',
+      minSample: null,
+      mergeMinPerBill: 4,
+      canceledBills: null,
+      partlyCanceledCustomers: null,
+      partial: null,
+      noneReceived: null,
+      occurrence: { ...D12_LAST.occurrence, byHourPrevDay: null },
+    });
+  });
+
+  it('새 기록은 기록에 실린 계산 조건 · 계산 시각을 그대로 준다 (지금 설정이 아니다)', async () => {
+    const a = { ...D12_LAST, minSample: 12, mergeMinPerBill: 2.5 };
+    setup([rec(at('23:40:00', '2026-12-12'), a)]);
+    expect((await get('/api/onepack?date=20261212')).json()).toEqual(a);
   });
 
   it('그날 onepack 기록이 없으면 404 (다른 종류의 기록만 있어도, 앞으로 올 날짜여도)', async () => {

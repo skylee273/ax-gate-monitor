@@ -35,7 +35,8 @@
     {
       "step": 5,
       "name": "onepack-server",
-      "status": "pending"
+      "status": "completed",
+      "summary": "처리: #40 #41 #42(서버) #43 #44 #45 #46 #47 (전부). 타입(shared/types.ts OnePackAnalysis): computedAt(ISO KST, 오늘=계산 기준 시각, 지난 날짜=기록 시각) · minSample(number|null) · mergeMinPerBill · canceledBills(number|null, 헤더 출국일이 그 날짜인 판매취소 빌) · partlyCanceledCustomers(number|null) · partial({customers, undeliveredRate}|null, 출국 지난 빌 2건 이상 중 접수 1건 이상·빌 수 미만) · noneReceived(number|null, 출국 지난 빌 2건 이상 중 접수 0) · occurrence.byHourPrevDay(LateBillsByHour|null; byHour는 출국일 당일 접수만, 앞선 날 접수는 prevDay, 합=lateBills). RateDiff.low/high는 number|null — 두 비율이 모두 0 또는 모두 1이면 {value 0, low null, high null}, verdict no-difference(표본 부족이면 insufficient 우선). 비교(onePack·split·byBillCount)는 출국 지났고 모든 빌이 접수된 고객만. 늦은 빌 주석 '첫 회차보다 늦게 접수된 빌(출국 전 · 미인도 포함)'. 출국 판정(#44): split.ts groupCustomers(bills, flights)가 묶음 departAt = 첫 빌 편의 ESTM→SCHD(같은 편명 여럿이면 헤더 출국에 가까운 계획 출발, CNL도 그대로), 없으면 헤더; 키 출국일은 헤더. CustomerGroup/SplitInfo에 departAt · canceledBills, groupCustomers 결과에 canceledByDate. engine.onePack은 오늘+내일 운항 정보와 canceledByDate.get(date)를 넘김. analyzeOnePack 6번째 인자 canceledBills(기본 0). routes: withRecordDefaults가 옛 기록에 computedAt=기록 시각 · mergeMinPerBill=workload.minPerBill · 나머지 새 필드 null을 채움(새 기록은 기록 당시 값 그대로). step 0 prune 영향: 지난 날짜는 그날 안에 쓴 이력 기록만 쓰고(정리 전), 오늘 출국분은 정리 대상이 아니라 영향 없음(split.test로 확인). 웹(step 7 몫): onePackText가 타입 검사를 통과하도록 구간 null이면 '두 집단의 미인도 비율이 같습니다 (둘 다 N%)' · 빌 수별 칸 '0.0%p (둘 다 N%)'만 최소 구현. 나머지 표시(계산 조건은 응답 minSample 사용, null이면 지금 설정, 취소 · 일부 취소 · partial · noneReceived · computedAt · byHourPrevDay, 라벨 '늦게 도착한 빌')는 step 7. engine.test billGateway 운항 정보 기본값을 []로(이유 주석). docs/plan.md 원패킹 정의 절 추가. npm test 959 통과, typecheck · build 통과, backtest 도착 24.5% · 수령 19.4% 그대로. mock 수동 확인(4197/4097) 응답에 새 필드 있음, 고객 식별자 없음. 편차 7건 spec-deviation + note 1건, prepare.py 실행(위험 경로 types.ts 1개)."
     },
     {
       "step": 6,

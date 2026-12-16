@@ -65,6 +65,17 @@ describe('verdictLine', () => {
   });
 });
 
+describe('verdictLine — 구간 없음 (결정 #47, 서버가 두 비율이 모두 0 또는 모두 1일 때 low · high를 null로 준다)', () => {
+  it('둘 다 0%: 구간을 적지 않고 "둘 다 0.0%"', () => {
+    expect(verdictLine({ verdict: 'no-difference', undeliveredDiff: { value: 0, low: null, high: null }, onePack: stat(40, 0), split: stat(35, 0) }, 30)).toBe(
+      '두 집단의 미인도 비율이 같습니다 (둘 다 0.0%).',
+    );
+    expect(verdictLine({ verdict: 'no-difference', undeliveredDiff: { value: 0, low: null, high: null }, onePack: stat(40, 1), split: stat(35, 1) }, 30)).toBe(
+      '두 집단의 미인도 비율이 같습니다 (둘 다 100.0%).',
+    );
+  });
+});
+
 describe('workloadLine', () => {
   const w = (lateBills: number, minPerBill: number, totalMin: number, personHours: number): OnePackAnalysis['workload'] => ({
     estimated: true, lateBills, minPerBill, totalMin, personHours, byGate: [],
@@ -94,6 +105,11 @@ describe('bucketDiffText (빌 수별 표의 차이 칸)', () => {
     expect(bucketDiffText(row(43, 4, { value: 0.3, low: 0.1, high: 0.5 }), 30)).toEqual({ short: true, text: '표본 부족' });
     expect(bucketDiffText(row(29, 500, { value: 0.3, low: 0.1, high: 0.5 }), 30)).toEqual({ short: true, text: '표본 부족' });
     expect(bucketDiffText(row(0, 0, null), 30)).toEqual({ short: true, text: '표본 부족' });
+  });
+
+  it('구간이 없으면(결정 #47) 차이 0과 "둘 다 N%"', () => {
+    const both0 = { onePack: stat(40, 0), split: stat(40, 0), undeliveredDiff: { value: 0, low: null, high: null } };
+    expect(bucketDiffText(both0, 30)).toEqual({ short: false, text: '0.0%p (둘 다 0.0%)' });
   });
 
   it('차이가 없으면(null) 표본 부족', () => {

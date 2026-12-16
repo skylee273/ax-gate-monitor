@@ -495,9 +495,12 @@ export interface GroupStat {
 export interface RateDiff {
   /** 분할 − 원패킹 (비율 차) */
   value: number;
-  /** 95% 구간 (정규 근사). 표본이 적거나 비율이 0 · 1에 가까우면 맞지 않는다 */
-  low: number;
-  high: number;
+  /**
+   * 95% 구간 (정규 근사). 표본이 적거나 비율이 0 · 1에 가까우면 맞지 않는다.
+   * 두 집단 비율이 모두 0 또는 모두 1이면 null이다 (폭 0인 구간이 확정값처럼 보이지 않게 — 결정 #47, 이때 value는 0)
+   */
+  low: number | null;
+  high: number | null;
 }
 
 /**
@@ -507,36 +510,67 @@ export interface RateDiff {
  */
 export type SplitVerdict = 'split-worse' | 'no-difference' | 'onepack-worse' | 'insufficient';
 
-/** 원패킹 분석 결과 (하루치) */
+/** 시(KST 0~23)별 늦은 빌 수 */
+export type LateBillsByHour = { hour: number; lateBills: number }[];
+
+/**
+ * 원패킹 분석 결과 (하루치).
+ * 지난 날짜는 이력의 그날 마지막 기록이다. 결정 #40 · #41 · #43 · #45 · #46 이전에 쓴 옛 기록에는 그 필드가 없어
+ * API가 null로 채운다 (`computedAt`은 기록 시각, `mergeMinPerBill`은 workload.minPerBill로 채운다)
+ */
 export interface OnePackAnalysis {
-  /** YYYYMMDD — 출국일 기준 */
+  /** YYYYMMDD — 출국일 기준 (고객 묶음 키의 출국일 = 헤더 DPTR_DTTM의 KST 날짜) */
   date: string;
+  /** 계산 시각 (ISO KST). 오늘은 이번 계산의 기준 시각, 지난 날짜는 기록 시각 (결정 #45) */
+  computedAt: string;
+  /** 판정에 쓴 집단별 최소 고객 수 (계산 당시 설정값, 결정 #40). 옛 기록이면 null */
+  minSample: number | null;
+  /** 합치기 건당 작업시간(분, 계산 당시 설정값, 결정 #40) */
+  mergeMinPerBill: number;
   /**
    * 고객 묶음을 만들지 못해 뺀 빌 수. 고객번호가 없는 빌과, 인도장 · 출국 시각을 몰라 키를 만들지 못한 빌을 합친 값이다.
    * ⚠ 이 출국일만의 값이 아니다 — 조회 시점에 서버가 가진 빌 전체 기준이다 (출국일을 모르는 빌은 날짜로 나눌 수 없다)
    */
   noKey: number;
   /**
-   * 비교는 빌 2건 이상이고 출국이 지난 고객만 (1건 고객은 분할될 수 없다).
-   * 물건이 한 건도 접수되지 않은 고객은 어느 쪽에도 넣지 않는다
+   * 판매취소(빌상태 08)로 묶음에서 뺀 빌 수 — 헤더 출국일이 이 날짜인 빌 (결정 #41).
+   * 출국 시각을 모르는 취소 빌은 날짜로 나눌 수 없어 들어가지 않는다. 옛 기록이면 null
+   */
+  canceledBills: number | null;
+  /** 빌 일부만 판매취소된 고객 수 (이 출국일, 남은 빌이 1건 이상). 이 고객들은 남은 빌로 판단한다. 옛 기록이면 null */
+  partlyCanceledCustomers: number | null;
+  /**
+   * 비교는 빌 2건 이상이고 출국이 지났고 모든 빌이 접수된 고객만 (1건 고객은 분할될 수 없다).
+   * 출국이 지났는지는 운항 정보의 변경 출발(ESTM → SCHD), 운항 정보가 없으면 헤더 DPTR_DTTM으로 본다 (결정 #44).
+   * 일부만 접수된 고객은 `partial`, 한 건도 접수되지 않은 고객은 `noneReceived`로 따로 센다 (결정 #43)
    */
   onePack: GroupStat;
   split: GroupStat;
+  /**
+   * 일부만 도착: 출국이 지난 빌 2건 이상 고객 중 1건 이상 · 빌 수 미만이 접수된 고객 (결정 #43).
+   * 원패킹 · 분할 비교에는 넣지 않는다. 옛 기록이면 null
+   */
+  partial: { customers: number; undeliveredRate: number | null } | null;
+  /** 출국이 지난 빌 2건 이상 고객 중 한 건도 접수되지 않은 고객 수 (결정 #43). 옛 기록이면 null */
+  noneReceived: number | null;
   /** 미인도 비율 차 (분할 − 원패킹). 한쪽 집단이 비어 있으면 null */
   undeliveredDiff: RateDiff | null;
   verdict: SplitVerdict;
-  /** 빌 수가 같은 고객끼리 비교 */
+  /** 빌 수가 같은 고객끼리 비교 (모든 빌이 접수된 고객만) */
   byBillCount: { bucket: '2-3' | '4-8' | '9+'; onePack: GroupStat; split: GroupStat; undeliveredDiff: RateDiff | null }[];
-  /** 발생 현황 — 물건이 하나라도 접수된 빌 2건 이상 고객 전체 (출국 전 포함) */
+  /** 발생 현황 — 물건이 하나라도 접수된 빌 2건 이상 고객 전체 (출국 전 · 일부만 도착 포함) */
   occurrence: {
     customers: number;
     splitCustomers: number;
     /** 분할 고객 ÷ 고객. customers가 0이면 null */
     splitRate: number | null;
+    /** 늦은 빌 수: 첫 회차보다 늦게 접수된 빌 (출국 전 · 미인도 포함, 결정 #42) */
     lateBills: number;
     byGate: { gate: GateCode; customers: number; splitCustomers: number; lateBills: number }[];
-    /** 늦은 빌이 접수된 시각 기준, KST 시(0~23)별 늦은 빌 수 */
-    byHour: { hour: number; lateBills: number }[];
+    /** 늦은 빌이 출국일 당일에 접수된 것의 KST 시(0~23)별 수 (결정 #46). 옛 기록은 날짜 구분 없이 전부 여기 있다 */
+    byHour: LateBillsByHour;
+    /** 늦은 빌이 출국일 전날(드물게 그 이전)에 접수된 것의 KST 시별 수 (결정 #46). 옛 기록이면 null */
+    byHourPrevDay: LateBillsByHour | null;
     /** 회차 수 분포 */
     byBatches: { batches: '1' | '2' | '3+'; customers: number }[];
   };
@@ -544,6 +578,7 @@ export interface OnePackAnalysis {
   workload: {
     /** 실측이 아니라 추정임을 응답에 싣는다 (화면은 이 값으로 "추정" 표기) */
     estimated: true;
+    /** 늦은 빌 수 (occurrence.lateBills와 같다) */
     lateBills: number;
     minPerBill: number;
     totalMin: number;
@@ -559,7 +594,7 @@ export interface OnePackRangeRow {
   date: string;
   /** 분할 고객 ÷ 빌 2건 이상 접수 고객 */
   splitRate: number | null;
-  /** 늦은 빌 수 (다시 합쳐야 하는 대상) */
+  /** 늦은 빌 수: 첫 회차보다 늦게 접수된 빌 (출국 전 · 미인도 포함) */
   lateBills: number;
   /** 원패킹 고객의 미인도 비율 */
   onePackUndeliveredRate: number | null;

@@ -715,7 +715,9 @@ export class Engine extends EventEmitter {
    * 원패킹 분석 (GET /api/onepack): 스토어의 빌을 고객 묶음으로 나눠 출국일이 `date`(YYYYMMDD)인 고객을 집계한다.
    * `date`가 없으면 `now`의 KST 날짜(오늘). `now`의 기본값은 Gateway 시각이고, 이력 기록은 스냅샷 시각을 넘긴다.
    * 고객번호가 있는 빌이 하나도 없으면 null (Gateway가 고객번호를 주지 않거나 아직 수집 전).
-   * 기준값(집단별 최소 고객 수 · 건당 작업시간)은 설정에서 온다. 결과는 집계뿐이다 — 고객번호 · 묶음 키 · 빌번호는 없다.
+   * 기준값(집단별 최소 고객 수 · 건당 작업시간)은 설정에서 오고 결과에 함께 싣는다 (결정 #40). 결과는 집계뿐이다 — 고객번호 · 묶음 키 · 빌번호는 없다.
+   * 스토어 정리(BillStore.prune)는 출국일이 오늘보다 앞선 미인도 · 반입 빌만 지우므로 오늘 출국분 계산에는 영향이 없다.
+   * 지난 날짜는 이 계산이 아니라 그날 이력 기록(정리 전, 그날 안에 쓴 값)을 쓴다 (onepack/routes.ts).
    */
   onePack(date?: string, now: number = this.now()): OnePackAnalysis | null {
     let hasCustNo = false;
@@ -727,8 +729,11 @@ export class Engine extends EventEmitter {
     }
     if (!hasCustNo) return null;
     const { minSample, mergeMinPerBill } = this.cfg.settings.get().onePack;
-    const { groups, noKey } = groupCustomers(this.store.bills.values());
-    return analyzeOnePack(date ?? formatDbTime(now, 8), groups.map(splitInfo), now, { minSample, mergeMinPerBill }, noKey);
+    // 출국 판정은 운항 정보의 변경 출발(ESTM → SCHD), 없으면 헤더 (결정 #44). 오늘 · 내일 운항 정보를 함께 넘긴다 (편명 중복은 헤더 출국에 가까운 편)
+    const flights = [...(this.flightsToday?.rows ?? []), ...(this.flightsTomorrow?.rows ?? [])];
+    const { groups, noKey, canceledByDate } = groupCustomers(this.store.bills.values(), flights);
+    const day = date ?? formatDbTime(now, 8);
+    return analyzeOnePack(day, groups.map(splitInfo), now, { minSample, mergeMinPerBill }, noKey, canceledByDate.get(day) ?? 0);
   }
 
   /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDbTime, type GateCode } from '@ax/shared';
+import { parseDbTime, toIsoKst, type GateCode } from '@ax/shared';
 import { analyzeOnePack, groupStat, median, percentile90, rateDiff, verdictOf } from './analysis.js';
 import type { SplitInfo } from './split.js';
 
@@ -15,10 +15,12 @@ let seq = 0;
 function info(over: Partial<SplitInfo> = {}): SplitInfo {
   const gate: GateCode = over.gate ?? 'T1E';
   const billCount = over.billCount ?? 2;
+  // 출국 판정 시각(departAt)을 따로 주지 않으면 헤더 출국 시각(depAt)과 같다 (운항 정보 없음)
+  const departAt = 'departAt' in over ? over.departAt! : 'depAt' in over ? over.depAt! : DEP;
   return {
-    key: `${gate}|${DATE}|A${String(++seq).padStart(4, '0')}`, gate, depAt: DEP, billCount, receivedCount: billCount,
+    key: `${gate}|${DATE}|A${String(++seq).padStart(4, '0')}`, gate, depAt: DEP, departAt, billCount, receivedCount: billCount,
     batches: 1, split: false, firstAt: at('20261214200000'), lastAt: at('20261214200000'), spreadMin: 0,
-    lateBills: 0, lateAt: [], complete: true, undelivered: false, deliveredAt: null, handoverMin: null,
+    lateBills: 0, lateAt: [], complete: true, undelivered: false, deliveredAt: null, handoverMin: null, canceledBills: 0,
     ...over,
   };
 }
@@ -226,7 +228,11 @@ describe('analyzeOnePack', () => {
     ]);
     expect(r.occurrence.byHour).toHaveLength(24);
     expect(r.occurrence.byHour.map((h) => h.hour)).toEqual(Array.from({ length: 24 }, (_, i) => i));
-    expect(r.occurrence.byHour.filter((h) => h.lateBills > 0)).toEqual([{ hour: 0, lateBills: 6 }, { hour: 23, lateBills: 2 }]);
+    // 결정 #46: 출국일(12-15) 당일 접수는 byHour, 전날(12-14) 접수는 byHourPrevDay로 나눈다.
+    // 예전 기대값은 byHour 하나에 {0시 6건, 23시 2건}이었다 — 23:05 · 23:59는 전날 접수라 byHourPrevDay로 옮겨 간다
+    expect(r.occurrence.byHour.filter((h) => h.lateBills > 0)).toEqual([{ hour: 0, lateBills: 6 }]);
+    expect(r.occurrence.byHourPrevDay).toHaveLength(24);
+    expect(r.occurrence.byHourPrevDay!.filter((h) => h.lateBills > 0)).toEqual([{ hour: 23, lateBills: 2 }]);
     expect(r.occurrence.byBatches).toEqual([
       { batches: '1', customers: 2 }, { batches: '2', customers: 1 }, { batches: '3+', customers: 1 },
     ]);
@@ -260,5 +266,123 @@ describe('analyzeOnePack', () => {
     expect(before.verdict).toBe('insufficient');
     expect(before.occurrence.customers).toBe(80);
     expect(analyzeOnePack(DATE, infos, AFTER, OPTS, 0).onePack.customers).toBe(40);
+  });
+});
+
+describe('analyzeOnePack — 결정 #40 #41 #45: 계산 조건 · 취소 · 계산 시각', () => {
+  it('계산에 쓴 minSample · mergeMinPerBill, 계산 시각(ISO KST), 취소 빌 수를 싣는다', () => {
+    const r = analyzeOnePack(DATE, [info()], AFTER, { minSample: 12, mergeMinPerBill: 2.5 }, 0, 7);
+    expect(r.minSample).toBe(12);
+    expect(r.mergeMinPerBill).toBe(2.5);
+    expect(r.computedAt).toBe('2026-12-15T12:00:00+09:00');
+    expect(r.computedAt).toBe(toIsoKst(AFTER));
+    expect(r.canceledBills).toBe(7);
+    // 취소 수를 주지 않으면 0
+    expect(analyzeOnePack(DATE, [info()], AFTER, OPTS, 0).canceledBills).toBe(0);
+  });
+
+  it('일부만 취소된 고객 수: 이 출국일 고객 중 canceledBills ≥ 1 (빌 1건만 남은 고객도 센다). 판단은 남은 빌로 한다', () => {
+    const infos = [
+      info({ canceledBills: 1 }), // 남은 2건 원패킹 — 비교에 원패킹으로 들어간다
+      splitOf({ canceledBills: 2 }),
+      info({ billCount: 1, receivedCount: 1, canceledBills: 1 }), // 남은 1건 — 비교 · 발생 현황 밖이지만 일부 취소 고객이다
+      info(),
+      info({ key: 'T1E|20261216|A9999', canceledBills: 1 }), // 다른 출국일
+    ];
+    const r = analyzeOnePack(DATE, infos, AFTER, OPTS, 0);
+    expect(r.partlyCanceledCustomers).toBe(3);
+    expect(r.onePack.customers).toBe(2);
+    expect(r.split.customers).toBe(1);
+  });
+});
+
+describe('analyzeOnePack — 결정 #43: 일부만 도착 고객 분리', () => {
+  it('출국이 지난 고객 중 접수 < 빌 수는 partial로 빼고, 비교에는 모두 접수된 고객만 넣는다', () => {
+    const infos = [
+      // 모두 접수: 원패킹 3명(미인도 1) · 분할 2명(미인도 0)
+      info({ undelivered: true }), info(), info(), splitOf(), splitOf(),
+      // 일부만 도착 4명: 빌 3건 중 1~2건 접수, 미인도 3명 → 미인도 비율 3/4 = 0.75
+      info({ billCount: 3, receivedCount: 2, complete: false, undelivered: true }),
+      info({ billCount: 3, receivedCount: 1, complete: false, undelivered: true }),
+      splitOf({ billCount: 3, receivedCount: 2, complete: false, undelivered: true }),
+      info({ billCount: 2, receivedCount: 1, complete: false }),
+      // 한 건도 접수되지 않은 고객 2명 (빌 2건 이상)
+      info({ receivedCount: 0, batches: 0, firstAt: null, lastAt: null, complete: false, undelivered: true }),
+      info({ billCount: 4, receivedCount: 0, batches: 0, firstAt: null, lastAt: null, complete: false }),
+      // 출국 전 일부 도착 — partial이 아니다 (아직 오는 중일 수 있다)
+      info({ billCount: 3, receivedCount: 1, complete: false, departAt: at('20261215230000') }),
+    ];
+    const r = analyzeOnePack(DATE, infos, AFTER, { minSample: 1, mergeMinPerBill: 4 }, 0);
+    expect(r.onePack.customers).toBe(3);
+    expect(r.onePack.undeliveredRate).toBeCloseTo(1 / 3, 10);
+    expect(r.split.customers).toBe(2);
+    expect(r.split.undeliveredRate).toBe(0);
+    expect(r.partial).toEqual({ customers: 4, undeliveredRate: 0.75 });
+    expect(r.noneReceived).toBe(2);
+    expect(r.byBillCount.reduce((a, b) => a + b.onePack.customers + b.split.customers, 0)).toBe(5);
+    // 발생 현황은 그대로 접수가 한 건이라도 있는 빌 2건 이상 고객 전체(출국 전 포함): 5 + 4 + 1 = 10
+    expect(r.occurrence.customers).toBe(10);
+  });
+
+  it('partial 고객이 없으면 0명 · 비율 null', () => {
+    const r = analyzeOnePack(DATE, [info()], AFTER, OPTS, 0);
+    expect(r.partial).toEqual({ customers: 0, undeliveredRate: null });
+    expect(r.noneReceived).toBe(0);
+  });
+});
+
+describe('analyzeOnePack — 결정 #44: 출국 판정은 departAt (운항 변경 출발)', () => {
+  it('헤더 출국(09:00)은 지났어도 변경 출발(13:00)이 now(12:00) 뒤면 비교에 넣지 않는다', () => {
+    const delayed = info({ departAt: at('20261215130000') });
+    const r = analyzeOnePack(DATE, [delayed, info()], AFTER, OPTS, 0);
+    expect(r.onePack.customers).toBe(1);
+    expect(r.occurrence.customers).toBe(2);
+    // 반대로 헤더 출국은 now 뒤여도 변경 출발(당겨짐)이 지났으면 넣는다
+    const early = info({ depAt: at('20261215130000'), departAt: at('20261215110000') });
+    expect(analyzeOnePack(DATE, [early], AFTER, OPTS, 0).onePack.customers).toBe(1);
+  });
+});
+
+describe('analyzeOnePack — 결정 #46: 늦은 빌을 출국일 당일 / 전날 접수로 나눈다', () => {
+  it('출국일 12-15: 12-15 00:23 · 12-15 08:10 → byHour 0시 · 8시, 12-14 23:05 · 12-14 21:00 → byHourPrevDay 23시 · 21시', () => {
+    const s = splitOf({
+      billCount: 5, batches: 4, lateBills: 4,
+      lateAt: [at('20261214210000'), at('20261214230500'), at('20261215002300'), at('20261215081000')],
+    });
+    const r = analyzeOnePack(DATE, [s], AFTER, OPTS, 0);
+    expect(r.occurrence.byHour.filter((h) => h.lateBills > 0)).toEqual([{ hour: 0, lateBills: 1 }, { hour: 8, lateBills: 1 }]);
+    expect(r.occurrence.byHourPrevDay!.filter((h) => h.lateBills > 0)).toEqual([{ hour: 21, lateBills: 1 }, { hour: 23, lateBills: 1 }]);
+    expect(r.occurrence.lateBills).toBe(4);
+  });
+
+  it('출국일 이틀 전 접수도 byHourPrevDay에 넣는다 (두 표의 합 = lateBills)', () => {
+    const s = splitOf({ lateAt: [at('20261213220000')] });
+    const r = analyzeOnePack(DATE, [s], AFTER, OPTS, 0);
+    expect(r.occurrence.byHourPrevDay!.filter((h) => h.lateBills > 0)).toEqual([{ hour: 22, lateBills: 1 }]);
+    const total = [...r.occurrence.byHour, ...r.occurrence.byHourPrevDay!].reduce((a, h) => a + h.lateBills, 0);
+    expect(total).toBe(r.occurrence.lateBills);
+  });
+});
+
+describe('결정 #47: 두 집단 비율이 모두 0 또는 모두 1이면 구간 없음', () => {
+  it('rateDiff: 0/40 vs 0/40 → 차이 0, 구간 null. 40/40 vs 30/30 → 같다', () => {
+    expect(rateDiff({ n: 40, bad: 0 }, { n: 40, bad: 0 })).toEqual({ value: 0, low: null, high: null });
+    expect(rateDiff({ n: 40, bad: 40 }, { n: 30, bad: 30 })).toEqual({ value: 0, low: null, high: null });
+    // 한쪽만 0이면 그대로 계산: 0/40 vs 3/40 → 0.075, se = sqrt(0.075×0.925/40) = 0.041646, 구간 [−0.0066, 0.1566]
+    const d = rateDiff({ n: 40, bad: 0 }, { n: 40, bad: 3 })!;
+    expect(d.low).toBeCloseTo(-0.0066, 4);
+    expect(d.high).toBeCloseTo(0.1566, 4);
+  });
+
+  it('verdictOf: 구간이 없으면 no-difference. 표본이 모자라면 여전히 insufficient', () => {
+    const d = { value: 0, low: null, high: null };
+    expect(verdictOf(40, 40, d, 30)).toBe('no-difference');
+    expect(verdictOf(40, 10, d, 30)).toBe('insufficient');
+  });
+
+  it('analyzeOnePack: 원패킹 40명 · 분할 40명 모두 인도 → no-difference, 구간 null', () => {
+    const r = analyzeOnePack(DATE, [...many(40, 0, info), ...many(40, 0, splitOf)], AFTER, OPTS, 0);
+    expect(r.undeliveredDiff).toEqual({ value: 0, low: null, high: null });
+    expect(r.verdict).toBe('no-difference');
   });
 });

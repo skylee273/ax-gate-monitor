@@ -682,7 +682,7 @@ describe('Engine — 원패킹 분석', () => {
 
   const at = (hms: string, day = '2026-12-14') => Date.parse(`${day}T${hms}+09:00`);
   type Gate = NonNullable<SaleBillHeader['DLV_GATE_CD']>;
-  interface Bill { no: string; cust: string | null; gate: Gate; dep: number; received?: number; delivered?: number; undelivered?: number }
+  interface Bill { no: string; cust: string | null; gate: Gate; dep: number; received?: number; delivered?: number; undelivered?: number; canceled?: number }
 
   /**
    * 손으로 만든 하루 (기준 시각 15:20, 출국은 모두 15:00 — 이미 지났다):
@@ -705,8 +705,12 @@ describe('Engine — 원패킹 분석', () => {
     { no: 'N9', cust: null, gate: 'T1E', dep: DEP, received: at('12:00:00'), delivered: at('12:30:00') },
   ];
 
-  /** 주어진 빌의 이력(판매 → 접수 → 인도 / 미인도)과 헤더를 한 번에 내려 주는 Gateway */
-  function billGateway(bills: Bill[], asOf: () => number = () => NOW) {
+  /**
+   * 주어진 빌의 이력(판매 → 접수 → 인도 / 미인도 · 판매취소)과 헤더를 한 번에 내려 주는 Gateway.
+   * 운항 정보는 기본 없음: 결정 #44로 운항 정보가 있으면 변경 출발로 출국을 판정하므로, 헤더 출국(15:00)으로 짠 예제는 운항 정보 없이 둔다
+   * (예전에는 AA101 17:00 편을 내려 줬지만 원패킹 분석이 운항 정보를 읽지 않았다)
+   */
+  function billGateway(bills: Bill[], asOf: () => number = () => NOW, flights: (date: string) => FlightRow[] = () => []) {
     const page = <T,>(items: T[]): Page<T> => ({ items, nextCursor: 'c', hasMore: false, asOf: toIsoKst(asOf()) });
     const byNo = new Map(bills.map((b) => [b.no, b]));
     let served = false;
@@ -717,6 +721,7 @@ describe('Engine — 원패킹 분석', () => {
           ...(b.received ? [row(b.no, b.received, '02', '31')] : []),
           ...(b.delivered ? [row(b.no, b.delivered, '04', '41')] : []),
           ...(b.undelivered ? [row(b.no, b.undelivered, '05', '31')] : []),
+          ...(b.canceled ? [row(b.no, b.canceled, '08', '00')] : []),
         ]);
         served = true;
         return page(items);
@@ -726,7 +731,7 @@ describe('Engine — 원패킹 분석', () => {
         const b = byNo.get(no)!;
         return { ...header(no), DPTR_DTTM: formatDbTime(b.dep, 12), DLV_GATE_CD: b.gate, DLV_CUST_NO: b.cust };
       }),
-      flights: async (date: string) => [flight(date)],
+      flights: async (date: string) => flights(date),
       async drain<T>(fetchPage: (c: object) => Promise<Page<T>>, _start: object, onItems: (items: T[]) => void) {
         const p = await fetchPage({});
         onItems(p.items);
@@ -780,6 +785,41 @@ describe('Engine — 원패킹 분석', () => {
     });
     // 집계만: 고객번호 · 묶음 키 · 빌번호는 결과에 없다
     expect(JSON.stringify(a)).not.toMatch(/A000\d|N\d|\|/);
+  });
+
+  it('결정 #40 · #41 · #45: 계산 조건 · 계산 시각 · 판매취소 빌 수를 싣는다', async () => {
+    engine = makeEngine(billGateway([
+      ...DAY_BILLS,
+      // A0001의 세 번째 빌이 판매취소 → 일부 취소 고객 1명. A0009는 2건 모두 취소 (묶음 없음)
+      { no: 'X1', cust: 'A0001', gate: 'T1E', dep: DEP, canceled: at('10:00:00') },
+      { no: 'X2', cust: 'A0009', gate: 'T1E', dep: DEP, canceled: at('10:00:00') },
+      { no: 'X3', cust: 'A0009', gate: 'T1E', dep: DEP, canceled: at('10:00:00') },
+    ]));
+    await engine.start();
+    const a = engine.onePack()!;
+    expect(a.computedAt).toBe('2026-12-14T15:20:00+09:00');
+    expect(a.minSample).toBe(30);
+    expect(a.mergeMinPerBill).toBe(4);
+    expect(a.canceledBills).toBe(3);
+    expect(a.partlyCanceledCustomers).toBe(1);
+    // A0001은 남은 2건으로 판단한다 — 비교 결과는 취소 빌이 없을 때와 같다
+    expect(a.onePack).toEqual({ customers: 1, bills: 2, undeliveredRate: 0, handoverMedianMin: 30.3, handoverP90Min: 30.3 });
+    expect(a.partial).toEqual({ customers: 0, undeliveredRate: null });
+    expect(a.noneReceived).toBe(0);
+    expect(JSON.stringify(a)).not.toMatch(/A000\d|N\d|X\d|\|/);
+  });
+
+  it('결정 #44: 운항 정보의 변경 출발이 아직이면 헤더 출국(15:00)이 지났어도 비교에 넣지 않는다', async () => {
+    // AA101 계획 15:00 → 변경 16:00. 기준 시각 15:20에는 아직 출국 전이다
+    const delayed = (date: string): FlightRow[] => [{ ...flight(date), SCHD_DPTR_DTTM: `${date}1500`, ESTM_DPTR_DTTM: `${date}1600`, FLGT_STAT_CD: 'DLY' }];
+    engine = makeEngine(billGateway(DAY_BILLS, () => NOW, delayed));
+    await engine.start();
+    const a = engine.onePack()!;
+    expect(a.onePack.customers + a.split.customers).toBe(0);
+    expect(a.occurrence.customers).toBe(3); // 발생 현황은 출국 전도 센다
+    // 16:00이 지나면 비교에 들어간다 (키의 출국일은 헤더 그대로 12-14)
+    const later = engine.onePack('20261214', at('16:00:00'))!;
+    expect(later.onePack.customers + later.split.customers).toBe(3);
   });
 
   it('기준값(집단별 최소 고객 수 · 건당 작업시간)은 설정에서 온다', async () => {
