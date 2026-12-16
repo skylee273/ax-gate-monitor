@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { toIsoKst, type ClusterId, type Insight } from '@ax/shared';
 import { api, isFixture, isMockup, useServerClock, useSnapshot } from './api';
 import { AirportMap, useEscape } from './components/AirportMap';
@@ -20,6 +20,9 @@ import { LV } from './theme';
 import { HoverProvider, HoverReset } from './motion/HoverContext';
 import { TooltipLayer } from './components/RichTooltip';
 import { useRoute } from './views/route';
+
+/** 흐름 분석 탭(phase 9)은 따로 나눠 불러온다 — 다른 탭의 첫 로드에 d3 · 흐름 코드가 들어가지 않게 (ADR-011) */
+const FlowView = lazy(() => import('./views/FlowView').then((m) => ({ default: m.FlowView })));
 
 export function App() {
   const { snap, setSnap, conn, demo, clockRef } = useSnapshot();
@@ -81,6 +84,10 @@ export function App() {
         <SummaryView snap={snap} />
       ) : view === 'onepack' ? (
         <OnePackView snap={snap} />
+      ) : view === 'flow' ? (
+        <Suspense fallback={<div className="card full empty" style={{ padding: 40, textAlign: 'center' }}>흐름 분석 화면을 불러오는 중…</div>}>
+          <FlowView snap={snap} />
+        </Suspense>
       ) : (
         <>
           <AirportMap clusters={snap.clusters} settings={snap.settings} forecast={snap.forecast} selectedId={selId} onSelect={select} onClear={clear} onHeight={setMapH} />

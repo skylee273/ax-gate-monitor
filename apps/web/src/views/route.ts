@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 /** 화면 전환: URL 해시(`#/gate?g=T1E`)만 쓴다. 라우터 라이브러리 없음 */
-export type ViewId = 'monitor' | 'gate' | 'nextday' | 'summary' | 'onepack' | 'data' | 'sim';
+export type ViewId = 'monitor' | 'gate' | 'nextday' | 'summary' | 'onepack' | 'flow' | 'data' | 'sim';
 
 export const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'monitor', label: '관제' },
@@ -9,6 +9,7 @@ export const VIEWS: { id: ViewId; label: string }[] = [
   { id: 'nextday', label: '다음 날 계획' },
   { id: 'summary', label: '일일 요약' },
   { id: 'onepack', label: '원패킹 분석' },
+  { id: 'flow', label: '흐름 분석' },
 ];
 
 /** 탭에는 없고 다른 화면에서 들어가는 화면 (받는 자료: 설정에서 들어간다) */

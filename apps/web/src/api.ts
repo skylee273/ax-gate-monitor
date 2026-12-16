@@ -18,7 +18,8 @@ export class ApiError extends Error {
   }
 }
 
-async function json<T>(res: Response): Promise<T> {
+/** 응답 본문(JSON) 읽기 — 실패면 ApiError. 나눠 불러오는 화면(흐름 분석 flow/flowApi.ts)도 같은 규칙을 쓴다 */
+export async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
     let errors: string[] = [];
