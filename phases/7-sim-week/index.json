@@ -17,7 +17,8 @@
     {
       "step": 2,
       "name": "server-fast-clock",
-      "status": "pending"
+      "status": "completed",
+      "summary": "서버 빨리 감기(mock만): 새 순수 모듈 apps/server/src/simClock.ts — SIM_STEP_MAX_MIN=5, SIM_POLL_MIN_MS=250, pollIntervalMs(pollMs, sim{speed,ended}|null, {stepMaxMin,minMs}) = max(250, min(pollMs, floor(5분÷speed)))(sim null·ended면 pollMs; 1배 60초·60배 5초·1440배 250ms), nextTickDelayMs(간격, 걸린 시간)=max(0, 차), simEndMs({day,dayIndex,days})=그날 0시+(days−dayIndex)일, clockNow(asOf, asOfAt, wall, sim{speed,ended,endMs}|null)(배속 곱, 기간 끝 상한, ended면 멈춤, null이면 1배). EngineConfig에 simStepMaxMin?·simPollMinMs? 추가. Engine: now()는 mock이면 배속 시계, 새 public pollIntervalMs(); mock은 시작 기준 간격으로 다음 tick 예약(늦으면 0), 실제 Gateway는 지금처럼 끝난 뒤 pollMs. stale 기준: mock = max(실제 간격, 직전 tick 시간), 실제 Gateway = pollMs. mock 운항 정보 재수신 주기(5분·30분)는 시뮬레이터 시각. 날 넘어감(같은 세대): 자료·커서 유지, 로그 '[sim] 날 넘어감', 평시 기준선만 새 날 06:00부터 다시 받음(평시 하루가 날마다 다름). Mock '버린 날' 400 → 비우고 진행 중인 날 06:00부터 같은 tick에서 다시 받음. gateway.ts SimInfo에 speed·dayIndex·days·ended·today{bills,events,voc} 추가(필수). shared Snapshot.collector.sim에 speed·dayIndex·days·ended 추가(필수, sim 자체는 여전히 선택). 실측(days 2, 1440배, 23:00 시작, 실제 65초): tick 247회 평균 55ms·p50 52ms·p95 81ms·최대 683ms(첫 수집 백필+평시 기준선; 날 넘어감 tick은 평시 재수신 약 300ms). 병목은 rebuild(집계+예측) 평균 38ms, recordHistory 7ms, poll 4.5ms. 스냅샷 간격 시뮬레이터 6.0분(250ms×1440, 최대 9.8분). 실제 server+mock(4098/4198)으로 23:00→자정→48:00 끝까지 오류·stale 없음, 이력 파일 20261216·17·18, 끝나면 시각 고정·ended true. 참고: 끝나면 simNow=다음 날 0시라 snapshot.today가 기간 다음 날(예 20261218)이 됨(Mock 동작, step3 화면에서 고려). 섞임 목록(안 고침): 인사이트 재생성 주기(서버 시계, AI 비용 상한), 에이전트 결과 isFresh 45분(시뮬레이터 시각 — 1440배에서 약 1.9초), 이력 정리(mock은 의도적으로 서버 시계), LLM 재시도 중지 30분. 웹 useServerClock은 아직 1배 — step3에서 collector.sim.speed·ended로 늘릴 것. 테스트 846 통과(simClock 19, engine.sim 신규 12), backtest 도착 24.1%·수령 18.7% 불변. 위험 경로 packages/shared/src/types.ts → prepare.py 실행함(step-reviewer 검토 필요). spec-deviation 기록함."
     },
     {
       "step": 3,

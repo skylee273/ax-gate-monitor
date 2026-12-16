@@ -19,12 +19,22 @@ export class SimConfigRejectedError extends Error {
 /** 시뮬레이터 상태 (Mock Gateway GET /_sim/info, 실제 Gateway에는 없음). 서버가 쓰는 필드만 */
 export interface SimInfo {
   simNow: string;
-  /** 시뮬레이션 날짜 YYYYMMDD */
+  /** 진행 중인 시뮬레이션 날짜 YYYYMMDD (기간이 끝났으면 마지막 날) */
   day: string;
   generation: number;
   /** 적용(또는 기동) 시각 ISO KST */
   appliedAt: string;
   config: SimConfig;
+  /** 배속 (config.speed와 같다) */
+  speed: number;
+  /** 진행 중인 날 순번 (0부터, 기간이 끝났으면 days − 1). day가 그날이다 */
+  dayIndex: number;
+  /** 기간(일) */
+  days: number;
+  /** 기간이 끝나 시뮬레이터 시각이 멈췄는가 */
+  ended: boolean;
+  /** 진행 중인 날(실황)만의 합계 */
+  today: { bills: number; events: number; voc: number };
 }
 
 export interface GatewayOptions {

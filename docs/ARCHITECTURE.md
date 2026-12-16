@@ -78,6 +78,9 @@ Gateway(실제 or Mock) ──60초 증분──▶ engine.poll ──▶ BillSt
 - 더미 데이터 설정 적용(`PUT /api/sim/config`): Mock Gateway가 하루를 다시 만들면 서버는 이력에 `sim-change`를 남기고 `engine.resetForSim()`으로
   수집 타이머를 멈춘 뒤(진행 중인 수집은 끝난 뒤) 받은 자료 · 커서 · 기준선 · 운항 정보 · 예측 모델 · 정확도 · 정체 단계 · 인사이트 · 에이전트 결과 · 이력 칸 상태를 비우고 처음부터 다시 받는다.
   mock 모드는 수집 주기마다 `/_sim/info`의 세대(`generation` · `appliedAt`)를 보고, 서버를 거치지 않은 적용이나 Mock Gateway 재기동도 같은 방식으로 비운다. 상태는 스냅샷 `collector.sim`.
+- 빨리 감기(mock 모드만, `apps/server/src/simClock.ts`): 실제 수집 간격 = `max(250ms, min(pollMs, 5분 ÷ speed))` (시작 기준, tick이 더 오래 걸리면 끝나자마자 · 겹치지 않게). 수집 사이 시각은 `asOf + 경과 × speed`(기간 끝에서 멈춤), 수집 지연(stale)은 실제 수집 간격(또는 직전 tick 시간) 기준, 운항 정보 재수신 주기는 시뮬레이터 시각 기준.
+  날이 바뀌어도(같은 세대) 받은 자료는 이어 가고 평시 기준선만 새 날 06:00부터 다시 받는다. Mock Gateway가 버린 날 범위라고 400을 주면(서버가 하루 넘게 멈췄다) 비우고 진행 중인 날 06:00부터 다시 받는다.
+  실제 Gateway 모드는 간격 = `POLL_INTERVAL_SEC`(끝난 뒤), 시계 1배 그대로.
 - 웹: 서버 스냅샷은 `useSnapshot` 하나로 구독. 화면 상태(선택 구간, 열린 화면)는 `useState`와 URL 해시.
 
 ## 에이전트 파이프라인

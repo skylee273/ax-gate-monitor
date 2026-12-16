@@ -7,7 +7,7 @@ import {
   type B00101HRow, type FlightRow, type Insight, type Page, type SaleBillHeader, type SimConfig, type VocRow,
 } from '@ax/shared';
 import { Engine } from './engine.js';
-import type { GatewayClient, SimInfo } from './gateway.js';
+import { GatewayHttpError, type GatewayClient, type SimInfo } from './gateway.js';
 import type { HistoryRecord, HistoryStore } from './history.js';
 import type { InsightService } from './insight.js';
 import type { SettingsStore } from './settings.js';
@@ -17,7 +17,22 @@ const MIN = 60_000;
 const DAY_A = '20250301';
 const DAY_B = '20250415';
 
-interface SimState { day: string; generation: number; appliedAt: string; config: SimConfig; bills: number }
+interface SimState {
+  day: string; generation: number; appliedAt: string; config: SimConfig; bills: number;
+  /** 시뮬레이터 시각 (없으면 그날 15:20) */
+  simNow?: number;
+  speed?: number; dayIndex?: number; days?: number; ended?: boolean;
+  /** 다음 커서 조회에 줄 행 (준 뒤 비운다) */
+  next?: B00101HRow[];
+  /** 헤더에 고객번호를 넣는다 (원패킹 분석용) */
+  custNo?: boolean;
+  /** 운항 정보: 날짜마다 17:00 출발 1편을 준다 */
+  flights?: boolean;
+  /** 다음 빌 조회에서 이 오류를 한 번 던진다 */
+  failNext?: Error;
+  /** 실황 빌 조회마다 부른다 (수집이 오래 걸리는 것 흉내) */
+  onPoll?: () => void;
+}
 
 const row = (bill: string, t: number): B00101HRow => ({
   COMP_CD: '01', STOR_CD: '11', BILL_NO: bill, CHG_HIST_TM: formatDbTime(t), REG_PGM_ID: null, FINA_REGR_ID: null,
@@ -35,7 +50,8 @@ function simGateway(st: SimState, profile: 'live' | 'normal' = 'live') {
   const flightCalls: string[] = [];
   let infoCalls = 0;
   let block: Promise<B00101HRow[]> | null = null;
-  const page = <T,>(items: T[]): Page<T> => ({ items, nextCursor: `c${st.generation}`, hasMore: false, asOf: toIsoKst(simNowOf(st.day)) });
+  const nowOf = () => st.simNow ?? simNowOf(st.day);
+  const page = <T,>(items: T[]): Page<T> => ({ items, nextCursor: `c${st.generation}`, hasMore: false, asOf: toIsoKst(nowOf()) });
   const g = {
     starts, flightCalls,
     get infoCalls() { return infoCalls; },
@@ -43,17 +59,32 @@ function simGateway(st: SimState, profile: 'live' | 'normal' = 'live') {
     holdNext(p: Promise<B00101HRow[]>) { block = p; },
     simInfo: async (): Promise<SimInfo> => {
       infoCalls++;
-      return { simNow: toIsoKst(simNowOf(st.day)), day: st.day, generation: st.generation, appliedAt: st.appliedAt, config: st.config };
+      return {
+        simNow: toIsoKst(nowOf()), day: st.day, generation: st.generation, appliedAt: st.appliedAt, config: st.config,
+        speed: st.speed ?? st.config.speed, dayIndex: st.dayIndex ?? 0, days: st.days ?? 1, ended: st.ended ?? false,
+        today: { bills: st.bills, events: st.bills, voc: 0 },
+      };
     },
     billLocHist: async (c: { from?: string; cursor?: string }) => {
       starts.push({ kind: 'bill', start: c });
+      if (profile === 'live') st.onPoll?.();
+      if (st.failNext && profile === 'live') {
+        const e = st.failNext;
+        st.failNext = undefined;
+        throw e;
+      }
+      if (c.cursor && st.next && profile === 'live') {
+        const rows = st.next;
+        st.next = undefined;
+        return page(rows);
+      }
       if (c.cursor && block) {
         const p = block;
         block = null;
         return page(await p);
       }
       if (!c.from) return page<B00101HRow>([]);
-      const t = simNowOf(st.day) - 60 * MIN;
+      const t = nowOf() - 60 * MIN;
       const n = profile === 'normal' ? 3 : st.bills;
       return page(Array.from({ length: n }, (_, i) => row(`G${st.generation}${profile === 'normal' ? 'N' : ''}-B${i}`, t)));
     },
@@ -62,12 +93,17 @@ function simGateway(st: SimState, profile: 'live' | 'normal' = 'live') {
       return page<VocRow>([]);
     },
     billHeaders: async (nos: string[]): Promise<SaleBillHeader[]> => nos.map((n) => ({
-      COMP_CD: '01', STOR_CD: '11', BILL_NO: n, SALE_TYPE_CD: '3', SALE_DTTM: formatDbTime(simNowOf(st.day) - 90 * MIN, 14),
-      DPTR_DTTM: formatDbTime(simNowOf(st.day) + 100 * MIN, 12), FLGT_NO: 'AA101', DEST_NM: '도쿄', DLV_GATE_CD: 'T1E', BRDG_GATE_NO: 'T1 30', DLV_CUST_NO: null,
+      COMP_CD: '01', STOR_CD: '11', BILL_NO: n, SALE_TYPE_CD: '3', SALE_DTTM: formatDbTime(nowOf() - 90 * MIN, 14),
+      DPTR_DTTM: formatDbTime(nowOf() + 100 * MIN, 12), FLGT_NO: 'AA101', DEST_NM: '도쿄', DLV_GATE_CD: 'T1E', BRDG_GATE_NO: 'T1 30',
+      DLV_CUST_NO: st.custNo ? `C${n}` : null,
     })),
     flights: async (date: string): Promise<FlightRow[]> => {
       flightCalls.push(date);
-      return [];
+      if (!st.flights) return [];
+      return [{
+        FLGT_NO: 'AA101', DPTR_DT: date, SCHD_DPTR_DTTM: `${date}1700`, ESTM_DPTR_DTTM: null, TMNL_CD: 'T1', BRDG_GATE_NO: null,
+        FLGT_STAT_CD: 'SCH', DEST_NM: '도쿄',
+      }];
     },
     async drain<T>(fetchPage: (c: { from?: string; cursor?: string }) => Promise<Page<T>>, start: { from?: string; cursor?: string }, onItems: (items: T[]) => void) {
       const p = await fetchPage(start);
@@ -91,13 +127,13 @@ function memoryHistory() {
 
 function makeEngine(
   st: SimState,
-  o: { mode?: 'mock' | 'gateway'; history?: Pick<HistoryStore, 'append' | 'prune'>; backfillFrom?: string | null } = {},
+  o: { mode?: 'mock' | 'gateway'; history?: Pick<HistoryStore, 'append' | 'prune'>; backfillFrom?: string | null; pollMs?: number } = {},
 ) {
   const live = simGateway(st);
   const normal = simGateway(st, 'normal');
   const mode = o.mode ?? 'mock';
   const engine = new Engine({
-    gateway: live, baselineGateway: mode === 'mock' ? normal : null, mode, pollMs: 3_600_000, backfillFrom: o.backfillFrom ?? null,
+    gateway: live, baselineGateway: mode === 'mock' ? normal : null, mode, pollMs: o.pollMs ?? 3_600_000, backfillFrom: o.backfillFrom ?? null,
     settings: { get: () => DEFAULT_SETTINGS } as unknown as SettingsStore,
     insight: { generate: async () => RULE_INSIGHT } as unknown as InsightService,
     insightIntervalMs: 3_600_000, history: o.history,
@@ -170,7 +206,9 @@ describe('Engine — 시뮬레이터(mock) 모드', () => {
     const m = makeEngine(st);
     engine = m.engine;
     await engine.start();
-    expect(engine.snapshot!.collector.sim).toEqual({ generation: 1, appliedAt: '2026-12-16T09:00:00+09:00', isDefault: true });
+    expect(engine.snapshot!.collector.sim).toEqual({
+      generation: 1, appliedAt: '2026-12-16T09:00:00+09:00', isDefault: true, speed: 10, dayIndex: 0, days: 1, ended: false,
+    });
   });
 
   it('스냅샷 collector.sim: 하루를 만드는 값이 다르면 isDefault false', async () => {
@@ -257,5 +295,213 @@ describe('Engine — 시뮬레이터(mock) 모드', () => {
     await tick(engine);
     expect(billStarts(m.live)).toEqual([{ from: `${DAY_A}06000000` }, { cursor: 'c1' }]);
     expect(engine.store.bills.size).toBe(10);
+  });
+});
+
+describe('Engine — 빨리 감기 (배속을 따르는 수집 주기 · 시계 · 날 넘어감)', () => {
+  let engine: Engine | null = null;
+  afterEach(() => {
+    engine?.stop();
+    engine = null;
+    vi.restoreAllMocks();
+  });
+
+  /** 서버 시계를 고정한다 (wall.t를 바꾸면 Date.now가 따라간다) */
+  function fixWall() {
+    const wall = { t: Date.parse('2026-12-16T12:00:00+09:00') };
+    vi.spyOn(Date, 'now').mockImplementation(() => wall.t);
+    return wall;
+  }
+  /** 마지막으로 예약한 다음 tick의 대기 시간 */
+  function lastDelay(spy: { mock: { calls: unknown[][] } }) {
+    return spy.mock.calls.at(-1)![1] as number;
+  }
+  const fast = (speed: number, over: Partial<SimState> = {}) =>
+    stateA({ speed, config: { ...structuredClone(DEFAULT_SIM_CONFIG), speed }, ...over });
+
+  it.each([
+    [1440, 60_000, 250], // 300000 ÷ 1440 = 208ms → 최소 250ms
+    [60, 60_000, 5_000], // 300000 ÷ 60
+    [1, 60_000, 60_000], // min(60초, 300초) — 지금과 같다
+  ])('mock %i배속 · pollMs %i → 다음 수집 %ims 뒤', async (speed, pollMs, want) => {
+    fixWall();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const m = makeEngine(fast(speed), { pollMs });
+    engine = m.engine;
+    await engine.start();
+    expect(lastDelay(timers)).toBe(want);
+  });
+
+  it('실제 Gateway 모드는 배속과 상관없이 pollMs', async () => {
+    fixWall();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const m = makeEngine(fast(1440), { mode: 'gateway', pollMs: 60_000 });
+    engine = m.engine;
+    await engine.start();
+    expect(lastDelay(timers)).toBe(60_000);
+  });
+
+  it('mock 기간이 끝나 시각이 멈췄으면 pollMs', async () => {
+    fixWall();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const m = makeEngine(fast(1440, { ended: true }), { pollMs: 60_000 });
+    engine = m.engine;
+    await engine.start();
+    expect(lastDelay(timers)).toBe(60_000);
+  });
+
+  it('tick이 간격 안에 끝나면 남은 시간만(250 − 100 = 150ms), 간격보다 오래 걸리면 끝나자마자(0) 다음 tick', async () => {
+    const wall = fixWall();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const st = fast(1440, { onPoll: () => { wall.t += 100; } });
+    const m = makeEngine(st, { pollMs: 60_000 });
+    engine = m.engine;
+    await engine.start();
+    expect(lastDelay(timers)).toBe(150);
+    st.onPoll = () => { wall.t += 400; };
+    engine.stop();
+    await tick(engine);
+    expect(lastDelay(timers)).toBe(0);
+  });
+
+  it('시계: mock 60배속이면 실제 1초 뒤 시뮬레이터 1분 뒤, 실제 Gateway는 1초 뒤', async () => {
+    const wall = fixWall();
+    const asOf = simNowOf(DAY_A);
+    const m = makeEngine(fast(60), { pollMs: 60_000 });
+    engine = m.engine;
+    await engine.start();
+    wall.t += 1_000;
+    expect(engine.now()).toBe(asOf + MIN);
+    engine.stop();
+
+    const g = makeEngine(fast(60), { mode: 'gateway', pollMs: 60_000 });
+    engine = g.engine;
+    await engine.start();
+    wall.t += 1_000;
+    expect(engine.now()).toBe(asOf + 1_000);
+  });
+
+  it('시계: 기간 끝을 넘지 않고(끝 10초 전 + 실제 1초 × 60), 끝났으면 멈춘다', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const wall = fixWall();
+    const end = parseDbTime('20250302'); // days 1 → 시작일 다음 날 0시
+    const st = fast(60, { simNow: end - 10_000 });
+    const m = makeEngine(st, { pollMs: 60_000 });
+    engine = m.engine;
+    await engine.start();
+    wall.t += 1_000;
+    expect(engine.now()).toBe(end);
+
+    Object.assign(st, { simNow: end, ended: true });
+    engine.stop();
+    await tick(engine);
+    wall.t += 5_000;
+    expect(engine.now()).toBe(end);
+  });
+
+  it('수집 지연(stale)은 실제 수집 간격 기준: 1440배속(250ms)이면 750ms를 넘으면 stale, 1배속(60초)이면 아니다', async () => {
+    const wall = fixWall();
+    const m = makeEngine(fast(1440), { pollMs: 60_000 });
+    engine = m.engine;
+    await engine.start();
+    engine.stop();
+    wall.t += 700;
+    engine.rebuild();
+    expect(engine.snapshot!.collector.stale).toBe(false);
+    wall.t += 300; // 1000ms > 250 × 3
+    engine.rebuild();
+    expect(engine.snapshot!.collector.stale).toBe(true);
+
+    const slow = makeEngine(fast(1), { pollMs: 60_000 });
+    engine = slow.engine;
+    await engine.start();
+    engine.stop();
+    wall.t += 1_000;
+    engine.rebuild();
+    expect(engine.snapshot!.collector.stale).toBe(false);
+  });
+
+  it('날 넘어감 23:55 → 00:10: 받은 자료를 비우지 않고 이력 · 원패킹 · 다음 날 예측 · 평시 기준선이 새 날로 간다', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const DAY_A1 = '20250302';
+    const st = fast(1440, {
+      simNow: parseDbTime(`${DAY_A}2355`), days: 7, dayIndex: 0, custNo: true, flights: true,
+      config: { ...structuredClone(DEFAULT_SIM_CONFIG), speed: 1440, days: 7 },
+    });
+    const h = memoryHistory();
+    const m = makeEngine(st, { history: h.port, pollMs: 60_000 });
+    engine = m.engine;
+    await engine.start();
+    engine.stop();
+    expect(engine.snapshot!.today).toBe(DAY_A);
+    expect(engine.snapshot!.forecast!.tomorrow?.date).toBe(DAY_A1);
+
+    // 자정을 넘었다: 같은 세대, 날 1. 새 빌 2건이 00:05에 들어온다
+    Object.assign(st, {
+      simNow: parseDbTime(`${DAY_A1}0010`), day: DAY_A1, dayIndex: 1,
+      next: [row('G1-N0', parseDbTime(`${DAY_A1}0005`)), row('G1-N1', parseDbTime(`${DAY_A1}0005`))],
+    });
+    await tick(engine);
+    engine.stop();
+    await idle();
+
+    const snap = engine.snapshot!;
+    expect(snap.collector.error).toBeNull();
+    expect(snap.today).toBe(DAY_A1);
+    expect(snap.collector.sim).toMatchObject({ generation: 1, dayIndex: 1, days: 7, ended: false, speed: 1440 });
+    // 비우지 않고 커서를 이어 간다
+    expect(billStarts(m.live).at(-1)).toEqual({ cursor: 'c1' });
+    expect(engine.store.bills.has('G1-B0')).toBe(true);
+    expect(engine.store.bills.has('G1-N0')).toBe(true);
+    // 다음 날 예측 · 운항 정보가 새 날 기준
+    expect(snap.forecast).not.toBeNull();
+    expect(snap.forecast!.tomorrow?.date).toBe('20250303');
+    expect(m.live.flightCalls).toEqual(expect.arrayContaining([DAY_A1, '20250303']));
+    // 이력: 구간 요약이 새 날 파일(기록 t의 날짜)로, 원패킹 분석은 새 날 출국분
+    const clusters = h.recs.filter((r) => r.kind === 'clusters');
+    expect(clusters.map((r) => formatDbTime(r.t, 8))).toEqual([DAY_A, DAY_A1]);
+    const onepack = h.recs.filter((r) => r.kind === 'onepack');
+    expect(onepack.at(-1)).toMatchObject({ analysis: { date: DAY_A1 } });
+    expect(formatDbTime(onepack.at(-1)!.t, 8)).toBe(DAY_A1);
+    // 평시 기준선은 새 날 06:00부터 다시 받는다 (평시도 날마다 다르다)
+    expect(billStarts(m.normal).at(-1)).toEqual({ from: `${DAY_A1}06000000` });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('Mock Gateway가 버린 날 범위라 400을 주면(서버가 하루 넘게 멈췄다) 받은 자료를 비우고 진행 중인 날 06:00부터 다시 받는다', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const st = fast(1440, { days: 7 });
+    const m = makeEngine(st);
+    engine = m.engine;
+    await engine.start();
+    engine.stop();
+    Object.assign(st, {
+      day: '20250305', dayIndex: 4, simNow: parseDbTime('202503051000'), bills: 3,
+      failNext: new GatewayHttpError(400, '/v1/bond/bill-loc-hist',
+        JSON.stringify({ code: 'BAD_REQUEST', message: '요청한 범위는 이미 버린 날입니다 — Mock Gateway는 어제 · 오늘 · 내일만 보관합니다. 20250304 0시 이후부터 다시 받으세요' })),
+    });
+    await tick(engine);
+    engine.stop();
+    expect(billStarts(m.live).slice(-2)).toEqual([{ cursor: 'c1' }, { from: '2025030506000000' }]);
+    expect(engine.snapshot!.collector.error).toBeNull();
+    expect([...engine.store.bills.keys()].sort()).toEqual(['G1-B0', 'G1-B1', 'G1-B2']);
+  });
+
+  it('그 밖의 오류는 지금처럼 오류로 남기고 커서를 그대로 둔다', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const st = fast(1440, { days: 7 });
+    const m = makeEngine(st);
+    engine = m.engine;
+    await engine.start();
+    engine.stop();
+    st.failNext = new GatewayHttpError(500, '/v1/bond/bill-loc-hist', 'boom');
+    await tick(engine);
+    engine.stop();
+    expect(engine.snapshot!.collector.error).toContain('Gateway 500');
+    expect(engine.store.bills.size).toBe(10);
+    await tick(engine);
+    expect(billStarts(m.live).at(-1)).toEqual({ cursor: 'c1' });
   });
 });
