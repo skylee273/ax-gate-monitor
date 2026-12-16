@@ -39,6 +39,8 @@ export interface AggregateInput {
   collector: Snapshot['collector'];
   /** 당일 운항 정보 (출국 임박 리스크의 변경 출발 · 결항 판정 — 결정 #22). 없으면 헤더의 출국 시각만 쓴다 */
   flightsToday?: FlightRow[] | null;
+  /** 설정 파일에서 기본값으로 바꾸거나 버린 항목 경로 (결정 #53). 없으면 [] */
+  settingsWarnings?: string[];
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -415,6 +417,8 @@ export function aggregate(inp: AggregateInput): Snapshot {
     // 예측은 입력과 갱신 주기가 달라 여기서 계산하지 않는다. engine.ts가 forecast/index.ts 결과로 채운다
     forecast: null,
     settings,
+    // 설정 파일에서 기본값으로 바꾸거나 버린 항목 경로 (결정 #53, 값은 싣지 않는다)
+    settingsWarnings: [...(inp.settingsWarnings ?? [])],
   };
 }
 

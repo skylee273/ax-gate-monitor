@@ -35,6 +35,10 @@
     {
       "dir": "8-ux-motion",
       "status": "pending"
+    },
+    {
+      "dir": "9-flow-analysis",
+      "status": "pending"
     }
   ]
 }

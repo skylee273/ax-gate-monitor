@@ -4,7 +4,7 @@ import { bandBars, bandNow, durationText, gapText, pickDay, summaryAccuracyText,
 
 const iso = (hm: string, day = '2026-12-13') => `${day}T${hm}:00+09:00`;
 type Row = DailySummary['clusters'][number];
-const row = (id: Row['id'], jamMin: number, warnMin = 0): Row => ({ id, name: id, warnMin, jamMin, worst: null, jamSpans: [], vocTotal: 0 });
+const row = (id: Row['id'], jamMin: number, warnMin = 0): Row => ({ id, name: id, warnMin, jamMin, worst: null, worstNote: 'no-dwell', jamSpans: [], vocTotal: 0, vocMissingHours: 0 });
 
 describe('durationText', () => {
   it('분을 "N시간 M분"으로 옮긴다 (60분 미만은 분만, 딱 떨어지면 시간만)', () => {

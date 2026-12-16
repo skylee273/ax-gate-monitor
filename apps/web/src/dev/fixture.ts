@@ -335,6 +335,8 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
     },
     forecast: ((f) => (opts.stale ? { ...f, gates: f.gates.map((g) => ({ ...g, stale: true })) } : f))(makeForecast(asOfMs, s)),
     settings: s,
+    // 결정 #53: 설정 파일 경고 없음
+    settingsWarnings: [],
   };
 }
 
@@ -401,8 +403,11 @@ export function fixtureSummary(date?: string): DailySummary | null {
   const clusters = d.rows.map(([id, warnMin, jamMin, w, spans, vocTotal]) => ({
     id, name: names[id], warnMin, jamMin,
     worst: w ? { at: iso(w[0]), avgDwellMin: w[1], ratio: w[2] } : null,
+    // 결정 #48 · #49 (서버 step 6): 표본에서는 worst가 없으면 '기록은 있으나 체류 빌 없음', VOC 빠진 시간 없음으로 둔다
+    worstNote: w ? null : ('no-dwell' as const),
     jamSpans: spans.map(([a, b]): [string, string] => [iso(a), iso(b)]),
     vocTotal,
+    vocMissingHours: 0,
   }));
   return {
     date: day,
@@ -412,6 +417,7 @@ export function fixtureSummary(date?: string): DailySummary | null {
       jamClusters: clusters.filter((c) => c.jamMin > 0).length,
       jamMin: clusters.reduce((n, c) => n + c.jamMin, 0),
       vocTotal: clusters.reduce((n, c) => n + c.vocTotal, 0),
+      vocMissingHours: 0,
     },
     headlines: d.headlines.map(([hm, text]) => ({ at: iso(hm), text })),
     accuracy: d.accuracy && {

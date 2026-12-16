@@ -12,6 +12,8 @@ const iso = (hms: string, day = '2026-12-14') => `${day}T${hms}+09:00`;
 
 const NAMES = Object.fromEntries(CLUSTERS.map((c) => [c.id, c.name])) as Record<ClusterId, string>;
 const TARGET_WAIT = 10;
+/** 지난 날짜 요약용 현재 시각 (14일보다 뒤): 기록 공백 · VOC 빠진 시간은 그날 06:00 ~ 24:00으로 센다 (결정 #51 · #49) */
+const PAST = Date.parse('2026-12-20T12:00:00+09:00');
 
 type Item = Extract<HistoryRecord, { kind: 'clusters' }>['items'][number];
 const item = (id: ClusterId, level: Level, ratio: number, avgDwellMin = ratio * 20, voc1h = 0): Item => ({ id, count: 5, avgDwellMin, ratio, level, voc1h });
@@ -46,7 +48,7 @@ const DAY_RECORDS: HistoryRecord[] = [
 
 describe('buildDailySummary', () => {
   it('주의 · 정체 시간(분) = 그 등급이었던 10분 칸 수 × 10. 같은 칸에 두 번 쓰였으면 뒤의 것만 센다', () => {
-    const s = buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT);
+    const s = buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT, PAST);
     expect(s.date).toBe(DAY);
     const g = cluster(s, 'gT1E');
     expect(g.name).toBe('T1 인도장 동');
@@ -58,7 +60,7 @@ describe('buildDailySummary', () => {
   });
 
   it('정체 구간: 10분 칸이 이어지면 한 구간으로 묶고, 칸 경계 시각으로 적는다 (길이 합 = jamMin)', () => {
-    const g = cluster(buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT), 'gT1E');
+    const g = cluster(buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT, PAST), 'gT1E');
     expect(g.jamSpans).toEqual([
       [iso('10:20:00'), iso('10:40:00')],
       [iso('11:10:00'), iso('11:30:00')],
@@ -67,7 +69,7 @@ describe('buildDailySummary', () => {
 
   it('정체 사이에 기록이 빈 칸이 있으면 구간을 잇지 않는다 (그 시간은 알 수 없음)', () => {
     const recs = [clusters(at('12:00:10'), item('s2g', 'jam', 2.4)), clusters(at('12:20:10'), item('s2g', 'jam', 2.4))];
-    const c = cluster(buildDailySummary(DAY, recs, NAMES, TARGET_WAIT), 's2g');
+    const c = cluster(buildDailySummary(DAY, recs, NAMES, TARGET_WAIT, PAST), 's2g');
     expect(c.jamMin).toBe(20);
     expect(c.jamSpans).toEqual([
       [iso('12:00:00'), iso('12:10:00')],
@@ -76,45 +78,76 @@ describe('buildDailySummary', () => {
   });
 
   it('가장 나빴던 시각 = 비율이 가장 높았던 기록의 시각과 그때 값. 같으면 먼저 온 것', () => {
-    const s = buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT);
+    const s = buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT, PAST);
     expect(cluster(s, 'gT1E').worst).toEqual({ at: iso('10:30:37'), avgDwellMin: 52, ratio: 2.6 });
     // 통합물류센터: 0.5가 여러 번, 10:30에 0.6 한 번
     expect(cluster(s, 'tcenter').worst).toEqual({ at: iso('10:30:37'), avgDwellMin: 12, ratio: 0.6 });
     const tie = [clusters(at('09:00:00'), item('shop', 'warn', 1.3, 20)), clusters(at('09:10:00'), item('shop', 'warn', 1.3, 21))];
-    expect(cluster(buildDailySummary(DAY, tie, NAMES, TARGET_WAIT), 'shop').worst).toEqual({ at: iso('09:00:00'), avgDwellMin: 20, ratio: 1.3 });
+    expect(cluster(buildDailySummary(DAY, tie, NAMES, TARGET_WAIT, PAST), 'shop').worst).toEqual({ at: iso('09:00:00'), avgDwellMin: 20, ratio: 1.3 });
   });
 
-  it('기록이 없는 구간, 빌이 없어 비율이 줄곧 0인 구간은 worst가 null이고 시간은 0', () => {
-    const recs = [clusters(at('10:00:00'), item('shop', 'ok', 0, 0))];
-    const s = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT);
-    expect(cluster(s, 'shop')).toEqual({ id: 'shop', name: 'T1 면세매장', warnMin: 0, jamMin: 0, worst: null, jamSpans: [], vocTotal: 0 });
-    expect(cluster(s, 'gT2').worst).toBeNull();
+  it('worst가 null인 이유를 구분한다: 그 구간 기록이 없음(no-record) · 기록은 있으나 체류 빌이 줄곧 0(no-dwell) (결정 #48)', () => {
+    const recs = [clusters(at('10:00:00'), item('shop', 'ok', 0, 0), item('gT1E', 'jam', 2.1, 42))];
+    const s = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT, PAST);
+    // shop: 기록 1건(10시대) · 비율 0 → no-dwell. VOC 빠진 시간 = 06 ~ 23시 18시간 중 10시 표본 하나 → 17
+    expect(cluster(s, 'shop')).toEqual({
+      id: 'shop', name: 'T1 면세매장', warnMin: 0, jamMin: 0, worst: null, worstNote: 'no-dwell', jamSpans: [], vocTotal: 0, vocMissingHours: 17,
+    });
+    // gT2: 그날 기록에 이 구간이 한 번도 없음 → no-record, 18시간 모두 빠짐
+    expect(cluster(s, 'gT2')).toMatchObject({ worst: null, worstNote: 'no-record', vocMissingHours: 18 });
+    // worst가 있으면 worstNote는 null
+    expect(cluster(s, 'gT1E')).toMatchObject({ worst: { ratio: 2.1 }, worstNote: null });
     // 구간은 도면 순서대로 모두 나온다
     expect(s.clusters.map((c) => c.id)).toEqual(CLUSTERS.map((c) => c.id));
   });
 
-  it('기록 공백(분) = 첫 기록과 마지막 기록 사이에 기록이 없는 10분 칸 수 × 10', () => {
-    // 10:00 ~ 11:30 = 10칸, 기록 있는 칸 8개(11:20 칸은 2건이어도 1칸) → 2칸 = 20분
-    expect(buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT).gapMin).toBe(20);
-    // 빈 칸이 없으면 0, 기록이 1건뿐이어도 0
-    expect(buildDailySummary(DAY, DAY_RECORDS.slice(0, 5), NAMES, TARGET_WAIT).gapMin).toBe(0);
-    expect(buildDailySummary(DAY, DAY_RECORDS.slice(0, 1), NAMES, TARGET_WAIT).gapMin).toBe(0);
-    // 09:00 다음이 13:00: 사이 09:10 ~ 12:50 = 23칸 = 230분
+  it('기록 공백(분): 지난 날짜는 06:00 ~ 24:00 중 기록이 덮지 않은 시간 (결정 #51)', () => {
+    // 손계산 예 (step 문서): 기록이 10:00 ~ 17:00뿐(10:00 ~ 16:50 칸 42개) → 06~10시 240분 + 17~24시 420분 = 660분
+    const day = Array.from({ length: 42 }, (_, i) => clusters(at('10:00:30') + i * 10 * MIN, item('shop', 'ok', 0.5)));
+    expect(buildDailySummary(DAY, day, NAMES, TARGET_WAIT, PAST).gapMin).toBe(660);
+    // DAY_RECORDS: 기록 있는 칸 8개(10:00 ~ 10:40, 11:10 ~ 11:30, 11:20 칸은 2건이어도 1칸) = 80분 → 1080 − 80 = 1000
+    expect(buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT, PAST).gapMin).toBe(1000);
+    // 09:00 · 13:00 두 칸뿐 → 1080 − 20 = 1060
     const far = [clusters(at('09:00:00'), item('shop', 'ok', 0.5)), clusters(at('13:00:00'), item('shop', 'ok', 0.5))];
-    expect(buildDailySummary(DAY, far, NAMES, TARGET_WAIT).gapMin).toBe(230);
+    expect(buildDailySummary(DAY, far, NAMES, TARGET_WAIT, PAST).gapMin).toBe(1060);
+    // 06:00 전 칸(05:50)은 세지 않는다 → 06:00 칸 하나만 덮음 = 1070
+    const early = [clusters(at('05:50:00'), item('shop', 'ok', 0.5)), clusters(at('06:00:20'), item('shop', 'ok', 0.5))];
+    expect(buildDailySummary(DAY, early, NAMES, TARGET_WAIT, PAST).gapMin).toBe(1070);
   });
 
-  it('VOC 합계: 최근 1시간 건수(voc1h)를 시(時)마다 마지막 기록에서 한 번씩만 뽑아 더한다', () => {
+  it('기록 공백(분): 오늘이면 06:00 ~ 지금까지만 센다 (결정 #51)', () => {
+    // 지금 11:35: 06:00 ~ 11:35 = 335분. 덮은 시간 = 7칸 × 10 + 11:30 칸 중 지금까지 5분 = 75 → 260
+    expect(buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT, at('11:35:00')).gapMin).toBe(260);
+    // 지금 13:00: 06:00 ~ 13:00 = 420분 − 80 = 340 (마지막 기록 뒤 11:40 ~ 13:00 80분도 공백)
+    expect(buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT, at('13:00:00')).gapMin).toBe(340);
+    // 06:00 전이면 셀 시간이 없다 → 0
+    expect(buildDailySummary(DAY, [clusters(at('05:00:00'), item('shop', 'ok', 0.5))], NAMES, TARGET_WAIT, at('05:30:00')).gapMin).toBe(0);
+  });
+
+  it('VOC 합계: 시(時)마다 그 시의 마지막 표본의 voc1h를 더한다 (결정 #49, 6칸 조건 없음)', () => {
     const v = (hms: string, voc1h: number) => clusters(at(hms), item('gT1E', 'ok', 0.5, 10, voc1h));
-    // 9시대 마지막 09:50 → 3, 10시대 마지막 10:50 → 5 (10:00의 4는 09:50 표본과 50분 겹치므로 세지 않음), 12시대 12:50 → 7
+    // 손계산 예 (step 문서): 10:50 · 11:40 · 12:50 표본 → 세 시 모두 더함 5 + 2 + 7 = 14 (예전에는 11:40이 10:50과 50분이라 빠졌다)
+    const ex = [v('10:50:20', 5), v('11:40:20', 2), v('12:50:20', 7)];
+    const c = cluster(buildDailySummary(DAY, ex, NAMES, TARGET_WAIT, PAST), 'gT1E');
+    expect(c.vocTotal).toBe(14);
+    // 06 ~ 23시 18시간 중 표본 있는 시 3개 → 빠짐 15시간
+    expect(c.vocMissingHours).toBe(15);
+    // 같은 시 안에서는 마지막 표본만: 9시 09:50 → 3, 10시 10:00(4) · 10:50(5) 중 5, 12시 7 → 15
     const base = [v('09:50:20', 3), v('10:00:20', 4), v('10:50:20', 5), v('12:50:20', 7)];
-    expect(cluster(buildDailySummary(DAY, base, NAMES, TARGET_WAIT), 'gT1E').vocTotal).toBe(15);
-    // 11시대 기록이 11:20뿐이면 10:50 표본과 30분 겹친다 → 건너뛴다 (겹쳐 세지 않음)
+    expect(cluster(buildDailySummary(DAY, base, NAMES, TARGET_WAIT, PAST), 'gT1E').vocTotal).toBe(15);
+    // 11시대 표본이 11:20뿐이어도 더한다 (예전에는 10:50과 30분이라 건너뛰어 15였다) → 17
     const overlap = [...base.slice(0, 3), v('11:20:20', 2), base[3]!];
-    expect(cluster(buildDailySummary(DAY, overlap, NAMES, TARGET_WAIT), 'gT1E').vocTotal).toBe(15);
-    // 11:50에 기록이 있으면 10:50에서 60분 떨어져 있으므로 더한다
-    const hourly = [...base.slice(0, 3), v('11:50:20', 2), base[3]!];
-    expect(cluster(buildDailySummary(DAY, hourly, NAMES, TARGET_WAIT), 'gT1E').vocTotal).toBe(17);
+    expect(cluster(buildDailySummary(DAY, overlap, NAMES, TARGET_WAIT, PAST), 'gT1E').vocTotal).toBe(17);
+  });
+
+  it('VOC 빠진 시간: 오늘이면 06시 ~ 지금이 속한 시까지 중 표본이 없는 시 (0건으로 세지 않음)', () => {
+    const v = (hms: string, voc1h: number) => clusters(at(hms), item('gT1E', 'ok', 0.5, 10, voc1h));
+    // 지금 12:55 → 06 ~ 12시 7시간, 표본 10 · 11 · 12시 → 빠짐 4 (06 · 07 · 08 · 09시)
+    const recs = [v('10:50:20', 5), v('11:40:20', 2), v('12:50:20', 7)];
+    expect(cluster(buildDailySummary(DAY, recs, NAMES, TARGET_WAIT, at('12:55:00')), 'gT1E')).toMatchObject({ vocTotal: 14, vocMissingHours: 4 });
+    // 06시 전 표본(05:50)은 더하되 빠진 시간 계산 범위에는 들지 않는다
+    const early = [v('05:50:20', 1), v('06:10:20', 2)];
+    expect(cluster(buildDailySummary(DAY, early, NAMES, TARGET_WAIT, at('06:30:00')), 'gT1E')).toMatchObject({ vocTotal: 3, vocMissingHours: 0 });
   });
 
   it('다른 날짜의 clusters · insight 기록은 세지 않는다 (KST 자정 기준)', () => {
@@ -126,10 +159,11 @@ describe('buildDailySummary', () => {
       clusters(at('00:00:00', '2026-12-15'), item('gT1E', 'jam', 4)),
       insight(at('00:00:00', '2026-12-15'), '내일 문장'),
     ];
-    const s = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT);
+    const s = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT, PAST);
     expect(cluster(s, 'gT1E')).toMatchObject({ jamMin: 10, jamSpans: [[iso('00:00:00'), iso('00:10:00')]], worst: { ratio: 2.5 } });
     expect(s.headlines).toEqual([{ at: iso('00:01:00'), text: '오늘 문장' }]);
-    expect(s.gapMin).toBe(0);
+    // 결정 #51: 공백은 06:00 ~ 24:00으로 센다. 00:00 칸은 그 앞이라 덮는 시간이 없다 → 1080 (예전 기준은 0)
+    expect(s.gapMin).toBe(1080);
   });
 
   it('헤드라인: 시간순, 바로 앞과 같은 문장은 뺀다 (떨어져서 다시 나온 것은 남긴다)', () => {
@@ -140,7 +174,7 @@ describe('buildDailySummary', () => {
       insight(at('10:30:00'), 'T1 인도장 동 정체'),
       insight(at('10:40:00'), '전 구간 원활'),
     ];
-    expect(buildDailySummary(DAY, recs, NAMES, TARGET_WAIT).headlines).toEqual([
+    expect(buildDailySummary(DAY, recs, NAMES, TARGET_WAIT, PAST).headlines).toEqual([
       { at: iso('10:00:00'), text: '전 구간 원활' },
       { at: iso('10:20:00'), text: 'T1 인도장 동 정체' },
       { at: iso('10:40:00'), text: '전 구간 원활' },
@@ -162,7 +196,7 @@ describe('buildDailySummary', () => {
       forecast(at('23:01:00'), at('00:00:00', '2026-12-15'), 50),
       actual(at('00:30:40', '2026-12-15'), at('00:00:00', '2026-12-15'), 10),
     ];
-    const a = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT).accuracy!;
+    const a = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT, PAST).accuracy!;
     // 결정 #58: 비교 구간 3개 < 최소 6개 → 비율은 모두 null, 표본 수는 그대로 (예전에는 h1 · h2 오차 0.2를 냈다)
     expect(a.n).toBe(3);
     expect([a.nH1, a.nH2]).toEqual([2, 1]);
@@ -183,7 +217,7 @@ describe('buildDailySummary', () => {
       const b = at('10:00:00') + i * 30 * MIN;
       return [forecast(b - 59 * MIN, b, 12), actual(b + 31 * MIN, b, 10)];
     });
-    const a = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT).accuracy!;
+    const a = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT, PAST).accuracy!;
     expect(a.n).toBe(6);
     expect(a.arrivalsWape.h1).toBeCloseTo(0.2);
     expect(a.arrivalsWape.h2).toBeNull();
@@ -197,19 +231,19 @@ describe('buildDailySummary', () => {
       const f = forecast(b - 59 * MIN, b, 10, i === 0 ? 45 : 3) as Extract<HistoryRecord, { kind: 'forecast' }>;
       return [target === undefined ? f : { ...f, targetWaitMin: target }, actual(b + 31 * MIN, b, 10, i === 0 ? 30 : 5)];
     });
-    const recorded = buildDailySummary(DAY, make(20), NAMES, TARGET_WAIT).accuracy!;
+    const recorded = buildDailySummary(DAY, make(20), NAMES, TARGET_WAIT, PAST).accuracy!;
     expect(recorded.jamPrecision).toBe(0);
     expect(recorded.targetFromSettings).toBe(false);
     // 옛 기록 → 지금 설정 10분: 예고 45 > 20, 실제 30 > 20 → 적중
-    const old = buildDailySummary(DAY, make(undefined), NAMES, TARGET_WAIT).accuracy!;
+    const old = buildDailySummary(DAY, make(undefined), NAMES, TARGET_WAIT, PAST).accuracy!;
     expect(old.jamPrecision).toBe(1);
     expect(old.targetFromSettings).toBe(true);
   });
 
   it('비교할 구간이 하나도 없으면 accuracy는 null (0%로 보이지 않게)', () => {
-    expect(buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT).accuracy).toBeNull();
+    expect(buildDailySummary(DAY, DAY_RECORDS, NAMES, TARGET_WAIT, PAST).accuracy).toBeNull();
     // 예측만 있고 실제 값이 없는 경우
-    expect(buildDailySummary(DAY, [forecast(at('09:01:00'), at('10:00:00'), 12)], NAMES, TARGET_WAIT).accuracy).toBeNull();
+    expect(buildDailySummary(DAY, [forecast(at('09:01:00'), at('10:00:00'), 12)], NAMES, TARGET_WAIT, PAST).accuracy).toBeNull();
   });
 
   it('합계: 정체가 있었던 구간 수 · 구간별 정체 시간의 합 · 구간별 VOC의 합 (화면이 다시 더하지 않게 서버가 준다)', () => {
@@ -218,15 +252,17 @@ describe('buildDailySummary', () => {
       clusters(at('10:00:10'), item('gT1E', 'jam', 2.1, 42, 1), item('s2g', 'ok', 0.5, 10, 0), item('tcenter', 'warn', 1.2, 24, 9)),
       clusters(at('10:10:10'), item('gT1E', 'jam', 2.3, 46, 3), item('s2g', 'jam', 2.2, 44, 2), item('tcenter', 'warn', 1.2, 24, 4)),
     ];
-    const s = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT);
-    expect(s.totals).toEqual({ jamClusters: 2, jamMin: 30, vocTotal: 9 });
+    const s = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT, PAST);
+    // vocMissingHours(결정 #49): 06 ~ 23시 18시간 중 구간 기록이 하나라도 있는 시 1개(10시) → 17
+    expect(s.totals).toEqual({ jamClusters: 2, jamMin: 30, vocTotal: 9, vocMissingHours: 17 });
     expect(s.totals.jamMin).toBe(s.clusters.reduce((n, c) => n + c.jamMin, 0));
-    expect(buildDailySummary(DAY, [], NAMES, TARGET_WAIT).totals).toEqual({ jamClusters: 0, jamMin: 0, vocTotal: 0 });
+    expect(buildDailySummary(DAY, [], NAMES, TARGET_WAIT, PAST).totals).toEqual({ jamClusters: 0, jamMin: 0, vocTotal: 0, vocMissingHours: 18 });
   });
 
   it('기록이 하나도 없어도 빈 요약을 돌려준다 (404 판단은 라우트 몫)', () => {
-    const s = buildDailySummary(DAY, [], NAMES, TARGET_WAIT);
-    expect(s).toMatchObject({ date: DAY, headlines: [], accuracy: null, gapMin: 0 });
+    const s = buildDailySummary(DAY, [], NAMES, TARGET_WAIT, PAST);
+    // 결정 #51: 기록이 없으면 06:00 ~ 24:00 전부 공백 (예전 기준은 0)
+    expect(s).toMatchObject({ date: DAY, headlines: [], accuracy: null, gapMin: 1080 });
     expect(s.clusters).toHaveLength(CLUSTERS.length);
   });
 });
@@ -259,7 +295,8 @@ describe('GET /api/summary · /api/summary/days', () => {
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.date).toBe(DAY);
-    expect(body.gapMin).toBe(20);
+    // 결정 #51: 오늘(지금 12:00) → 06:00 ~ 12:00 360분 − 기록 칸 8개 80분 = 280 (예전 기준 20)
+    expect(body.gapMin).toBe(280);
     expect(body.clusters.find((c: { id: string }) => c.id === 'gT1E').jamMin).toBe(40);
   });
 

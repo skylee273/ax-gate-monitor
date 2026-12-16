@@ -453,6 +453,8 @@ export class Engine extends EventEmitter {
     const snap = aggregate({
       store: this.store, vocs: this.vocs, liveProfile, baseline: this.baseline, settings, now,
       flightsToday: this.flightsToday?.rows ?? null,
+      // 테스트용 가짜 설정 저장소에는 warnings가 없을 수 있다
+      settingsWarnings: this.cfg.settings.warnings?.() ?? [],
       events: [], insight: this.currentInsight(now),
       collector: {
         lastPollAt: this.lastPollAt ? new Date(this.lastPollAt).toISOString() : null,

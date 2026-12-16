@@ -41,7 +41,8 @@
     {
       "step": 6,
       "name": "summary-settings-server",
-      "status": "pending"
+      "status": "completed",
+      "summary": "처리: #48 #49 #51 #53 (전부, #50은 step 3). 타입(shared/types.ts): DailySummary.clusters[]에 worstNote('no-record'|'no-dwell'|null, worst 있으면 null) · vocMissingHours(06시~끝 중 그 구간 표본 없는 시 수), totals.vocMissingHours(06시~끝 중 구간 기록이 하나도 없는 시 수 — 구간 합 아님), Snapshot.settingsWarnings: string[], SettingsResponse = Settings & {settingsWarnings}. 서버: buildDailySummary(date, records, names, targetWaitMin, now) — now 인자 추가(라우트가 engine.now() = 시뮬레이터 시각 전달, 날짜 넘어가도 동작). #49 VOC는 시마다 마지막 표본 voc1h를 모두 더함(6칸 조건 제거, 손계산 10:50·11:40·12:50 → 14). #51 gapMin = [06:00, 오늘이면 now · 지난 날짜면 24:00) 중 기록 10분 칸이 덮지 않은 분(오늘 마지막 칸은 now까지, 06시 전 칸 제외; 손계산 10:00~17:00만 → 660, 기록 없는 지난 날 1080). #53 settings.ts: repairSettings(raw) 순수 함수 — 스키마 따라 항목별로 범위 밖·형식 틀림은 기본값, 모르는 항목은 버림, 빠진 항목은 경고 없이 기본값; 주의≥정체면 경계 둘 다 기본값 + 'thresholds'; JSON 깨짐·객체 아님은 전체 기본값 + '(전체)'. SettingsStore.warnings(), 저장 성공 시 비움. console.warn은 항목 경로만(값 없음). GET·PUT /api/settings 응답에 settingsWarnings(PUT 요청의 이 필드는 zod가 버려 파일에 안 씀), 스냅샷은 AggregateInput.settingsWarnings(엔진이 settings.warnings?.() 전달). 웹(step 7 몫): 아직 새 필드 안 씀 — worstNote 문구('기록 없음'/'체류 빌 없음'), vocMissingHours('N시간 표본 빠짐'), gapMin이 이제 06시부터라 지난 날·오늘 값이 커짐(문구 '06시부터' 표시 필요), settingsWarnings 알림(스냅샷 또는 getSettings — api.ts는 아직 Settings 타입). dev fixture에 worstNote·vocMissingHours 0·settingsWarnings [] 최소로 채움(fixture gapMin 표본값은 옛 기준 그대로). npm test 972 통과, typecheck · build 통과, backtest 도착 24.5% · 수령 19.4% 그대로. mock 수동 확인(4193/4093, 범위 밖·모르는 항목 든 설정 파일) 응답·스냅샷 경고 경로 확인, 로그에 값 없음. 편차 4건 spec-deviation, prepare.py 실행(위험 경로 settings.ts · types.ts · guard.ts 3개)."
     },
     {
       "step": 7,

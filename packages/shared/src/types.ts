@@ -422,6 +422,11 @@ export interface Snapshot {
   /** 인도장 예측. 계산하지 못했으면 null */
   forecast: Forecast | null;
   settings: Settings;
+  /**
+   * 서버가 기동할 때 읽은 설정 파일에서 기본값으로 바꾸거나 버린 항목 경로 (결정 #53, 예: 'gates.T1W.counters', 모르는 항목 'oldThing',
+   * 파일 전체를 못 읽었으면 '(전체)'). 값은 싣지 않는다. 설정을 저장하면 비워진다. 비어 있으면 알릴 것 없음
+   */
+  settingsWarnings: string[];
 }
 
 /**
@@ -436,22 +441,33 @@ export interface DailySummary {
     id: ClusterId; name: string;
     /** 주의 · 정체였던 시간(분). 10분 간격 기록 수 × 10 (기록이 없던 시간은 세지 않으므로 실제보다 짧을 수 있다) */
     warnMin: number; jamMin: number;
-    /** 가장 나빴던(SLA 대비 비율이 가장 높았던) 기록의 시각과 그때의 평균 체류 · 비율. 기록이 없거나 비율이 줄곧 0이면 null */
+    /** 가장 나빴던(SLA 대비 비율이 가장 높았던) 기록의 시각과 그때의 평균 체류 · 비율. 기록이 없거나 비율이 줄곧 0이면 null (이유는 worstNote) */
     worst: { at: string; avgDwellMin: number; ratio: number } | null;
+    /**
+     * worst가 null인 이유 (결정 #48): 'no-record' = 그날 이 구간 기록이 없음, 'no-dwell' = 기록은 있으나 체류 빌이 줄곧 0(비율 0).
+     * worst가 있으면 null
+     */
+    worstNote: 'no-record' | 'no-dwell' | null;
     /** 정체 구간 [시작, 끝] 목록 (ISO). 10분 칸 경계 시각이고, 기록이 빈 칸을 사이에 둔 정체는 잇지 않는다 */
     jamSpans: [string, string][];
     /**
-     * 그날 이 구간에 연결된 VOC 건수 (근사값). 기록의 "최근 1시간 건수"를 1시간 간격으로 뽑아 더한 것이라
-     * 표본 사이가 1시간보다 벌어진 때(기록 공백, 하루의 마지막 몇 분)의 VOC는 빠지고, 첫 표본에는 전날 끝의 몇 분이 섞일 수 있다
+     * 그날 이 구간에 연결된 VOC 건수 (근사값, 결정 #49). 시(KST)마다 그 시의 마지막 기록의 "최근 1시간 건수"를 더한 것이라
+     * 표본 사이가 1시간보다 벌어지면 그 사이 VOC는 빠지고, 1시간보다 가까우면 겹쳐 두 번 세질 수 있다. 첫 표본에는 전날 끝의 몇 분이 섞일 수 있다
      */
     vocTotal: number;
+    /**
+     * VOC 표본이 없어 합계에서 빠진 시간 수 (결정 #49). 06시부터 끝(오늘이면 지금이 속한 시, 지난 날짜면 23시)까지의 시 중
+     * 이 구간 표본이 하나도 없는 시의 수. 그 시는 0건이 아니라 "알 수 없음"이다
+     */
+    vocMissingHours: number;
   }[];
   /**
    * 구간 값을 더한 합계 (화면이 다시 더하지 않도록 서버가 함께 준다).
    * jamClusters = 정체 시간이 있었던 구간 수, jamMin = 구간별 정체 시간의 합(여러 구간이 같은 시각에 정체였으면 겹쳐 더해진다),
-   * vocTotal = 구간별 VOC 건수의 합 (근사값: 위 설명 참고. 구간에 연결되지 않은 VOC는 들어 있지 않다)
+   * vocTotal = 구간별 VOC 건수의 합 (근사값: 위 설명 참고. 구간에 연결되지 않은 VOC는 들어 있지 않다),
+   * vocMissingHours = 06시 ~ 끝까지의 시 중 구간 기록이 하나도 없는 시의 수 (그 시의 VOC는 합계에 빠져 있다 — 결정 #49)
    */
-  totals: { jamClusters: number; jamMin: number; vocTotal: number };
+  totals: { jamClusters: number; jamMin: number; vocTotal: number; vocMissingHours: number };
   /** 그날의 인사이트 헤드라인 (시간순, 연속 중복 제거). 개인정보 가리기를 거쳐 기록된 제목 */
   headlines: { at: string; text: string }[];
   /**
@@ -461,12 +477,15 @@ export interface DailySummary {
    */
   accuracy: AccuracySummary | null;
   /**
-   * 이력이 비어 있는 시간(분): 그날 첫 기록과 마지막 기록 사이에 구간 기록이 없는 10분 칸 수 × 10.
-   * 서버가 꺼져 있던 시간뿐 아니라 수집이 멈춰 있던 시간(오래된 자료라 기록하지 않음)도 포함한다.
-   * 첫 기록 이전 · 마지막 기록 이후는 세지 않는다
+   * 이력이 비어 있는 시간(분, 결정 #51): 06:00부터 끝(오늘이면 지금, 지난 날짜면 24:00)까지 중 구간 기록이 덮지 않은 시간.
+   * 기록 하나가 자기 10분 칸을 덮는다 (오늘의 마지막 칸은 지금까지만). 06:00 전 기록은 세지 않는다.
+   * 서버가 꺼져 있던 시간뿐 아니라 수집이 멈춰 있던 시간(오래된 자료라 기록하지 않음), 첫 기록 전 · 마지막 기록 뒤도 포함한다
    */
   gapMin: number;
 }
+
+/** GET · PUT /api/settings 응답: 설정 + 설정 파일 경고 (Snapshot.settingsWarnings와 같은 값, 결정 #53). PUT 요청의 이 필드는 무시된다 */
+export type SettingsResponse = Settings & { settingsWarnings: string[] };
 
 /** GET /api/meta 응답 */
 export interface ServerMeta {

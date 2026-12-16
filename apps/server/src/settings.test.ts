@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZodError } from 'zod';
 import { DEFAULT_SETTINGS, SETTINGS_RANGE, type Settings } from '@ax/shared';
 import { SettingsStore } from './settings.js';
@@ -82,9 +82,13 @@ describe('SettingsStore.load', () => {
     expect(b.onePack).toEqual({ minSample: 30, mergeMinPerBill: 6.5 });
   });
 
-  it('저장된 원패킹 기준이 범위 밖이면 파일 전체를 버리고 기본값으로 돌아간다 (기존 보정 방식)', async () => {
-    await writeFile(file, JSON.stringify({ ...clone(), targetWaitMin: 15, onePack: { minSample: 4, mergeMinPerBill: 4 } }));
-    expect(await new SettingsStore(file).load()).toEqual(DEFAULT_SETTINGS);
+  it('저장된 원패킹 기준이 범위 밖이면 그 항목만 기본값으로 바꾸고 나머지는 살린다 (결정 #53 — 예전에는 파일 전체를 버렸다)', async () => {
+    await writeFile(file, JSON.stringify({ ...clone(), targetWaitMin: 15, onePack: { minSample: 4, mergeMinPerBill: 6 } }));
+    const store = new SettingsStore(file);
+    const s = await store.load();
+    expect(s.targetWaitMin).toBe(15);
+    expect(s.onePack).toEqual({ minSample: 30, mergeMinPerBill: 6 });
+    expect(store.warnings()).toEqual(['onePack.minSample']);
   });
 
   it('인도장 일부 · 선행시간 일부만 있는 파일도 빠진 부분만 기본값으로 채운다', async () => {
@@ -100,6 +104,111 @@ describe('SettingsStore.load', () => {
     const s = await new SettingsStore(file).load();
     expect(s.gates).not.toBe(DEFAULT_SETTINGS.gates);
     expect(s.gates.T1E).not.toBe(DEFAULT_SETTINGS.gates.T1E);
+  });
+});
+
+describe('SettingsStore.load — 범위 밖 · 모르는 항목 (결정 #53)', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  it('범위 밖 항목만 기본값, 나머지는 살리고 경고에는 항목 경로만 남긴다 (값은 남기지 않음)', async () => {
+    const raw = {
+      ...clone(),
+      sla: { ...DEFAULT_SETTINGS.sla, shop: 33, gCon: 9999 },
+      gates: { ...DEFAULT_SETTINGS.gates, T1W: { counters: 77, perCounterPerHour: 45 } },
+      vocBadgeMin: 2.5,
+      targetWaitMin: 15,
+    };
+    await writeFile(file, JSON.stringify(raw));
+    const store = new SettingsStore(file);
+    const s = await store.load();
+    expect(s.sla.shop).toBe(33);
+    expect(s.sla.gCon).toBe(DEFAULT_SETTINGS.sla.gCon);
+    expect(s.gates.T1W).toEqual({ counters: DEFAULT_SETTINGS.gates.T1W.counters, perCounterPerHour: 45 });
+    expect(s.vocBadgeMin).toBe(DEFAULT_SETTINGS.vocBadgeMin);
+    expect(s.targetWaitMin).toBe(15);
+    expect(store.warnings()).toEqual(['sla.gCon', 'vocBadgeMin', 'gates.T1W.counters']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const logged = warn.mock.calls.flat().map(String).join(' ');
+    for (const p of ['sla.gCon', 'vocBadgeMin', 'gates.T1W.counters']) expect(logged).toContain(p);
+    for (const v of ['9999', '77', '2.5']) expect(logged).not.toContain(v);
+  });
+
+  it('모르는 항목은 버리고 경로를 경고한다 (깊은 곳도)', async () => {
+    await writeFile(file, JSON.stringify({ ...clone(), riskWindowMin: 90, oldThing: 'x', gates: { ...DEFAULT_SETTINGS.gates, XX: { counters: 1 }, T2: { counters: 7, perCounterPerHour: 40, extra: 1 } } }));
+    const store = new SettingsStore(file);
+    const s = await store.load();
+    expect(s.riskWindowMin).toBe(90);
+    expect(s.gates.T2).toEqual({ counters: 7, perCounterPerHour: 40 });
+    expect(s).not.toHaveProperty('oldThing');
+    expect(s.gates).not.toHaveProperty('XX');
+    // 순서: 객체마다 아는 항목(정의 순서, 안쪽 먼저) 다음 모르는 항목
+    expect(store.warnings()).toEqual(['gates.T2.extra', 'gates.XX', 'oldThing']);
+  });
+
+  it('형식이 틀린 항목(숫자 자리에 글자, 객체 자리에 숫자)도 그 항목만 기본값', async () => {
+    await writeFile(file, JSON.stringify({ vocSpikeRatio: '3', pickupLead: 5, riskWindowMin: 90 }));
+    const store = new SettingsStore(file);
+    const s = await store.load();
+    expect(s.vocSpikeRatio).toBe(DEFAULT_SETTINGS.vocSpikeRatio);
+    expect(s.pickupLead).toEqual(DEFAULT_SETTINGS.pickupLead);
+    expect(s.riskWindowMin).toBe(90);
+    expect(store.warnings()).toEqual(['vocSpikeRatio', 'pickupLead']);
+  });
+
+  it('주의 경계 ≥ 정체 경계면 경계 둘을 기본값으로 (항목 경로 thresholds)', async () => {
+    await writeFile(file, JSON.stringify({ thresholds: { warn: 1.8, jam: 1.5 }, targetWaitMin: 15 }));
+    const store = new SettingsStore(file);
+    const s = await store.load();
+    expect(s.thresholds).toEqual(DEFAULT_SETTINGS.thresholds);
+    expect(s.targetWaitMin).toBe(15);
+    expect(store.warnings()).toEqual(['thresholds']);
+  });
+
+  it('빠진 항목은 경고 없이 기본값으로 채운다 (이전 형식 파일). 파일이 없으면 경고 없음', async () => {
+    const a = new SettingsStore(file);
+    await a.load();
+    expect(a.warnings()).toEqual([]);
+    await writeFile(file, JSON.stringify({ vocBadgeMin: 7 }));
+    const b = new SettingsStore(file);
+    await b.load();
+    expect(b.warnings()).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('JSON이 깨졌거나 객체가 아니면 전체 기본값 + 경고 (파일 전체)', async () => {
+    await writeFile(file, '{ "vocBadgeMin": 7');
+    const a = new SettingsStore(file);
+    expect(await a.load()).toEqual(DEFAULT_SETTINGS);
+    expect(a.warnings()).toEqual(['(전체)']);
+    await writeFile(file, '[1, 2]');
+    const b = new SettingsStore(file);
+    expect(await b.load()).toEqual(DEFAULT_SETTINGS);
+    expect(b.warnings()).toEqual(['(전체)']);
+  });
+
+  it('저장에 성공하면 경고를 지운다 (파일이 올바른 값으로 바뀌었으므로)', async () => {
+    await writeFile(file, JSON.stringify({ vocBadgeMin: 0 }));
+    const store = new SettingsStore(file);
+    await store.load();
+    expect(store.warnings()).toEqual(['vocBadgeMin']);
+    await store.save(clone());
+    expect(store.warnings()).toEqual([]);
+  });
+
+  it('저장이 거절되면 경고는 그대로', async () => {
+    await writeFile(file, JSON.stringify({ vocBadgeMin: 0 }));
+    const store = new SettingsStore(file);
+    await store.load();
+    const next = clone();
+    next.vocBadgeMin = 0;
+    await expect(store.save(next)).rejects.toBeInstanceOf(ZodError);
+    expect(store.warnings()).toEqual(['vocBadgeMin']);
   });
 });
 

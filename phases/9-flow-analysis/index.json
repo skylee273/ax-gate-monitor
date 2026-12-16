@@ -1,0 +1,36 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "9-flow-analysis",
+  "steps": [
+    {
+      "step": 0,
+      "name": "flow-data",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "d3-setup",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "flow-tab-timeline",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "sankey-card",
+      "status": "pending"
+    },
+    {
+      "step": 4,
+      "name": "network-card",
+      "status": "pending"
+    },
+    {
+      "step": 5,
+      "name": "flow-polish-docs",
+      "status": "pending"
+    }
+  ]
+}

@@ -106,19 +106,27 @@ const BASE_VOCS: BaselineVoc[] = (() => {
   ];
 })();
 
-function snap(over: { baseline?: Baseline; g2Min?: number; now?: number; flightsToday?: FlightRow[] | null } = {}): Snapshot {
+function snap(over: { baseline?: Baseline; g2Min?: number; now?: number; flightsToday?: FlightRow[] | null; settingsWarnings?: string[] } = {}): Snapshot {
   const store = buildStore(over.g2Min);
   const now = over.now ?? NOW;
   return aggregate({
     store, vocs: buildVocs(store), liveProfile: computeProfile(store, NOW - 8 * 60 * MIN, now, DEFAULT_SETTINGS),
     baseline: over.baseline ?? { source: 'sim-normal', profile: null, vocs: BASE_VOCS },
     flightsToday: over.flightsToday ?? null,
+    ...(over.settingsWarnings ? { settingsWarnings: over.settingsWarnings } : {}),
     settings: DEFAULT_SETTINGS, now, events: [], insight: null,
     collector: { lastPollAt: toIsoKst(now), lagSec: 0, stale: false, staleMin: 0, mode: 'mock', error: null, billsTracked: store.bills.size },
   });
 }
 const NONE: Baseline = { source: 'none', profile: null, vocs: [] };
 const cl = (s: Snapshot, id: string) => s.clusters.find((c) => c.id === id)!;
+
+describe('#53 설정 파일 경고', () => {
+  it('스냅샷 settingsWarnings는 입력 경로 목록 그대로, 없으면 []', () => {
+    expect(snap().settingsWarnings).toEqual([]);
+    expect(snap({ settingsWarnings: ['gates.T1W.counters', 'oldThing'] }).settingsWarnings).toEqual(['gates.T1W.counters', 'oldThing']);
+  });
+});
 
 describe('#6 처리 중 · 체류 빌에서 미인도 · 반입 제외', () => {
   it('kpi.inProcess는 진행 중 빌만 센다: G1 · G2 · T1 · T2 · T3 = 5 (U1 미인도 · R1 반입등록 제외)', () => {
