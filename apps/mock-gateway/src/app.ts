@@ -1,9 +1,17 @@
 /**
  * Mock API Gateway 앱 — docs/api/gateway-spec.md 규격으로 응답하는 시뮬레이터 (listen은 main.ts).
  *
- * 상태: 설정 · 세대(generation) · 적용 시각 · 실황/평시 하루 · 시뮬레이터 시계 기준점.
- * 설정을 적용(PUT /_sim/config)하면 하루를 다시 만들고 시계를 config.start로 되돌린다.
- * 상태는 한 객체로 묶어 한 번에 바꿔 끼우므로, 요청은 예전 하루나 새 하루 중 하나만 본다.
+ * 상태: 설정 · 세대(generation) · 적용 시각 · 만든 날들(실황/평시) · 시뮬레이터 시계 기준점.
+ * 설정을 적용(PUT /_sim/config)하면 날 0을 다시 만들고 시계를 config.start로 되돌린다.
+ * 상태는 한 객체로 묶어 한 번에 바꿔 끼우므로, 요청은 예전 설정이나 새 설정 중 하나만 본다.
+ *
+ * 여러 날(config.days > 1): 시뮬레이터 시각이 자정을 넘으면 다음 날로 이어 간다.
+ * - 날 i는 게으르게 만든다: 시뮬레이터 시각이 그날 0시 − LOOKAHEAD_MS(전날 22:00)를 지난 첫 요청에서 (simDayOptionsOf).
+ *   만든 날은 기간 동안 보관한다(최대 days = 14일). 같은 세대 안에서 날을 덧붙이는 것은 한 요청 안에서 끝난다(await 없음).
+ * - 이벤트 · VOC는 만든 날들을 시각 순으로 이어 붙인 하나의 흐름 → 키셋 커서가 날을 넘어 끊기지 않는다.
+ *   아직 만들지 않은 날의 0시 이후 행은 주지 않는다(frontier) — 나중에 그 날을 만들어도 이미 지나간 커서 뒤에 끼어들지 않게.
+ * - 날이 바뀌어도 generation은 그대로. 기간 끝(시작일 0시 + days일)에 이르면 시뮬레이터 시각이 거기서 멈춘다.
+ * days = 1(기본)이면 날 0 하나뿐이고 frontier가 없어 지금과 같은 응답이다 (자정에 시각이 멈추는 것만 다르다).
  *
  * 시뮬레이터 전용(실제 Gateway에는 없음): profile=normal 쿼리 → 정체 시나리오가 없는 "평시" 하루 (운항 지연도 없음),
  * /_sim/info · /_sim/config.
@@ -12,12 +20,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
-  DEFAULT_SIM_CONFIG, formatDbTime, kstDayStart, parseDbTime, toIsoKst, validateSimConfig, type FlightRow, type Page, type SimConfig,
+  DEFAULT_SIM_CONFIG, formatDbTime, kstDayStart, parseDbTime, simDayOf, toIsoKst, validateSimConfig, weekdayOf, WEEKDAY_LABEL,
+  type FlightRow, type Page, type SaleBillHeader, type SimConfig,
 } from '@ax/shared';
-import { flightsAsOf, scheduleFor, simOptionsOf, simulateDay, type SimResult } from './sim.js';
+import { flightsAsOf, scheduleFor, simDayOptionsOf, simOptionsOf, simulateDay, type SimResult } from './sim.js';
 
 /** 이 시간 이내 행은 아직 반환하지 않음 (지연 커밋 대비) 기본값 */
 const DEFAULT_SAFETY_LAG_MS = 30_000;
+const DAY_MS = 86_400_000;
+/** 다음 날을 미리 만드는 시간: 시뮬레이터 시각이 다음 날 0시 − 2시간(전날 22:00)을 지나면 만든다 */
+const LOOKAHEAD_MS = 2 * 3_600_000;
 
 export interface CreateAppOptions {
   config: SimConfig;
@@ -33,16 +45,39 @@ export interface CreateAppOptions {
   log?: (msg: string) => void;
 }
 
-/** 한 번에 바꿔 끼우는 시뮬레이터 상태 */
+type Row<T> = { t: number; row: T };
+type Profile = 'live' | 'normal';
+
+/** 만든 날 하나 (날 i) */
+interface SimDay {
+  index: number;
+  /** 그날 0시 (KST) */
+  dayMs: number;
+  /** 그날 실황 시드 (운항편 재현용) */
+  seed: number;
+  live: SimResult;
+  normal: SimResult;
+}
+
+/** 만든 날들을 시각 순으로 이어 붙인 흐름 (프로필별) */
+interface Stream {
+  events: Row<SimResult['events'][number]['row']>[];
+  vocs: Row<SimResult['vocs'][number]['row']>[];
+}
+
+/** 한 번에 바꿔 끼우는 시뮬레이터 상태. days · streams는 같은 세대 안에서 날을 덧붙일 때만 바뀐다 */
 interface SimState {
   config: SimConfig;
   generation: number;
   /** 적용(또는 기동) 실제 시각 */
   appliedAt: number;
-  /** 시뮬레이션 날짜 0시 (KST) */
+  /** 시작일 0시 (KST) */
   day0: number;
-  live: SimResult;
-  normal: SimResult;
+  /** 기간 끝 = 시작일 0시 + days일. 시뮬레이터 시각은 여기서 멈춘다 */
+  endMs: number;
+  /** 만든 날 (날 0부터 빠짐없이) */
+  days: SimDay[];
+  streams: Record<Profile, Stream>;
   seedFor: (dayMs: number) => number;
   /** 적용 순간의 시뮬레이터 시각 (= day0 + config.start) */
   simAnchor: number;
@@ -50,6 +85,25 @@ interface SimState {
 }
 
 const hmMs = (hm: string) => (+hm.slice(0, 2) * 60 + +hm.slice(3, 5)) * 60_000;
+
+/** 정렬된 두 흐름을 (t, 보조키) 순으로 합친다. 앞 흐름의 끝이 뒤 흐름의 처음보다 앞서면(보통) 그냥 이어 붙인다 */
+function mergeRows<T>(a: Row<T>[], b: Row<T>[], sub: (r: T) => string): Row<T>[] {
+  const before = (x: Row<T>, y: Row<T>) => x.t < y.t || (x.t === y.t && sub(x.row) < sub(y.row));
+  if (!a.length) return b;
+  if (!b.length || before(a[a.length - 1], b[0])) return a.concat(b);
+  const out: Row<T>[] = [];
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length) out.push(before(b[j], a[i]) ? b[j++] : a[i++]);
+  while (i < a.length) out.push(a[i++]);
+  while (j < b.length) out.push(b[j++]);
+  return out;
+}
+
+const totalsOf = (rs: SimResult[]) => ({
+  bills: rs.reduce((n, r) => n + r.bills, 0),
+  events: rs.reduce((n, r) => n + r.events.length, 0),
+  voc: rs.reduce((n, r) => n + r.vocs.length, 0),
+});
 
 /** 환경변수 SIM_DATE(YYYY-MM-DD 또는 YYYYMMDD) · SIM_START · SIM_SPEED를 기본값에 덮는다. 빈 값은 없음. 검사 실패면 경고 1줄과 기본값 */
 export function configFromEnv(env: Record<string, string | undefined>, warn: (msg: string) => void = console.warn): SimConfig {
@@ -94,38 +148,104 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
   /** 날짜가 null일 때 쓰는 날: Mock Gateway를 띄운 날 (KST) */
   const bootDay = kstDayStart(clock());
 
+  /** 날 i를 만든다. 메모리는 힙 사용량 차이로 대강 잰다 (GC 시점에 따라 흔들린다) */
+  function makeDay(config: SimConfig, generation: number, day0: number, i: number): SimDay {
+    const t0 = performance.now();
+    const h0 = process.memoryUsage().heapUsed;
+    const d = simDayOptionsOf(config, day0, i);
+    const live = simulateDay(d.dayMs, d.live);
+    const normal = simulateDay(d.dayMs, d.normal);
+    const heap = process.memoryUsage().heapUsed;
+    const mb = (b: number) => (b / 1_048_576).toFixed(1);
+    log(
+      `[sim] #${generation} 날 ${i + 1}/${config.days} ${formatDbTime(d.dayMs, 8)}(${WEEKDAY_LABEL[weekdayOf(d.dayMs)]}) ×${d.live.scale} ` +
+        `bills=${live.bills} events=${live.events.length} voc=${live.vocs.length} (normal bills=${normal.bills}) ` +
+        `in ${Math.round(performance.now() - t0)}ms · 힙 +${mb(heap - h0)}MB (총 ${mb(heap)}MB)` +
+        (i === 0 ? ` · start ${config.start} ×${config.speed}` : ''),
+    );
+    return { index: i, dayMs: d.dayMs, seed: d.seed, live, normal };
+  }
+
   function build(config: SimConfig, generation: number): SimState {
     const now = clock();
     const day0 = config.date ? parseDbTime(config.date) : bootDay;
-    const t0 = performance.now();
-    const o = simOptionsOf(config);
-    const live = simulateDay(day0, o.live);
-    const normal = simulateDay(day0, o.normal);
-    log(
-      `[sim] #${generation} ${formatDbTime(day0, 8)} bills=${live.bills} events=${live.events.length} voc=${live.vocs.length} ` +
-        `(normal bills=${normal.bills}) in ${Math.round(performance.now() - t0)}ms · start ${config.start} ×${config.speed}`,
-    );
-    return { config, generation, appliedAt: now, day0, live, normal, seedFor: o.seedFor, simAnchor: day0 + hmMs(config.start), realAnchor: now };
+    const d0 = makeDay(config, generation, day0, 0);
+    const streams: Record<Profile, Stream> = {
+      live: { events: d0.live.events, vocs: d0.live.vocs },
+      normal: { events: d0.normal.events, vocs: d0.normal.vocs },
+    };
+    return {
+      config, generation, appliedAt: now, day0, endMs: simDayOf(config, day0, day0).endMs, days: [d0], streams,
+      seedFor: simOptionsOf(config).seedFor, simAnchor: day0 + hmMs(config.start), realAnchor: now,
+    };
   }
 
   let state = build(opts.config, 1);
 
-  const simNowOf = (s: SimState) => s.simAnchor + (clock() - s.realAnchor) * s.config.speed;
-  const view = (s: SimState) => ({
-    config: s.config,
-    defaults: DEFAULT_SIM_CONFIG,
-    generation: s.generation,
-    appliedAt: toIsoKst(s.appliedAt),
-    day: formatDbTime(s.day0, 8),
-    simNow: toIsoKst(simNowOf(s)),
-    totals: { bills: s.live.bills, events: s.live.events.length, voc: s.live.vocs.length },
-  });
+  /** 시뮬레이터 시각 — 기간 끝에서 멈춘다 */
+  const simNowOf = (s: SimState) => Math.min(s.simAnchor + (clock() - s.realAnchor) * s.config.speed, s.endMs);
+
+  /** 시뮬레이터 시각 + LOOKAHEAD_MS까지의 날(기간 안)을 만들어 덧붙인다. 요청마다 처음에 부른다 */
+  function ensureDays(s: SimState): SimState {
+    const want = Math.min(s.config.days - 1, simDayOf(s.config, simNowOf(s) + LOOKAHEAD_MS, s.day0).index);
+    while (s.days.length - 1 < want) {
+      const d = makeDay(s.config, s.generation, s.day0, s.days.length);
+      s.days.push(d);
+      for (const p of ['live', 'normal'] as const) {
+        s.streams[p] = {
+          events: mergeRows(s.streams[p].events, d[p].events, (r) => r.BILL_NO),
+          vocs: mergeRows(s.streams[p].vocs, d[p].vocs, (r) => r.VOC_NO),
+        };
+      }
+    }
+    return s;
+  }
+  /** 지금 상태 (필요한 날을 만든 뒤) */
+  const current = () => ensureDays(state);
+
+  /** 아직 만들지 않은 첫 날의 0시 직전(행은 이 시각까지). 다 만들었으면 Infinity */
+  const frontierOf = (s: SimState) => (s.days.length < s.config.days ? s.day0 + s.days.length * DAY_MS - 1 : Infinity);
+
+  /** 진행 중인 날 (기간 끝이면 마지막 날) */
+  const todayOf = (s: SimState) => {
+    const r = simDayOf(s.config, simNowOf(s), s.day0);
+    const index = Math.min(r.index, s.config.days - 1);
+    return { index, ended: r.ended, day: s.days[index] ?? s.days[s.days.length - 1] };
+  };
+
+  /** 여러 날 필드: dayIndex · days · ended · day(진행 중인 날) · totals(만든 날 합계, 실황) · today(진행 중인 날, 실황) */
+  const dayFields = (s: SimState) => {
+    const t = todayOf(s);
+    return {
+      day: formatDbTime(t.day.dayMs, 8), dayIndex: t.index, days: s.config.days, ended: t.ended,
+      totals: totalsOf(s.days.map((d) => d.live)), today: totalsOf([t.day.live]),
+    };
+  };
+
+  const view = (s: SimState) => {
+    const f = dayFields(s);
+    return {
+      config: s.config,
+      defaults: DEFAULT_SIM_CONFIG,
+      generation: s.generation,
+      appliedAt: toIsoKst(s.appliedAt),
+      day: f.day,
+      simNow: toIsoKst(simNowOf(s)),
+      totals: f.totals,
+      dayIndex: f.dayIndex,
+      days: f.days,
+      ended: f.ended,
+      today: f.today,
+    };
+  };
 
   const app = Fastify({ logger: false });
   const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const dec = <T,>(s: string): T => JSON.parse(Buffer.from(s, 'base64url').toString());
-  const dataset = (s: SimState, q: { profile?: string }): SimResult => (q.profile === 'normal' ? s.normal : s.live);
-  const horizon = (s: SimState, q: { profile?: string }) => (q.profile === 'normal' ? Infinity : simNowOf(s) - safetyLag);
+  const profileOf = (q: { profile?: string }): Profile => (q.profile === 'normal' ? 'normal' : 'live');
+  /** 이 시각까지의 행만 준다: 실황은 시뮬레이터 시각 − 안전 지연, 평시는 제한 없음. 둘 다 아직 만들지 않은 날 0시 전까지 */
+  const horizon = (s: SimState, q: { profile?: string }) =>
+    Math.min(q.profile === 'normal' ? Infinity : simNowOf(s) - safetyLag, frontierOf(s));
 
   /** (키, 보조키) 기준 키셋 페이지네이션 — 실제 Gateway의 WHERE (CHG_HIST_TM, BILL_NO) > (:t, :k) 와 동일 */
   function keyset<T>(
@@ -159,55 +279,73 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
     reply.status(err.statusCode ?? 500).send({ code: err.statusCode === 400 ? 'BAD_REQUEST' : 'INTERNAL', message: err.message });
   });
 
-  app.get('/health', async () => ({ ok: true, simNow: toIsoKst(simNowOf(state)) }));
+  app.get('/health', async () => ({ ok: true, simNow: toIsoKst(simNowOf(current())) }));
 
   app.get<{ Querystring: { from?: string; cursor?: string; limit?: string; profile?: string } }>('/v1/bond/bill-loc-hist', async (req) => {
-    const s = state;
-    return keyset(s, dataset(s, req.query).events, (r) => [r.CHG_HIST_TM, r.BILL_NO], req.query, horizon(s, req.query));
+    const s = current();
+    return keyset(s, s.streams[profileOf(req.query)].events, (r) => [r.CHG_HIST_TM, r.BILL_NO], req.query, horizon(s, req.query));
   });
 
+  /** 헤더: 만든 날 모두에서 찾는다 */
   app.post<{ Body: { billNos: string[] }; Querystring: { profile?: string } }>('/v1/sales/bill-headers', async (req) => {
+    const s = current();
     const nos = (req.body?.billNos ?? []).slice(0, 500);
-    const h = dataset(state, req.query).headers;
-    return nos.map((n) => h.get(n)).filter(Boolean);
+    const p = profileOf(req.query);
+    const find = (n: string): SaleBillHeader | undefined => {
+      for (const d of s.days) {
+        const h = d[p].headers.get(n);
+        if (h) return h;
+      }
+      return undefined;
+    };
+    return nos.map(find).filter(Boolean);
   });
 
   app.get<{ Querystring: { from?: string; cursor?: string; limit?: string; profile?: string } }>('/v1/voc', async (req) => {
-    const s = state;
-    return keyset(s, dataset(s, req.query).vocs, (r) => [r.RCPT_DTTM, r.VOC_NO], req.query, horizon(s, req.query));
+    const s = current();
+    return keyset(s, s.streams[profileOf(req.query)].vocs, (r) => [r.RCPT_DTTM, r.VOC_NO], req.query, horizon(s, req.query));
   });
 
-  /** 운항 정보: 하루 전체, 페이지 없음. 당일은 시뮬레이션 운항편, 다른 날짜는 설정 시드(없으면 날짜 시드) · 지연 비율의 스케줄 */
+  /**
+   * 운항 정보: 하루 전체, 페이지 없음. 만든 날은 그날 시뮬레이션 운항편,
+   * 기간 안의 아직 만들지 않은 날은 그날 시드(simDayOptionsOf)의 스케줄(만든 뒤와 같은 편 목록),
+   * 기간 밖 날짜는 설정 시드(없으면 날짜 시드) · 지연 비율의 스케줄
+   */
   app.get<{ Querystring: { date?: string; profile?: string } }>('/v1/flights', async (req): Promise<FlightRow[]> => {
-    const s = state;
+    const s = current();
     const { date } = req.query;
     if (!date || !/^\d{8}$/.test(date)) throw Object.assign(new Error('date(YYYYMMDD)가 필요합니다'), { statusCode: 400 });
     const dayMs = parseDbTime(date);
-    const rows = date === formatDbTime(s.day0, 8)
-      ? dataset(s, req.query).flights
-      : scheduleFor(dayMs, s.seedFor(dayMs), { flightDelayRate: s.config.flightDelayRate });
+    const made = s.days.find((d) => formatDbTime(d.dayMs, 8) === date);
+    const i = Math.round((kstDayStart(dayMs) - s.day0) / DAY_MS);
+    const rows = made
+      ? made[profileOf(req.query)].flights
+      : scheduleFor(dayMs, i >= 0 && i < s.config.days ? simDayOptionsOf(s.config, s.day0, i).seed : s.seedFor(dayMs), {
+        flightDelayRate: s.config.flightDelayRate,
+      });
     // 상태는 시뮬레이터 현재 시각 기준 (출발시각이 지났으면 DEP). 평시 프로필은 지연 없는 스케줄
     return flightsAsOf(rows, simNowOf(s), { noDelay: req.query.profile === 'normal' });
   });
 
   /** 시뮬레이터 상태 (실제 Gateway에는 없음) */
   app.get('/_sim/info', async () => {
-    const s = state;
+    const s = current();
+    const f = dayFields(s);
     return {
-      simNow: toIsoKst(simNowOf(s)), day: formatDbTime(s.day0, 8), speed: s.config.speed, scenarios: s.config.scenarios,
-      totals: { bills: s.live.bills, events: s.live.events.length, voc: s.live.vocs.length },
-      generation: s.generation, appliedAt: toIsoKst(s.appliedAt), config: s.config,
+      simNow: toIsoKst(simNowOf(s)), day: f.day, speed: s.config.speed, scenarios: s.config.scenarios,
+      totals: f.totals, generation: s.generation, appliedAt: toIsoKst(s.appliedAt), config: s.config,
+      dayIndex: f.dayIndex, days: f.days, ended: f.ended, today: f.today,
     };
   });
 
   /** 시뮬레이터 설정 (실제 Gateway에는 없음) */
-  app.get('/_sim/config', async () => view(state));
+  app.get('/_sim/config', async () => view(current()));
 
   app.put('/_sim/config', async (req, reply) => {
     const r = validateSimConfig(req.body);
     if (!r.ok) return reply.status(400).send({ code: 'BAD_REQUEST', message: '시뮬레이터 설정이 올바르지 않습니다', errors: r.errors });
     // 새 하루를 다 만든 뒤 한 번에 바꿔 끼운다
-    state = build(r.config, state.generation + 1);
+    state = ensureDays(build(r.config, state.generation + 1));
     if (configFile) {
       try {
         mkdirSync(dirname(configFile), { recursive: true });
@@ -216,7 +354,7 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
         warn(`[mock-gateway] 설정 파일 저장 실패 (적용은 유지): ${(e as Error).message}`);
       }
     }
-    return view(state);
+    return view(current());
   });
 
   return app;

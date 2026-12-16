@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIM_CONFIG, formatDbTime, parseDbTime, type GateCode, type SimConfig } from '@ax/shared';
 import {
-  DEFAULT_GATE_OPS, DEFAULT_SCENARIOS, DEFAULT_SPLIT_PROB, flightsAsOf, scheduleFor, simOptionsOf, simulateDay, type GateOps, type SimResult,
+  DEFAULT_GATE_OPS, DEFAULT_SCENARIOS, DEFAULT_SPLIT_PROB, flightsAsOf, scheduleFor, simDayOptionsOf, simOptionsOf, simulateDay, type GateOps, type SimResult,
 } from './sim.js';
 
 const MIN = 60_000;
@@ -680,5 +680,48 @@ describe('시뮬레이터 설정(SimConfig) — 기본 설정은 지금 하루�
   it('묶음 분포를 큰 쪽으로 옮기면 고객 수가 줄어든다', () => {
     const big = simulateDay(DAY, { bundleSize: { one: 0, twoToThree: 0, fourToEight: 50, ninePlus: 50 } });
     expect(customersOf(big).size).toBeLessThan(customersOf(sim).size);
+  });
+});
+
+describe('여러 날 시뮬레이션 — 날 i의 옵션 (simDayOptionsOf)', () => {
+  /** 2026-12-14(월) 0시 */
+  const MON = Date.parse('2026-12-14T00:00:00+09:00');
+  const withConfig = (f: (c: SimConfig) => void): SimConfig => {
+    const c: SimConfig = JSON.parse(JSON.stringify(DEFAULT_SIM_CONFIG));
+    f(c);
+    return c;
+  };
+
+  it('기본 설정 날 0 = simOptionsOf와 같다 (배율 1 × 1 = 1, 시드 없음 → 날짜 시드)', () => {
+    const d = simDayOptionsOf(DEFAULT_SIM_CONFIG, MON + 15 * 60 * MIN, 0); // day0은 그날 아무 시각이어도 된다
+    const o = simOptionsOf(DEFAULT_SIM_CONFIG);
+    expect(d.dayMs).toBe(MON);
+    expect(d.seed).toBe(20261214);
+    expect(d.live).toEqual(o.live);
+    expect(d.normal).toEqual(o.normal);
+  });
+
+  it('날 2(수): 시드 1234 + 2 = 1236, 배율 1.5 × 수 2 = 3, 평시는 시드 고정 · 배율 같음', () => {
+    const c = withConfig((c) => { c.seed = 1234; c.salesScale = 1.5; c.weekdayScale.wed = 2; c.weekdayScale.mon = 0.5; });
+    const d = simDayOptionsOf(c, MON, 2);
+    expect(d.dayMs).toBe(MON + 2 * 86_400_000);
+    expect(formatDbTime(d.dayMs, 8)).toBe('20261216');
+    expect(d.seed).toBe(1236);
+    expect(d.live.seed).toBe(1236);
+    expect(d.live.scale).toBe(3);
+    expect(d.normal.seed).toBe(7_777_777);
+    expect(d.normal.scale).toBe(3);
+    expect(d.normal.scenarios).toEqual([]);
+    // 날 0(월): 1234, 1.5 × 0.5 = 0.75
+    const d0 = simDayOptionsOf(c, MON, 0);
+    expect([d0.seed, d0.live.scale, d0.normal.scale]).toEqual([1234, 0.75, 0.75]);
+  });
+
+  it('시드가 null이면 그날 날짜 시드 (live.seed는 넣지 않는다)', () => {
+    const d = simDayOptionsOf(DEFAULT_SIM_CONFIG, MON, 1);
+    expect(d.seed).toBe(20261215);
+    expect('seed' in d.live).toBe(false);
+    // 그날 운항편 = scheduleFor(그날, 그 시드)
+    expect(simulateDay(d.dayMs, d.live).flights).toEqual(scheduleFor(d.dayMs, d.seed, { flightDelayRate: 0.1 }));
   });
 });

@@ -231,11 +231,20 @@ export interface SimConfigState {
   generation: number;
   /** 적용(또는 기동) 실제 시각 (ISO KST) */
   appliedAt: string;
-  /** 시뮬레이션 날짜 YYYYMMDD */
+  /** 지금 진행 중인 날 YYYYMMDD (기간이 끝났으면 마지막 날). days = 1이면 시뮬레이션 날짜 */
   day: string;
-  /** 시뮬레이터 현재 시각 (ISO KST) */
+  /** 시뮬레이터 현재 시각 (ISO KST). 기간 끝(시작일 0시 + days일)에서 멈춘다 */
   simNow: string;
+  /** 만든 날(실황) 합계. 다음 날은 전날 22:00(시뮬레이터 시각)부터 만들어 여기에 들어간다 */
   totals: { bills: number; events: number; voc: number };
+  /** 진행 중인 날의 순번 (0부터, 기간이 끝났으면 days − 1). 이 필드가 없는 Mock Gateway(이전 버전)도 있어 선택 필드 */
+  dayIndex?: number;
+  /** 기간(일) = config.days */
+  days?: number;
+  /** 기간이 끝나 시뮬레이터 시각이 멈췄는가 */
+  ended?: boolean;
+  /** 진행 중인 날(실황)만의 합계 */
+  today?: { bills: number; events: number; voc: number };
 }
 
 /** 시나리오를 id로 찾는다 (하루 만들기가 id로만 찾으므로 순서 · 이름표는 결과에 영향이 없다) */

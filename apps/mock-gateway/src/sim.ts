@@ -12,11 +12,12 @@
  *   분할은 도착 시각만 다르게 만든다. 인도 · 미인도는 창구 대기열이 정하고, 인도장의 합치기 작업은 흉내 내지 않는다.
  */
 import {
-  clusterOf, DEFAULT_SIM_CONFIG, formatDbTime, kstDayStart, parseDbTime, STANDARD_PATHS,
+  clusterOf, DEFAULT_SIM_CONFIG, formatDbTime, kstDayStart, parseDbTime, simDaySalesScale, STANDARD_PATHS,
   type B00101HRow, type SimConfig, type ClusterId, type FlightRow, type GateCode, type Route, type SaleBillHeader, type SaleType, type VocRow,
 } from '@ax/shared';
 
 const MIN = 60_000;
+const DAY_MS = 86_400_000;
 
 export interface Scenario {
   id: string;
@@ -322,6 +323,24 @@ export function simOptionsOf(config: SimConfig): { live: SimulateDayOptions; nor
     normal: { ...common, scenarios: [], seed: NORMAL_PROFILE_SEED },
     seedFor: (dayMs) => config.seed ?? dateSeed(kstDayStart(dayMs)),
   };
+}
+
+/**
+ * 여러 날 시뮬레이션에서 날 i(시작일부터 0, 1, …)의 simulateDay 옵션 (순수 함수).
+ * - dayMs: 시작일 0시(KST) + i일. day0은 시작일의 아무 시각이어도 된다
+ * - 판매량 배율: salesScale × weekdayScale[그날 요일] (simDaySalesScale). 실황 · 평시 모두
+ * - 시드(seed): 설정 시드가 있으면 seed + i, 없으면 그날 날짜 시드(YYYYMMDD). live.seed는 설정 시드가 있을 때만 넣는다
+ * - 평시는 시드 NORMAL_PROFILE_SEED 고정 (날마다 bill 번호 · 날짜만 다르다)
+ * 시나리오(HH:MM)는 simulateDay가 그날 0시 기준으로 적용하므로 매일 같은 시간에 들어간다.
+ * 기본 설정의 날 0은 simOptionsOf(config)와 같다.
+ */
+export function simDayOptionsOf(config: SimConfig, day0: number, i: number): { dayMs: number; seed: number; live: SimulateDayOptions; normal: SimulateDayOptions } {
+  const dayMs = kstDayStart(day0) + i * DAY_MS;
+  const o = simOptionsOf(config);
+  const scale = simDaySalesScale(config, dayMs);
+  const live: SimulateDayOptions = { ...o.live, scale };
+  if (config.seed !== null) live.seed = config.seed + i;
+  return { dayMs, seed: config.seed !== null ? config.seed + i : dateSeed(dayMs), live, normal: { ...o.normal, scale } };
 }
 
 export function simulateDay(dayMs: number, opts: SimulateDayOptions = {}): SimResult {

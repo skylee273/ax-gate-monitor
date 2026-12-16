@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_SIM_CONFIG, kstDayStart, toIsoKst, type SimConfig } from '@ax/shared';
+import { DEFAULT_SIM_CONFIG, kstDayStart, toIsoKst, type B00101HRow, type SimConfig, type VocRow } from '@ax/shared';
 import { configFromEnv, createApp, loadSimConfig } from './app.js';
 
 const MIN = 60_000;
@@ -185,6 +185,177 @@ describe('Mock Gateway 설정 (/_sim/config)', () => {
     const fl = await app.inject({ method: 'GET', url: '/v1/flights?date=20261220' });
     expect(fl.statusCode).toBe(200);
     expect(fl.json().length).toBeGreaterThan(0);
+  });
+});
+
+describe('여러 날 이어 가기 (days > 1)', () => {
+  const SEC = 1000;
+  const NEXT = DAY + 24 * 60 * MIN; // 2026-12-15(화) 0시
+  /** 2026-12-14(월)부터 days일, 시드 고정 */
+  const multi = (patch: Partial<SimConfig>): SimConfig => ({ ...structuredClone(FIXED), seed: 1234, days: 2, ...patch });
+  const get = async (app: ReturnType<typeof setup>['app'], url: string) => (await app.inject({ method: 'GET', url })).json();
+  /** cursor부터 hasMore가 false일 때까지 이어 받는다 */
+  async function drain<T>(app: ReturnType<typeof setup>['app'], path: string, start: string, extra = '') {
+    const items: T[] = [];
+    let q = start;
+    for (;;) {
+      const p = await get(app, `${path}?${q}&limit=1000${extra}`);
+      items.push(...(p.items as T[]));
+      q = `cursor=${p.nextCursor}`;
+      if (!p.hasMore) return { items, cursor: p.nextCursor as string, asOf: p.asOf as string };
+    }
+  }
+  const evKey = (r: B00101HRow) => `${r.CHG_HIST_TM}|${r.BILL_NO}`;
+  const vocKey = (r: VocRow) => `${r.RCPT_DTTM}|${r.VOC_NO}`;
+
+  it('기본(days 1) 응답에 dayIndex 0 · days 1 · ended false · today', async () => {
+    const { app } = setup();
+    apps.push(app);
+    const cfg = await get(app, '/_sim/config');
+    expect([cfg.dayIndex, cfg.days, cfg.ended, cfg.day]).toEqual([0, 1, false, '20261214']);
+    expect(cfg.today).toEqual(cfg.totals);
+    const info = await get(app, '/_sim/info');
+    expect([info.dayIndex, info.days, info.ended, info.day]).toEqual([0, 1, false, '20261214']);
+  });
+
+  it('days 2 · 1440배 · 23:50 시작 → 실제 30초 뒤(= 다음 날 11:50) 다음 날 이벤트 · VOC가 커서 끊김 없이 이어진다, 세대 그대로', async () => {
+    const { app, advance } = setup(multi({ speed: 1440, start: '23:50' }));
+    apps.push(app);
+    const ev0 = await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', 'from=2026121423000000');
+    const voc0 = await drain<VocRow>(app, '/v1/voc', 'from=20261214200000');
+    expect(ev0.items.length).toBeGreaterThan(0);
+    expect(ev0.items.every((r) => r.BILL_NO.startsWith('B261214'))).toBe(true);
+    expect(voc0.items.length).toBeGreaterThan(0);
+
+    advance(30 * SEC); // 30초 × 1440 = 12시간 → 2026-12-15 11:50
+    const cfg = await get(app, '/_sim/config');
+    expect(cfg.simNow).toBe(toIsoKst(NEXT + (11 * 60 + 50) * MIN));
+    expect([cfg.dayIndex, cfg.days, cfg.ended, cfg.day, cfg.generation]).toEqual([1, 2, false, '20261215', 1]);
+
+    const ev1 = await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', `cursor=${ev0.cursor}`);
+    const voc1 = await drain<VocRow>(app, '/v1/voc', `cursor=${voc0.cursor}`);
+    expect(ev1.asOf).toBe(cfg.simNow);
+    expect(ev1.items.some((r) => r.BILL_NO.startsWith('B261215'))).toBe(true);
+    expect(voc1.items.some((r) => r.VOC_NO.startsWith('V261215'))).toBe(true);
+    // 끊김 · 중복 없음: 이어 받은 것 = 처음부터 한 번에 받은 것
+    const allEv = await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', 'from=2026121423000000');
+    expect([...ev0.items, ...ev1.items].map(evKey)).toEqual(allEv.items.map(evKey));
+    // 이어 받은 첫 행은 앞 페이지의 마지막 행 뒤 (하루 안의 순서는 simulateDay 그대로라 여기서는 경계만 본다)
+    expect(evKey(ev1.items[0]) > evKey(ev0.items[ev0.items.length - 1])).toBe(true);
+    const allVoc = await drain<VocRow>(app, '/v1/voc', 'from=20261214200000');
+    expect([...voc0.items, ...voc1.items].map(vocKey)).toEqual(allVoc.items.map(vocKey));
+    // 안전 지연 30초: 11:49:30 이후 행은 아직 없다
+    const lastEv = allEv.items[allEv.items.length - 1].CHG_HIST_TM;
+    expect(lastEv <= '2026121511493000').toBe(true);
+    expect(lastEv > '2026121511000000').toBe(true);
+
+    // 헤더는 모든 만든 날에서 찾는다
+    const day1Bill = ev1.items.find((r) => r.BILL_NO.startsWith('B261215'))!.BILL_NO;
+    const day0Bill = ev0.items[0].BILL_NO;
+    const hs = (await app.inject({ method: 'POST', url: '/v1/sales/bill-headers', payload: { billNos: [day0Bill, day1Bill] } })).json();
+    expect(hs.map((h: { BILL_NO: string }) => h.BILL_NO)).toEqual([day0Bill, day1Bill]);
+
+    // 날이 바뀌어도 세대 그대로, 설정 적용만 올린다
+    expect((await get(app, '/_sim/info')).generation).toBe(1);
+    const put = await app.inject({ method: 'PUT', url: '/_sim/config', payload: multi({ speed: 1440, start: '23:50' }) });
+    expect(put.json().generation).toBe(2);
+    expect(put.json().dayIndex).toBe(0);
+  });
+
+  it('게으르게 만든다: 다음 날은 전날 22:00(시뮬레이터 시각)부터 만들어 합계에 들어간다', async () => {
+    const { app, advance } = setup(multi({ speed: 60, start: '21:00' }));
+    apps.push(app);
+    const a = await get(app, '/_sim/info');
+    expect(a.totals).toEqual(a.today); // 날 0만
+    advance(59 * SEC); // 21:59
+    expect((await get(app, '/_sim/info')).totals).toEqual(a.totals);
+    advance(1 * SEC); // 22:00
+    const b = await get(app, '/_sim/info');
+    expect(b.today).toEqual(a.today); // 진행 중인 날은 아직 날 0
+    expect(b.dayIndex).toBe(0);
+    expect(b.totals.bills).toBeGreaterThan(a.totals.bills * 1.8);
+    expect(b.totals.events).toBeGreaterThan(a.totals.events);
+  });
+
+  it('요일 배율 2.0인 날(화)은 빌 수가 대략 두 배, 다른 날(월)은 그대로 (시드 고정)', async () => {
+    const run = async (tue: number) => {
+      const { app, advance } = setup(multi({ speed: 1440, start: '23:50', weekdayScale: { ...DEFAULT_SIM_CONFIG.weekdayScale, tue } }));
+      apps.push(app);
+      const mon = (await get(app, '/_sim/info')).today.bills;
+      advance(30 * SEC);
+      const info = await get(app, '/_sim/info');
+      expect(info.day).toBe('20261215');
+      return { mon, tue: info.today.bills };
+    };
+    const one = await run(1);
+    const two = await run(2);
+    expect(two.mon).toBe(one.mon);
+    expect(two.tue / one.tue).toBeGreaterThan(1.85);
+    expect(two.tue / one.tue).toBeLessThan(2.15);
+  });
+
+  it('기간 끝(마지막 날 24:00)에서 시뮬레이터 시각이 멈춘다', async () => {
+    const { app, advance } = setup(multi({ speed: 1440, start: '23:50' }));
+    apps.push(app);
+    advance(30 * SEC);
+    advance(10 * MIN); // 10분 × 1440 = 240시간 → 기간을 훨씬 넘는다
+    const end = toIsoKst(NEXT + 24 * 60 * MIN); // 2026-12-16 00:00
+    const a = await get(app, '/_sim/config');
+    expect([a.simNow, a.ended, a.dayIndex, a.day, a.generation]).toEqual([end, true, 1, '20261215', 1]);
+    advance(60 * MIN);
+    const info = await get(app, '/_sim/info');
+    expect([info.simNow, info.ended]).toEqual([end, true]);
+    expect((await get(app, '/health')).simNow).toBe(end);
+    const page = await get(app, '/v1/bond/bill-loc-hist?from=2026121523000000&limit=5000');
+    expect(page.asOf).toBe(end);
+  });
+
+  it('days 1도 그날 24:00에 멈춘다 (기본 설정, 1440배로 1시간)', async () => {
+    const { app, advance } = setup({ ...structuredClone(FIXED), speed: 1440 });
+    apps.push(app);
+    advance(60 * MIN);
+    const a = await get(app, '/_sim/config');
+    expect([a.simNow, a.ended, a.dayIndex, a.day]).toEqual([toIsoKst(NEXT), true, 0, '20261214']);
+  });
+
+  it('운항: 기간 안의 날은 만들기 전후 같은 편 목록(그날 시드), 만든 날은 그날 시뮬레이션 운항편', async () => {
+    const { app, advance } = setup(multi({ speed: 60, start: '12:00' }));
+    apps.push(app);
+    const strip = (rows: { FLGT_NO: string; SCHD_DPTR_DTTM: string; ESTM_DPTR_DTTM: string | null }[]) =>
+      rows.map((f) => [f.FLGT_NO, f.SCHD_DPTR_DTTM, f.ESTM_DPTR_DTTM]);
+    const before = await get(app, '/v1/flights?date=20261215');
+    advance(10 * 60 * SEC); // 12:00 + 10시간 = 22:00 → 다음 날을 만든다
+    expect((await get(app, '/_sim/info')).totals.bills).toBeGreaterThan((await get(app, '/_sim/info')).today.bills);
+    const after = await get(app, '/v1/flights?date=20261215');
+    expect(after.length).toBeGreaterThan(0);
+    expect(strip(after)).toEqual(strip(before));
+    // 다른 시드(1234 그대로)면 편 목록이 다르다 → 날 1은 1235를 썼다
+    const { app: other } = setup({ ...multi({}), days: 1 });
+    apps.push(other);
+    expect(strip(await get(other, '/v1/flights?date=20261215'))).not.toEqual(strip(after));
+  });
+
+  it('평시(profile=normal)는 만든 날 0시 전까지만 주고, 다음 날을 만들면 커서가 이어진다 (전날의 자정 넘은 행 포함)', async () => {
+    const { app, advance } = setup(multi({ speed: 60, start: '12:00' }));
+    apps.push(app);
+    const a = await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', 'from=2026121400000000', '&profile=normal');
+    expect(a.items.length).toBeGreaterThan(0);
+    expect(a.items.every((r) => r.BILL_NO.startsWith('B261214'))).toBe(true);
+    expect(a.items[a.items.length - 1].CHG_HIST_TM < '2026121500000000').toBe(true); // 아직 만들지 않은 날 0시 전까지
+    advance(10 * 60 * SEC); // 22:00
+    const b = await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', `cursor=${a.cursor}`, '&profile=normal');
+    expect(b.items.length).toBeGreaterThan(0);
+    expect(b.items.some((r) => r.BILL_NO.startsWith('B261215'))).toBe(true);
+    const key = (r: B00101HRow) => `${r.CHG_HIST_TM}|${r.BILL_NO}`;
+    expect(key(b.items[0]) > key(a.items[a.items.length - 1])).toBe(true);
+    // 날 0의 자정 넘은 행(평시도 01시대까지 있다)은 날 1을 만든 뒤에 이어서 나온다
+    const spill = b.items.filter((r) => r.BILL_NO.startsWith('B261214'));
+    expect(spill.length).toBeGreaterThan(0);
+    expect(spill.every((r) => r.CHG_HIST_TM >= '2026121500000000')).toBe(true);
+    // 날 경계 부근(23:00~02:00)은 한 번에 받은 것과 같다 (끊김 · 중복 없음)
+    const near = (rows: B00101HRow[]) => rows.map(key).filter((k) => k >= '2026121423' && k < '2026121502');
+    const all = await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', 'from=2026121423000000', '&profile=normal');
+    expect(near([...a.items, ...b.items])).toEqual(near(all.items));
   });
 });
 

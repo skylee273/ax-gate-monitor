@@ -11,7 +11,8 @@
     {
       "step": 1,
       "name": "mock-multiday",
-      "status": "pending"
+      "status": "completed",
+      "summary": "Mock Gateway 여러 날: 상태가 만든 날 목록(SimDay{index,dayMs,seed,live,normal})과 프로필별 이어 붙인 흐름(events·vocs)을 가짐. 날 i 옵션은 mock-gateway sim.ts 새 export simDayOptionsOf(config, day0, i) → {dayMs, seed(설정 시드+i 또는 그날 날짜 시드), live, normal}(배율=simDaySalesScale, 평시 시드 7777777 고정). 게으르게 만듦: 요청마다 simNow+2h(전날 22:00)까지 기간 안의 날을 만들어 덧붙임(약 200ms/일, 동기). 보관은 기간 전체(최대 14일). 메모리 실측 GC 후 하루 약 19MB(실황+평시, 배율 1; 7일 142MB) — 로그 '[sim] #세대 날 i/days YYYYMMDD(요일) ×배율 … 힙 +MB (총 MB)'. 이벤트·VOC 키셋은 이어 붙인 흐름에서(커서 날 넘어 이어짐). 아직 만들지 않은 날 0시 이후 행은 실황·평시 모두 주지 않음(frontier) — 전날 자정 넘은 행(01시대)은 다음 날을 만든 뒤 나옴. 헤더는 만든 날 모두에서 찾음. /v1/flights: 만든 날=그날 운항편, 기간 안 미생성 날=그날 시드 scheduleFor, 기간 밖=기존 seedFor. simNow는 기간 끝(시작일 0시+days일)에서 멈춤(days=1도 그날 24:00에 멈춤 — 유일한 기본 동작 변화). generation은 날이 바뀌어도 그대로, PUT만 +1(PUT은 날 0부터 다시). /_sim/info·/_sim/config 새 필드: dayIndex(0부터, 끝나면 days−1), days, ended, today{bills,events,voc}(진행 중인 날 실황); day=진행 중인 날 YYYYMMDD; totals=만든 날 실황 합계(22:00 이후 다음 날 포함). shared SimConfigState에 dayIndex·days·ended·today 선택 필드 추가. 서버 gateway.ts SimInfo는 손대지 않음 — step2가 dayIndex·ended 등을 읽으려면 SimInfo에 추가할 것. 기존 문제 기록: 이벤트 정렬(t ms)과 키셋 키(1/100초) 불일치로 하루 약 31곳 페이지 경계에서 행 누락 가능(이번 변경 무관, note keyset-order). 테스트 811 통과(mock-gateway 73: 새 app 8·sim 3). backtest 도착 24.1%·수령 18.7% 불변. 위험 경로 packages/shared/src/sim.ts → prepare.py 실행함(step-reviewer 검토 필요)."
     },
     {
       "step": 2,
