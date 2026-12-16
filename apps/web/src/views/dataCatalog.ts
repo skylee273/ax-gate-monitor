@@ -122,7 +122,7 @@ export const GATEWAY_APIS: CatalogApi[] = [
   { method: 'GET', path: '/v1/bond/bill-loc-hist', title: '빌 위치변경 이력 증분 조회', table: 'B00101H', detail: '60초마다 1회, 키셋 페이지(CHG_HIST_TM, BILL_NO). 최초 기동 시 당일 06:00부터' },
   { method: 'POST', path: '/v1/sales/bill-headers', title: '판매빌 헤더 일괄 조회', table: 'SALE_BILL', detail: '빌번호 최대 500건씩. 이력에 새로 나타난 빌만 조회', assumed: true },
   { method: 'GET', path: '/v1/voc', title: 'VOC 증분 조회', table: 'VOC', detail: '접수일시 기준 증분', assumed: true },
-  { method: 'GET', path: '/v1/flights', title: '항공편 운항 정보 조회', table: 'FLIGHT', detail: '날짜별 하루 전체. 수집 주기마다 당일분 재조회, 다음 날 조회 가능', assumed: true },
+  { method: 'GET', path: '/v1/flights', title: '항공편 운항 정보 조회', table: 'FLIGHT', detail: '날짜별 하루 전체. 당일분 5분 · 다음 날분 30분마다 재조회', assumed: true },
 ];
 
 /** 분석 서버가 화면 · 에이전트에 내주는 API */
@@ -135,7 +135,7 @@ export const SERVER_APIS: CatalogApi[] = [
   { method: 'GET', path: '/api/onepack', title: '원패킹 분석', detail: '?date=YYYYMMDD — 원패킹 vs 분할 비교 · 분할 발생 현황 · 합치기 작업량 (추정값). 집계만 나가고 고객번호는 없음' },
   { method: 'GET', path: '/api/onepack/days', title: '원패킹 분석 가능한 날짜', detail: '원패킹 분석 기록이 있는 날짜 목록' },
   { method: 'GET', path: '/api/onepack/range', title: '원패킹 분석 추이', detail: '?from=YYYYMMDD&to=YYYYMMDD — 날짜별 분할 비율 · 늦은 빌 수 · 미인도 비율 (최대 31일)' },
-  { method: 'GET', path: '/api/settings', title: '설정 조회', detail: 'SLA, 판정 경계, 인도장 창구, 선행시간' },
+  { method: 'GET', path: '/api/settings', title: '설정 조회', detail: 'SLA, 판정 경계, VOC 기준(배지 · 급증 배수), 출국 임박 기준, 인도장 창구, 목표 대기시간, 선행시간, 원패킹(최소 고객 수 · 건당 합치기 시간). 설정 파일 경고 settingsWarnings 포함' },
   { method: 'PUT', path: '/api/settings', title: '설정 변경', detail: '관리 토큰이 설정돼 있으면 x-admin-token 필요' },
   { method: 'GET', path: '/api/meta', title: '서버 정보', detail: '설정 변경에 관리 토큰이 필요한지' },
   { method: 'POST', path: '/api/insight/refresh', title: '인사이트 다시 만들기', detail: '관리 토큰이 설정돼 있으면 필요' },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AccuracySummary, DailySummary } from '@ax/shared';
-import { bandBars, bandNow, durationText, gapText, pickDay, summaryAccuracyText, summaryRows, worstText } from './summaryText';
+import { bandBars, bandNow, durationText, gapText, pickDay, summaryAccuracyText, summaryRows, vocMissingCell, vocMissingNote, worstNoteText, worstText } from './summaryText';
 
 const iso = (hm: string, day = '2026-12-13') => `${day}T${hm}:00+09:00`;
 type Row = DailySummary['clusters'][number];
@@ -42,17 +42,46 @@ describe('worstText', () => {
   });
 });
 
-describe('gapText', () => {
-  it('기록이 빈 시간을 알리되 원인(서버 꺼짐 · 수집 멈춤)은 단정하지 않는다', () => {
-    const t = gapText(42)!;
-    expect(t).toContain('이 날은 기록이 42분 비어 있습니다');
+describe('gapText (결정 #51: 06시부터, 끝은 오늘이면 지금 · 지난 날짜면 24시)', () => {
+  // 기대값 변경: 예전 공백은 첫 기록과 마지막 기록 사이만 셌다. 이제 서버 gapMin이 06시부터 끝까지를 세므로 문장에 그 범위를 적는다
+  it('지난 날짜: 06시부터 24시까지 중 빈 시간. 원인(서버 꺼짐 · 수집 멈춤)은 단정하지 않는다', () => {
+    const t = gapText(42, false)!;
+    expect(t).toBe('06시부터 24시까지 중 기록이 42분 비어 있습니다 (첫 기록 전 · 마지막 기록 뒤 포함). 그 시간의 주의 · 정체 · VOC는 아래 수치에 들어 있지 않습니다.');
     expect(t).not.toMatch(/서버가 꺼|수집이 멈/);
     // 230분 = 3시간 50분
-    expect(gapText(230)).toContain('기록이 3시간 50분 비어 있습니다');
+    expect(gapText(230, false)).toContain('기록이 3시간 50분 비어 있습니다');
+    // 기록이 하나도 없는 지난 날: 06~24시 = 1080분 = 18시간
+    expect(gapText(1080, false)).toContain('06시부터 24시까지 중 기록이 18시간 비어 있습니다');
+  });
+
+  it('오늘: 06시부터 지금까지 중 빈 시간', () => {
+    // 서버가 준 660분 = 11 × 60 → '11시간'으로 옮기기만 한다
+    expect(gapText(660, true)).toMatch(/^06시부터 지금까지 중 기록이 11시간 비어 있습니다/);
   });
 
   it('빈 시간이 없으면 안내도 없다', () => {
-    expect(gapText(0)).toBeNull();
+    expect(gapText(0, false)).toBeNull();
+    expect(gapText(0, true)).toBeNull();
+  });
+});
+
+describe('worstNoteText (결정 #48: 기록 없음 · 체류 빌 없음 구분)', () => {
+  it('worst가 없는 이유를 적는다', () => {
+    expect(worstNoteText('no-record')).toBe('기록 없음');
+    expect(worstNoteText('no-dwell')).toBe('체류 빌 없음');
+    expect(worstNoteText(null)).toBe('–');
+  });
+});
+
+describe('VOC 빠진 시간 (결정 #49)', () => {
+  it('구간 칸: 표본이 빠진 시가 있으면 "N시간 표본 빠짐", 없으면 null', () => {
+    expect(vocMissingCell(3)).toBe('3시간 표본 빠짐');
+    expect(vocMissingCell(0)).toBeNull();
+  });
+  it('합계 안내: 06시부터 구간 기록이 하나도 없던 시 수', () => {
+    expect(vocMissingNote(5, false)).toBe('06시부터 24시까지 중 5시간은 기록이 없어 그 시간의 VOC가 합계에 빠져 있습니다 (0건이 아니라 알 수 없음).');
+    expect(vocMissingNote(2, true)).toBe('06시부터 지금까지 중 2시간은 기록이 없어 그 시간의 VOC가 합계에 빠져 있습니다 (0건이 아니라 알 수 없음).');
+    expect(vocMissingNote(0, false)).toBeNull();
   });
 });
 

@@ -170,8 +170,9 @@ function agentInsight(asOfMs: number): Insight {
 /**
  * stale: 수집이 7분째 멈춘 상태의 화면을 본다 (?fixture=stale)
  * agents: 원인 분석이 에이전트 파이프라인 결과인 화면을 본다 (?fixture=agents)
+ * warn: 설정 파일의 항목 2개가 범위를 벗어나 기본값을 쓴 화면을 본다 (?fixture=warn, 결정 #53)
  */
-export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): Snapshot {
+export function makeFixture(opts: { stale?: boolean; agents?: boolean; warn?: boolean } = {}): Snapshot {
   const s = DEFAULT_SETTINGS;
   const lv = (r: number): Level => levelOf(r, s.thresholds);
   const asOfMs = Date.parse('2026-12-14T14:32:07+09:00');
@@ -336,16 +337,18 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
     forecast: ((f) => (opts.stale ? { ...f, gates: f.gates.map((g) => ({ ...g, stale: true })) } : f))(makeForecast(asOfMs, s)),
     settings: s,
     // 결정 #53: 설정 파일 경고 없음
-    settingsWarnings: [],
+    settingsWarnings: opts.warn ? ['sla.gT1E', 'onePack.minSample'] : [],
   };
 }
 
 /**
  * 데모 일일 요약 (실제 집계가 아니다). 서버의 `GET /api/summary` 응답 꼴을 손으로 채운 표본이다.
- * 13일: 하루 전체(기록 공백 42분, 06시 전 정체 포함) · 14일: 진행 중인 날(14:32까지, 비교 구간이 적다) · 12일: 정체 없는 날(예측 비교 기록 없음)
+ * 13일: 하루 전체(기록 공백 15:10~15:50 40분, 06시 전 정체 포함) · 14일: 진행 중인 날(14:32까지, 09:00~09:30 공백 30분, 비교 구간이 적다)
+ * · 12일: 정체 없는 날(예측 비교 기록 없음, 08:00에 첫 기록 + 11:00~14:50 공백 → 06시부터 350분 비어 있고 06 · 07 · 11 · 12 · 13시 VOC 빠짐).
+ * gapMin · vocMissingHours는 결정 #51 · #49 기준(06시부터, 끝은 지난 날 24시 · 오늘은 지금)으로 손으로 셌다
  */
 type SD = [ClusterId, number, number, [string, number, number] | null, [string, string][], number];
-const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; accuracy: [number, number | null, number | null, number | null] | null; gapMin: number }> = {
+const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; accuracy: [number, number | null, number | null, number | null] | null; gapMin: number; vocMissingHours: number }> = {
   '20261212': {
     rows: [
       ['shop', 0, 0, ['11:20', 9, 0.6], [], 4], ['shopwh', 20, 0, ['13:10', 34, 1.13], [], 2], ['tcenter', 0, 0, ['15:40', 21, 0.95], [], 3],
@@ -354,7 +357,10 @@ const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; 
     ],
     headlines: [],
     accuracy: null,
-    gapMin: 230,
+    // 06:00~08:00 120분 + 11:00~14:50 230분 = 350분 (예전 기준은 첫 기록 뒤 공백 230분만 셌다)
+    gapMin: 350,
+    // 구간 기록이 하나도 없는 시: 06 · 07 · 11 · 12 · 13시 (14시는 14:50 기록이 있음)
+    vocMissingHours: 5,
   },
   '20261213': {
     rows: [
@@ -372,7 +378,9 @@ const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; 
       ['17:40', '주요 구간 정체 해소'],
     ],
     accuracy: [184, 0.12, 6 / 7, 0.75],
-    gapMin: 42,
+    // 15:10~15:50 = 40분 (10분 칸 단위. 예전 기준 표본값 42분을 새 기준에 맞춰 고침). 15시에는 15:00 · 15:50 기록이 있어 VOC 빠진 시 없음
+    gapMin: 40,
+    vocMissingHours: 0,
   },
   '20261214': {
     rows: [
@@ -385,7 +393,9 @@ const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; 
       ['14:30', '통물→T1 보세운송 체류 67분 (SLA 35분)'],
     ],
     accuracy: [8, 0.31, null, 0],
-    gapMin: 0,
+    // 진행 중인 날: 06:00~14:32 중 09:00~09:30 = 30분 (09시에는 09:30 · 09:40 · 09:50 기록이 있어 VOC 빠진 시 없음)
+    gapMin: 30,
+    vocMissingHours: 0,
   },
 };
 
@@ -403,11 +413,12 @@ export function fixtureSummary(date?: string): DailySummary | null {
   const clusters = d.rows.map(([id, warnMin, jamMin, w, spans, vocTotal]) => ({
     id, name: names[id], warnMin, jamMin,
     worst: w ? { at: iso(w[0]), avgDwellMin: w[1], ratio: w[2] } : null,
-    // 결정 #48 · #49 (서버 step 6): 표본에서는 worst가 없으면 '기록은 있으나 체류 빌 없음', VOC 빠진 시간 없음으로 둔다
+    // 결정 #48 (서버 step 6): 표본에서는 worst가 없으면 '기록은 있으나 체류 빌 없음'으로 둔다
     worstNote: w ? null : ('no-dwell' as const),
     jamSpans: spans.map(([a, b]): [string, string] => [iso(a), iso(b)]),
     vocTotal,
-    vocMissingHours: 0,
+    // 결정 #49: 표본은 모든 구간이 같은 시각에 기록되므로 구간별 빠진 시 = 전체 빠진 시
+    vocMissingHours: d.vocMissingHours,
   }));
   return {
     date: day,
@@ -417,7 +428,7 @@ export function fixtureSummary(date?: string): DailySummary | null {
       jamClusters: clusters.filter((c) => c.jamMin > 0).length,
       jamMin: clusters.reduce((n, c) => n + c.jamMin, 0),
       vocTotal: clusters.reduce((n, c) => n + c.vocTotal, 0),
-      vocMissingHours: 0,
+      vocMissingHours: d.vocMissingHours,
     },
     headlines: d.headlines.map(([hm, text]) => ({ at: iso(hm), text })),
     accuracy: d.accuracy && {

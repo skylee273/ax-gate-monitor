@@ -5,7 +5,9 @@ import { cx, timeHm } from '../format';
 import { LV } from '../theme';
 import { nextDayDateText } from './forecastText';
 import { useRoute } from './route';
-import { BAND_HOURS, bandBars, bandNow, durationText, gapText, pickDay, summaryAccuracyText, summaryRows, worstText } from './summaryText';
+import {
+  BAND_HOURS, bandBars, bandNow, durationText, gapText, pickDay, summaryAccuracyText, summaryRows, vocMissingCell, vocMissingNote, worstNoteText, worstText,
+} from './summaryText';
 
 const num = (n: number) => n.toLocaleString('ko-KR');
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -85,16 +87,20 @@ export function SummaryView({ snap }: { snap: Snapshot }) {
       ) : !current.data ? (
         <section className="card view-ph"><p className="empty">요약을 불러오지 못했습니다: {current.error}</p></section>
       ) : (
-        <SummaryBody s={current.data} now={Date.parse(snap.asOf)} />
+        <SummaryBody s={current.data} now={Date.parse(snap.asOf)} isToday={current.data.date === snap.today} />
       )}
     </div>
   );
 }
 
-/** now: 스냅샷 기준 시각 (오늘의 요약인지, 띠에서 지금이 어디인지 판단하는 데만 쓴다) */
-function SummaryBody({ s, now }: { s: DailySummary; now: number }) {
+/**
+ * now: 스냅샷 기준 시각 (띠에서 지금이 어디인지 판단하는 데만 쓴다).
+ * isToday: 이 요약이 서버가 판단한 오늘(스냅샷 today, 결정 #56)인가 — 공백 · 빠진 시간의 끝이 지금인지 24시인지 (결정 #51)
+ */
+function SummaryBody({ s, now, isToday }: { s: DailySummary; now: number; isToday: boolean }) {
   const rows = summaryRows(s.clusters);
-  const gap = gapText(s.gapMin);
+  const gap = gapText(s.gapMin, isToday);
+  const vocMissing = vocMissingNote(s.totals.vocMissingHours, isToday);
   const acc = summaryAccuracyText(s.accuracy);
   const nowAt = bandNow(s.date, now, BAND_HOURS.from, BAND_HOURS.to);
   const bands = rows.map((c) => ({ c, ...bandBars(s.date, c.jamSpans, BAND_HOURS.from, BAND_HOURS.to) }));
@@ -129,7 +135,8 @@ function SummaryBody({ s, now }: { s: DailySummary; now: number }) {
         <div className="sm-kpi">
           <span className="l">VOC 합계</span>
           <span className="v mono"><small className="pre">약</small>{num(s.totals.vocTotal)}<small>건</small></span>
-          <span className="sub">구간에 연결된 건수를 1시간 간격으로 더한 근사값</span>
+          <span className="sub">구간에 연결된 건수를 시마다 그 시의 마지막 기록으로 더한 근사값</span>
+          {vocMissing && <span className="sub sm-miss" data-testid="sm-voc-missing">{vocMissing}</span>}
         </div>
         <div className="sm-kpi sm-acc">
           <span className="l">예측 적중</span>
@@ -149,19 +156,20 @@ function SummaryBody({ s, now }: { s: DailySummary; now: number }) {
                   <th scope="col">주의 시간</th>
                   <th scope="col">정체 시간</th>
                   <th scope="col">SLA 대비 가장 높았던 시각 <small>평균 체류 / SLA 대비</small></th>
-                  <th scope="col">VOC <small>약, 건</small></th>
+                  <th scope="col">VOC <small>약, 건 · 빠진 시간</small></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((c) => {
                   const w = worstText(c.worst);
+                  const miss = vocMissingCell(c.vocMissingHours);
                   return (
                     <tr key={c.id}>
                       <th scope="row">{c.name}</th>
                       <td className={cx(c.warnMin === 0 && 'sm-zero')} style={c.warnMin > 0 ? { color: warn.tc } : undefined}>{durationText(c.warnMin)}</td>
                       <td className={cx(c.jamMin === 0 ? 'sm-zero' : 'sm-jam')} style={c.jamMin > 0 ? { color: jam.tc } : undefined}>{durationText(c.jamMin)}</td>
-                      <td>{w ? <>{w.at}<span className="sm-w">{w.dwell}분 / {w.pct}%</span></> : <span className="sm-zero">기록 없음</span>}</td>
-                      <td>{num(c.vocTotal)}</td>
+                      <td>{w ? <>{w.at}<span className="sm-w">{w.dwell}분 / {w.pct}%</span></> : <span className="sm-zero">{worstNoteText(c.worstNote)}</span>}</td>
+                      <td>{num(c.vocTotal)}{miss && <span className="sm-w sm-miss">{miss}</span>}</td>
                     </tr>
                   );
                 })}
@@ -170,6 +178,8 @@ function SummaryBody({ s, now }: { s: DailySummary; now: number }) {
           </div>
           <p className="sub fc-foot">
             정체 시간이 긴 순입니다. 가장 높았던 시각은 정체가 아니었던 구간에도 그날의 최고값으로 나옵니다 (SLA 대비 100% 아래면 SLA 안).
+            "기록 없음"은 그날 이 구간 기록이 없던 것, "체류 빌 없음"은 기록은 있으나 체류 빌이 줄곧 없던 것입니다.
+            VOC의 빠진 시간은 06시부터 그 구간 기록이 없던 시간이라 0건이 아니라 알 수 없는 시간입니다.
           </p>
         </section>
 

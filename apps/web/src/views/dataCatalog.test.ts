@@ -46,6 +46,13 @@ describe('받는 자료 목록이 기준 문서와 맞는가', () => {
     for (const a of GATEWAY_APIS) expect(!!a.assumed, a.path).toBe(tableById(a.table!)!.status !== 'received');
   });
 
+  it('운항정보 주기 · 설정 API 설명이 실제와 같다 (결정 #55)', () => {
+    // 서버 engine.ts: FLIGHTS_TODAY_MS 5분, FLIGHTS_TOMORROW_MS 30분
+    expect(GATEWAY_APIS.find((a) => a.path === '/v1/flights')!.detail).toContain('당일분 5분 · 다음 날분 30분마다 재조회');
+    const get = SERVER_APIS.find((a) => a.method === 'GET' && a.path === '/api/settings')!.detail;
+    for (const w of ['SLA', '판정 경계', 'VOC 기준', '출국 임박', '인도장 창구', '목표 대기', '선행시간', '원패킹']) expect(get, w).toContain(w);
+  });
+
   it('격자 위치가 겹치지 않는다', () => {
     const seen = new Set(TABLES.map((t) => t.pos.join(',')));
     expect(seen.size).toBe(TABLES.length);

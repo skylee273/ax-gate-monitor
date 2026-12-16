@@ -88,7 +88,8 @@ export function App() {
         </>
       )}
       {settingsOpen && snap && (
-        <SettingsDrawer initial={snap.settings} onClose={() => setSettingsOpen(false)} onSaved={(s) => setSnap({ ...snap, settings: s })} />
+        <SettingsDrawer initial={snap.settings} warnings={snap.settingsWarnings} onClose={() => setSettingsOpen(false)}
+          onSaved={(s, settingsWarnings) => setSnap({ ...snap, settings: s, settingsWarnings })} />
       )}
     </div>
   );

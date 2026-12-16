@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type OnePackAnalysis, type OnePackRangeRow, type Settings, type SimConfig, type SimConfigState, type Snapshot } from '@ax/shared';
+import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type OnePackAnalysis, type OnePackRangeRow, type Settings, type SettingsResponse, type SimConfig, type SimConfigState, type Snapshot } from '@ax/shared';
 import { adminHeaders, readAdminToken } from './adminToken';
 import { clockAnchorOf, clockNow, type ClockAnchor } from './clock';
 
@@ -35,11 +35,12 @@ async function json<T>(res: Response): Promise<T> {
 
 export const api = {
   snapshot: () => fetch('/api/snapshot').then((r) => json<Snapshot>(r)),
-  getSettings: () => fetch('/api/settings').then((r) => json<Settings>(r)),
+  /** 설정 + 설정 파일 경고(settingsWarnings, 결정 #53) */
+  getSettings: () => fetch('/api/settings').then((r) => json<SettingsResponse>(r)),
   /** token: 관리 비밀번호 (서버가 설정 변경을 보호할 때만 필요). 틀리거나 없으면 ApiError(status 401) */
   putSettings: (s: Settings, token: string | null = null) =>
     fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json', ...adminHeaders(token) }, body: JSON.stringify(s) }).then((r) =>
-      json<Settings>(r),
+      json<SettingsResponse>(r),
     ),
   /** 이 탭에서 설정을 저장하며 입력한 관리 비밀번호가 있으면 함께 보낸다 */
   refreshInsight: () => fetch('/api/insight/refresh', { method: 'POST', headers: adminHeaders(readAdminToken()) }).then((r) => json<Insight>(r)),
@@ -120,7 +121,7 @@ export function useSnapshot() {
       setDemo(true);
       setConn('fixture');
       const kind = new URLSearchParams(location.search).get('fixture');
-      accept(makeFixture({ stale: kind === 'stale', agents: kind === 'agents' }));
+      accept(makeFixture({ stale: kind === 'stale', agents: kind === 'agents', warn: kind === 'warn' }));
     };
 
     if (isFixture()) {

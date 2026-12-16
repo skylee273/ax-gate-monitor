@@ -43,13 +43,33 @@ export function worstText(w: ClusterSummary['worst']): { at: string; dwell: stri
   return { at: Number.isNaN(t) ? w.at : kstHm(t), dwell: String(Math.round(w.avgDwellMin)), pct: pct(w.ratio) };
 }
 
+/** 공백 · 빠진 시간을 세는 범위 (결정 #51): 06시부터, 끝은 오늘이면 지금 · 지난 날짜면 24시 */
+const rangeText = (isToday: boolean) => `${String(BAND_HOURS.from).padStart(2, '0')}시부터 ${isToday ? '지금' : `${BAND_HOURS.to}시`}까지 중`;
+
 /**
- * 기록 공백 안내. 공백에는 서버가 꺼져 있던 시간과 수집이 멈춰 있던 시간이 모두 들어 있어 원인은 적지 않는다.
+ * 기록 공백 안내 (결정 #51). 서버 gapMin은 06시부터 끝(오늘이면 지금, 지난 날짜면 24시)까지 중 기록이 덮지 않은 시간이라
+ * 첫 기록 전 · 마지막 기록 뒤도 들어 있다. 공백에는 서버가 꺼져 있던 시간과 수집이 멈춰 있던 시간이 모두 들어 있어 원인은 적지 않는다.
  * 공백이 없으면 null
  */
-export function gapText(gapMin: number): string | null {
+export function gapText(gapMin: number, isToday: boolean): string | null {
   if (!(gapMin > 0)) return null;
-  return `이 날은 기록이 ${durationText(gapMin)} 비어 있습니다. 그 시간의 주의 · 정체 · VOC는 아래 수치에 들어 있지 않습니다.`;
+  return `${rangeText(isToday)} 기록이 ${durationText(gapMin)} 비어 있습니다 (첫 기록 전 · 마지막 기록 뒤 포함). 그 시간의 주의 · 정체 · VOC는 아래 수치에 들어 있지 않습니다.`;
+}
+
+/** 가장 나빴던 기록이 없는 이유 (결정 #48): 그날 기록이 없음 / 기록은 있으나 체류 빌이 줄곧 0. 이유가 없으면 '–' */
+export function worstNoteText(note: ClusterSummary['worstNote']): string {
+  return note === 'no-record' ? '기록 없음' : note === 'no-dwell' ? '체류 빌 없음' : '–';
+}
+
+/** 구간 VOC 칸 옆 안내 (결정 #49): 표본이 없어 합계에서 빠진 시가 있으면 'N시간 표본 빠짐' */
+export function vocMissingCell(hours: number): string | null {
+  return hours > 0 ? `${hours}시간 표본 빠짐` : null;
+}
+
+/** VOC 합계 안내 (결정 #49): 06시부터 끝까지 구간 기록이 하나도 없던 시. 그 시의 VOC는 0건이 아니라 알 수 없다 */
+export function vocMissingNote(hours: number, isToday: boolean): string | null {
+  if (!(hours > 0)) return null;
+  return `${rangeText(isToday)} ${hours}시간은 기록이 없어 그 시간의 VOC가 합계에 빠져 있습니다 (0건이 아니라 알 수 없음).`;
 }
 
 /** 일일 요약 정확도의 실제 비교 기간 'HH:MM~HH:MM' (다음 날 0시에 끝나면 24:00). 없으면 null */

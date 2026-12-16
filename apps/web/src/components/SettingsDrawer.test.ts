@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '@ax/shared';
-import { fromForm, leadShapeText, toForm } from './SettingsDrawer';
+import { fromForm, leadShapeText, settingsWarningText, toForm } from './SettingsDrawer';
 
 const base: Settings = structuredClone(DEFAULT_SETTINGS);
 
@@ -154,5 +154,90 @@ describe('leadShapeText — 선행시간 기본 분포 설명 (결정 #34)', () 
   it('숫자가 아니면 null', () => {
     expect(leadShapeText('', '30')).toBeNull();
     expect(leadShapeText('100', 'abc')).toBeNull();
+  });
+});
+
+describe('설정 폼 — 소수 (결정 #52)', () => {
+  it('SLA는 반올림하지 않고 소수 1자리까지 그대로 저장한다', () => {
+    const f = toForm(base);
+    f.sla.gCon = '22.5';
+    expect((fromForm(f, base) as Settings).sla.gCon).toBe(22.5);
+  });
+  it('SLA가 소수 2자리 이상이면 오류 (조용히 반올림하지 않는다)', () => {
+    const f = toForm(base);
+    f.sla.gCon = '22.55';
+    const r = fromForm(f, base);
+    expect(typeof r).toBe('string');
+    expect(r as string).toContain('소수 1자리');
+  });
+  it('저장된 소수 SLA는 그대로 폼에 보인다', () => {
+    expect(toForm({ ...base, sla: { ...base.sla, gCon: 22.5 } }).sla.gCon).toBe('22.5');
+  });
+  it('경계 %는 소수 1자리로 보이고 저장한다: 1.125 → 112.5%, 112.3% → 1.123', () => {
+    const f = toForm({ ...base, thresholds: { warn: 1.125, jam: 1.4 } });
+    expect(f.warn).toBe('112.5');
+    expect(f.jam).toBe('140');
+    f.warn = '112.3';
+    // 112.3 ÷ 100을 그대로 하면 1.1229999…가 된다 — 소수 1자리 % = 비율 소수 3자리로 맞춘다
+    expect((fromForm(f, base) as Settings).thresholds).toEqual({ warn: 1.123, jam: 1.4 });
+  });
+  it('경계 %가 소수 2자리 이상이면 오류', () => {
+    const f = toForm(base);
+    f.jam = '140.25';
+    const r = fromForm(f, base);
+    expect(typeof r).toBe('string');
+    expect(r as string).toContain('소수 1자리');
+  });
+});
+
+describe('설정 폼 — 원패킹 (결정 #54)', () => {
+  it('toForm은 원패킹 최소 고객 수 · 건당 합치기 분을 옮기고, fromForm은 입력값을 저장한다', () => {
+    const f = toForm(base);
+    expect(f.onePackMinSample).toBe('30');
+    expect(f.onePackMergeMinPerBill).toBe('4');
+    f.onePackMinSample = '50';
+    f.onePackMergeMinPerBill = '2.5';
+    expect((fromForm(f, base) as Settings).onePack).toEqual({ minSample: 50, mergeMinPerBill: 2.5 });
+  });
+  it('범위 경계(SETTINGS_RANGE.onePackMinSample 5~1000 정수, onePackMergeMinPerBill 0.5~60)는 통과한다', () => {
+    const f = toForm(base);
+    f.onePackMinSample = '5';
+    f.onePackMergeMinPerBill = '0.5';
+    expect((fromForm(f, base) as Settings).onePack).toEqual({ minSample: 5, mergeMinPerBill: 0.5 });
+    f.onePackMinSample = '1000';
+    f.onePackMergeMinPerBill = '60';
+    expect((fromForm(f, base) as Settings).onePack).toEqual({ minSample: 1000, mergeMinPerBill: 60 });
+  });
+  const bad: [string, (f: ReturnType<typeof toForm>) => void, string][] = [
+    ['최소 고객 4', (f) => { f.onePackMinSample = '4'; }, '원패킹 최소 고객 수'],
+    ['최소 고객 1001', (f) => { f.onePackMinSample = '1001'; }, '원패킹 최소 고객 수'],
+    ['최소 고객 소수', (f) => { f.onePackMinSample = '30.5'; }, '원패킹 최소 고객 수'],
+    ['건당 분 0.4', (f) => { f.onePackMergeMinPerBill = '0.4'; }, '건당 합치기'],
+    ['건당 분 60.1', (f) => { f.onePackMergeMinPerBill = '60.1'; }, '건당 합치기'],
+    ['건당 분 빈 칸', (f) => { f.onePackMergeMinPerBill = ''; }, '건당 합치기'],
+  ];
+  it.each(bad)('범위 밖이면 오류: %s', (_name, mutate, label) => {
+    const f = toForm(base);
+    mutate(f);
+    const r = fromForm(f, base);
+    expect(typeof r).toBe('string');
+    expect(r as string).toContain(label);
+  });
+  it('"기본값으로"(toForm(DEFAULT_SETTINGS))는 원패킹 설정도 기본값으로 되돌린다', () => {
+    const changed: Settings = { ...base, onePack: { minSample: 80, mergeMinPerBill: 7 } };
+    expect((fromForm(toForm(DEFAULT_SETTINGS), changed) as Settings).onePack).toEqual(DEFAULT_SETTINGS.onePack);
+  });
+});
+
+describe('settingsWarningText — 설정 파일 경고 알림 (결정 #53)', () => {
+  it('범위를 벗어나 기본값을 쓴 항목 수를 알린다', () => {
+    expect(settingsWarningText(['sla.gT1E', 'onePack.minSample'])).toBe('설정 파일의 2개 항목이 범위를 벗어나 기본값을 썼습니다');
+    expect(settingsWarningText(['thresholds'])).toBe('설정 파일의 1개 항목이 범위를 벗어나 기본값을 썼습니다');
+  });
+  it('파일 전체를 읽지 못했으면(서버가 "(전체)"로 알림) 모든 항목을 기본값으로 썼다고 알린다', () => {
+    expect(settingsWarningText(['(전체)'])).toBe('설정 파일을 읽지 못해 모든 항목에 기본값을 썼습니다');
+  });
+  it('경고가 없으면 null', () => {
+    expect(settingsWarningText([])).toBeNull();
   });
 });

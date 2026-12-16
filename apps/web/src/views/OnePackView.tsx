@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { GATES, formatDbTime, type OnePackAnalysis, type OnePackRangeRow, type Snapshot } from '@ax/shared';
+import { GATES, type OnePackAnalysis, type OnePackRangeRow, type Snapshot } from '@ax/shared';
 import { api } from '../api';
 import { cx } from '../format';
 import { nextDayDateText } from './forecastText';
-import { barPct, bucketDiffText, bucketLabel, minText, pct, pickDate, trendRange, verdictLine, workloadLine } from './onePackText';
+import {
+  barPct, bucketDiffText, bucketLabel, canceledText, extraGroups, LATE_BILLS_DESC, LATE_BILLS_LABEL, lateHours, minText, oldRecordNote, pct, pickDate,
+  sampleOf, stampText, trendRange, verdictLine, workloadLine,
+} from './onePackText';
 import { useRoute } from './route';
 
 const num = (n: number) => n.toLocaleString('ko-KR');
@@ -19,11 +22,12 @@ type Trend = { date: string; rows: OnePackRangeRow[] | null; error: string | nul
 /**
  * 원패킹 분석 화면 (별도 분석 화면, 인쇄 가능한 장표). 가설 "한 번에 도착한 고객은 나뉘어 도착한 고객보다 미인도가 적다"를 보는 자료다.
  * 수치는 서버(`GET /api/onepack` · `/range`)가 준 집계를 그대로 보여 주고 화면에서 다시 계산하지 않는다. 고객번호 같은 식별자는 응답에 없다.
- * 날짜는 해시 `#/onepack?date=YYYYMMDD`(출국일), 없으면 오늘(스냅샷 시각의 KST 날짜).
+ * 날짜는 해시 `#/onepack?date=YYYYMMDD`(출국일), 없으면 오늘(스냅샷 `today` — 서버가 판단한 오늘, 결정 #56).
  */
 export function OnePackView({ snap }: { snap: Snapshot }) {
   const { params, go } = useRoute();
-  const today = formatDbTime(Date.parse(snap.asOf), 8);
+  // 결정 #56: 자정 직후 브라우저 · 서버 시계가 어긋나도 서버가 정한 오늘을 쓴다
+  const today = snap.today;
   const date = pickDate(params.date, today);
   const [days, setDays] = useState<string[]>([]);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -65,6 +69,11 @@ export function OnePackView({ snap }: { snap: Snapshot }) {
         <div className="nd-head">
           <h2 className="view-title">원패킹 분석 · {nextDayDateText(date)}</h2>
           {date === today && <span className="chip">오늘 · 진행 중</span>}
+          {current?.data && stampText(current.data.computedAt, date === today) && (
+            <span className="chip" data-testid="op-stamp" title={date === today ? '이번 계산의 기준 시각 (KST)' : '그날 마지막으로 남긴 기록의 시각 (KST)'}>
+              {stampText(current.data.computedAt, date === today)}
+            </span>
+          )}
         </div>
         <div className="sm-ctl">
           <label className="sm-pick">
@@ -81,8 +90,8 @@ export function OnePackView({ snap }: { snap: Snapshot }) {
       <p className="nd-note">
         출국일 기준 · 빌 2건 이상 고객 · 접수일시(분 단위)가 다르면 분할, 하나면 원패킹.
         {date === today
-          ? ' 오늘 값은 이 화면을 연 시점의 계산이며 하루가 끝날 때까지 바뀝니다.'
-          : ' 지난 날짜 값은 그날 마지막 기록(23:50 전후) 기준입니다.'}
+          ? ' 오늘 값은 머리의 계산 시각 기준이며 하루가 끝날 때까지 바뀝니다.'
+          : ' 지난 날짜 값은 머리의 기록 시각(그날 마지막 기록) 기준입니다.'}
       </p>
 
       {!current ? (
@@ -95,24 +104,36 @@ export function OnePackView({ snap }: { snap: Snapshot }) {
           </p>
         </section>
       ) : (
-        <OnePackBody a={current.data} minSample={snap.settings.onePack.minSample} trend={currentTrend} simulated={snap.collector.mode === 'mock'} />
+        <OnePackBody a={current.data} settingsMinSample={snap.settings.onePack.minSample} trend={currentTrend} simulated={snap.collector.mode === 'mock'} />
       )}
     </div>
   );
 }
 
-function OnePackBody({ a, minSample, trend, simulated }: { a: OnePackAnalysis; minSample: number; trend: Trend | null; simulated: boolean }) {
+/** settingsMinSample: 지금 설정의 최소 고객 수 — 응답에 계산 당시 값(minSample)이 없을 때(옛 기록)만 쓴다 (결정 #40) */
+function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAnalysis; settingsMinSample: number; trend: Trend | null; simulated: boolean }) {
   const occ = a.occurrence;
-  const maxHour = Math.max(0, ...occ.byHour.map((h) => h.lateBills));
+  const sample = sampleOf(a, settingsMinSample);
+  const minSample = sample.n;
+  const hours = lateHours(occ);
+  const canceled = canceledText(a);
+  const oldNote = oldRecordNote(a, settingsMinSample);
+  const extra = extraGroups(a);
   const gateMin = new Map(a.workload.byGate.map((g) => [g.gate, g.totalMin]));
   const decided = a.verdict !== 'insufficient' && a.undeliveredDiff !== null;
 
   return (
     <>
-      {a.noKey > 0 && (
-        <p className="nd-note op-nokey" role="note">
-          고객 묶음을 만들지 못한 빌 {num(a.noKey)}건은 뺐습니다 (고객번호가 없거나 인도장 · 출국 시각을 모르는 빌).
-          이 건수는 이 출국일만의 값이 아니라 조회 시점에 서버가 가진 빌 전체 기준입니다.
+      {oldNote && <p className="nd-note op-old" role="note" data-testid="op-old">{oldNote}</p>}
+      {(a.noKey > 0 || canceled) && (
+        <p className="nd-note op-nokey" role="note" data-testid="op-nokey">
+          {a.noKey > 0 && (
+            <>
+              고객 묶음을 만들지 못한 빌 {num(a.noKey)}건은 뺐습니다 (고객번호가 없거나 인도장 · 출국 시각을 모르는 빌).
+              이 건수는 이 출국일만의 값이 아니라 조회 시점에 서버가 가진 빌 전체 기준입니다.{' '}
+            </>
+          )}
+          {canceled && <>{canceled} 취소 빌은 이 출국일(헤더 출국일) 것만 셉니다.</>}
         </p>
       )}
 
@@ -128,9 +149,9 @@ function OnePackBody({ a, minSample, trend, simulated }: { a: OnePackAnalysis; m
             <span className="sub">분할 {num(occ.splitCustomers)}명 / 대상 {num(occ.customers)}명</span>
           </div>
           <div className="sm-kpi">
-            <span className="l">다시 합친 물건 (늦은 빌)</span>
+            <span className="l">{LATE_BILLS_LABEL}</span>
             <span className="v mono">{num(occ.lateBills)}<small>건</small></span>
-            <span className="sub">그 고객의 가장 이른 접수일시보다 늦게 접수된 빌</span>
+            <span className="sub">{LATE_BILLS_DESC}</span>
           </div>
           <div className="sm-kpi">
             <span className="l">회차 수 분포</span>
@@ -149,7 +170,7 @@ function OnePackBody({ a, minSample, trend, simulated }: { a: OnePackAnalysis; m
                   <th scope="col">인도장</th>
                   <th scope="col">대상 고객</th>
                   <th scope="col">분할 고객</th>
-                  <th scope="col">늦은 빌</th>
+                  <th scope="col">{LATE_BILLS_LABEL}</th>
                 </tr>
               </thead>
               <tbody>
@@ -165,13 +186,26 @@ function OnePackBody({ a, minSample, trend, simulated }: { a: OnePackAnalysis; m
             </table>
           </div>
           <div className="op-hours-wrap">
-            <span className="sub">시간대별 늦은 빌 수 (접수된 시각 기준, 0~23시)</span>
-            <ol className="op-hours" aria-label="시간대별 늦은 빌 수">
-              {occ.byHour.map((h) => (
-                <li key={h.hour} className={cx(h.lateBills === 0 && 'zero')} title={`${h.hour}시 늦은 빌 ${h.lateBills}건`}>
+            <span className="sub">
+              시간대별 {LATE_BILLS_LABEL} 수 (접수된 시각 기준, 0~23시)
+              {hours.split ? (
+                <span className="op-key">
+                  <i className="op-sw same" />출국일 당일 접수 <i className="op-sw prev" />전날 접수
+                </span>
+              ) : (
+                ' · 옛 기록이라 당일 · 전날 접수를 나누지 않았습니다'
+              )}
+            </span>
+            <ol className="op-hours" aria-label={`시간대별 ${LATE_BILLS_LABEL} 수`}>
+              {hours.rows.map((h) => (
+                <li key={h.hour} className={cx(h.total === 0 && 'zero')}
+                  title={hours.split ? `${h.hour}시 접수 ${h.total}건 (당일 ${h.same}건 · 전날 ${h.prev}건)` : `${h.hour}시 접수 ${h.total}건`}>
                   <span className="h mono">{String(h.hour).padStart(2, '0')}</span>
-                  <span className="bar"><i style={{ width: `${barPct(h.lateBills, maxHour)}%` }} /></span>
-                  <span className="n mono">{h.lateBills > 0 ? h.lateBills : ''}</span>
+                  <span className="bar">
+                    <i style={{ width: `${barPct(h.same, hours.max)}%` }} />
+                    {h.prev > 0 && <i className="prev" style={{ width: `${barPct(h.prev, hours.max)}%` }} />}
+                  </span>
+                  <span className="n mono">{h.total > 0 ? (hours.split && h.prev > 0 ? `${h.same}+${h.prev}` : h.total) : ''}</span>
                 </li>
               ))}
             </ol>
@@ -182,7 +216,12 @@ function OnePackBody({ a, minSample, trend, simulated }: { a: OnePackAnalysis; m
       <section className="card op-card" data-section="compare">
         <div className="hd">
           <span className="fc-ttl">원패킹 vs 분할</span>
-          <span className="sub">출국이 지난 고객만 비교 · 미인도 비율 = 빌이 한 건이라도 미인도인 고객 ÷ 고객</span>
+          <span className="sub">
+            {oldNote
+              ? '출국(계획 출발 기준)이 지난 고객 비교 — 옛 기록이라 일부만 접수된 고객 포함'
+              : '출국(운항 정보의 변경 출발 기준)이 지났고 모든 빌이 접수된 고객만 비교'}
+            {' '}· 미인도 비율 = 빌이 한 건이라도 미인도인 고객 ÷ 고객
+          </span>
         </div>
         <div className="scroll-x">
           <table className="fc-tbl op-tbl">
@@ -205,14 +244,32 @@ function OnePackBody({ a, minSample, trend, simulated }: { a: OnePackAnalysis; m
                   <td>{minText(g.handoverP90Min)}</td>
                 </tr>
               ))}
+              {extra.map((g) => (
+                <tr key={g.name} className="op-extra">
+                  <th scope="row">{g.name} <small>비교 밖</small></th>
+                  <td>{num(g.customers)}<small>명</small></td>
+                  <td>{g.rate ?? '–'}</td>
+                  <td colSpan={2} className="op-short">판정 없음</td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
+        {extra.length > 0 && (
+          <p className="sub fc-foot">
+            일부만 도착 = 출국이 지난 빌 2건 이상 고객 중 일부 빌만 접수된 고객, 한 건도 안 옴 = 한 건도 접수되지 않은 고객. 두 집단은 원패킹 · 분할 비교에 넣지 않고 판정하지 않습니다.
+          </p>
+        )}
         <p className={cx('op-verdict', !decided && 'short')} data-testid="op-verdict">{verdictLine(a, minSample)}</p>
         <p className="sub fc-foot">
-          {decided
+          {decided && a.undeliveredDiff?.low === null
+            ? '두 집단의 비율이 모두 0% 또는 모두 100%라 정규 근사 구간을 낼 수 없습니다 (폭 0인 구간은 확정값이 아닙니다). 표본이 더 쌓이면 달라질 수 있습니다.'
+            : decided
             ? '차이는 분할 − 원패킹이고 구간은 정규 근사로 낸 95% 범위(추정)입니다. 두 집단의 비율이 다른지만 말하는 상관관계이며, 분할이 미인도의 원인이라는 뜻이 아닙니다.'
             : `집단별 고객이 ${minSample}명 미만이면 비율 차이를 판정하지 않습니다. 위 표의 비율은 표본이 적어 크게 흔들릴 수 있으니 두 값을 견주어 결론을 내리지 마세요.`}
+          {sample.fromSettings
+            ? ` 최소 고객 수 ${minSample}명은 지금 설정값입니다 (옛 기록에 판정 때의 값이 없음).`
+            : ` 최소 고객 수 ${minSample}명은 이 값을 계산할 때의 설정값입니다.`}
         </p>
 
         <span className="op-sub-ttl">빌 수가 비슷한 고객끼리</span>
@@ -262,7 +319,7 @@ function OnePackBody({ a, minSample, trend, simulated }: { a: OnePackAnalysis; m
           ))}
         </ul>
         <p className="sub fc-foot">
-          늦은 물건 수 × 건당 작업시간으로 낸 추정값입니다. 건당 {a.workload.minPerBill}분은 설정의 임시값이며 현장에서 확인한 값이 아닙니다.
+          {LATE_BILLS_LABEL} 수 × 건당 작업시간으로 낸 추정값입니다. 건당 {a.mergeMinPerBill}분은 이 값을 계산할 때의 설정(임시값)이며 현장에서 확인한 값이 아닙니다.
           지난 날짜는 그날 기록할 때의 설정값으로 계산돼 있습니다.
         </p>
       </section>
@@ -286,7 +343,7 @@ function OnePackBody({ a, minSample, trend, simulated }: { a: OnePackAnalysis; m
                   <tr>
                     <th scope="col">출국일</th>
                     <th scope="col">분할 비율</th>
-                    <th scope="col">늦은 빌</th>
+                    <th scope="col">{LATE_BILLS_LABEL}</th>
                     <th scope="col">원패킹 <small>미인도 비율</small></th>
                     <th scope="col">분할 <small>미인도 비율</small></th>
                   </tr>
@@ -318,7 +375,13 @@ function OnePackBody({ a, minSample, trend, simulated }: { a: OnePackAnalysis; m
           <li>"다 모인 뒤 인도까지" 시간은 물건이 다 모인 뒤 인도까지의 시간이며 고객 대기시간이 아닙니다 (고객이 온 시각 자료 없음).</li>
           <li>지난 날짜 값은 그날 마지막 기록(23:50 전후) 기준이라 자정 뒤의 인도 · 미인도는 빠져 있습니다.</li>
           <li>서버를 그날 다시 시작했다면 그 전에 접수된 기록이 빠져 분할이 실제보다 적게 잡힐 수 있습니다.</li>
-          <li>물건이 일부만 접수된 고객은 접수된 물건만으로 원패킹 · 분할을 나눕니다. 접수일시가 1분만 달라도 분할로 셉니다.</li>
+          <li>
+            {oldNote
+              ? '이 날짜(옛 기록)는 일부만 접수된 고객도 접수된 물건만으로 원패킹 · 분할을 나눠 비교에 넣었습니다.'
+              : '원패킹 · 분할 비교에는 모든 빌이 접수된 고객만 들어갑니다. 발생 현황에는 일부만 접수된 고객도 접수된 물건만으로 나눠 들어 있습니다.'}
+            {' '}접수일시가 1분만 달라도 분할로 셉니다.
+          </li>
+          <li>{LATE_BILLS_LABEL}: {LATE_BILLS_DESC}.</li>
           <li>합치기 작업량은 추정이며 건당 작업시간은 설정의 임시값입니다.</li>
           {simulated && (
             <li>

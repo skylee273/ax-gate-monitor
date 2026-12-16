@@ -4,6 +4,7 @@ import { num } from '../format';
 import { headerTip, leadText } from './monitorText';
 import { tabsFor, toHash, type ViewId } from '../views/route';
 import { headerClockText, simBadgeText } from '../views/simForm';
+import { settingsWarningText } from './SettingsDrawer';
 
 export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot | null; now: number; conn: Conn; view: ViewId; onSettings: () => void }) {
   const col = snap?.collector;
@@ -15,6 +16,8 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
   const fast = col?.mode === 'mock' && snap ? simBadgeText(col.sim, snap.today) : null;
   const ended = !!col?.sim?.ended;
   const tip = headerTip(col, disconnected);
+  // 결정 #53: 설정 파일의 일부 항목이 범위를 벗어나 서버가 기본값을 썼다
+  const warnText = snap ? settingsWarningText(snap.settingsWarnings ?? []) : null;
 
   return (
     <header className="header">
@@ -30,6 +33,12 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
             <a className="badge sim-custom" href={toHash('sim')} title={`더미 데이터를 사용자 설정으로 만들고 있습니다 (적용 ${col.sim.appliedAt.slice(11, 16)}, ${col.sim.generation}세대)`}>
               사용자 설정
             </a>
+          )}
+          {warnText && (
+            <button type="button" className="badge set-warn-badge" onClick={onSettings} data-testid="header-settings-warning"
+              title={`기본값을 쓴 항목: ${snap!.settingsWarnings.join(', ')} · 눌러서 설정 열기`}>
+              {warnText}
+            </button>
           )}
           {fast && (
             <a className={ended ? 'badge sim-fast ended' : 'badge sim-fast'} href={toHash('sim')}
