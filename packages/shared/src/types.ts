@@ -222,7 +222,10 @@ export interface Insight {
 /* ───────────── 예측 (모든 값은 추정값) ───────────── */
 
 export interface ForecastBucket {
-  /** 구간 시작 (ISO, KST). 구간 i = [generatedAt + i·bucketMin, +bucketMin) */
+  /**
+   * 구간 시작 (ISO, KST). 구간 i = [경계 + i·bucketMin, +bucketMin), 경계 = generatedAt이 속한 bucketMin 경계 (결정 #33).
+   * 첫 구간의 값(도착 · 수령)은 generatedAt 뒤 남은 부분만이다
+   */
   start: string;
   /** 물건 도착 예상 (추정, 기댓값이라 소수 첫째 자리까지). 진행 중인 빌 + 아직 팔리지 않은 물량(평시 판매 패턴) */
   arrivals: number;
@@ -243,9 +246,17 @@ export interface GateForecast {
   clusterId: ClusterId;
   counters: number;
   perCounterPerHour: number;
-  /** 지금 기다리는 건수 (추정). 올 시각이 지났는데 아직 인도되지 않은 건수라 물건을 기다리는 고객도 들어 있다. 물건이 와 있는 빌은 고객이 아직 안 온 것으로 보아 넣지 않는다 */
+  /** 지금 기다리는 건수 (추정) = counterQueueNow + waitingGoodsNow (결정 #24, 예전 화면과 맞추려고 합을 그대로 둔다) */
   backlogNow: number;
-  today: ForecastBucket[]; // 30분 × 6
+  /**
+   * 창구 앞 줄 (추정): 물건이 인도장에 접수(P13)됐고 아직 인도 · 미인도가 아니며 고객이 왔다고 볼 건수.
+   * 대기열(today[].backlog · waitMin)의 시작 잔량은 이 값만 쓴다 (결정 #24)
+   */
+  counterQueueNow: number;
+  /** 물건 기다리는 고객 (추정): 물건이 아직 인도장에 접수되지 않았는데 고객이 왔다고 볼 건수. 대기열 시작 잔량에는 넣지 않는다 (결정 #24) */
+  waitingGoodsNow: number;
+  /** 30분 × 6. 30분 경계(:00 · :30)에 맞춘다: 첫 칸은 지금 시각이 속한 칸이고 지금 뒤 남은 부분만 담는다 (결정 #33) */
+  today: ForecastBucket[];
   /** today 중 waitMin이 가장 큰 구간(같으면 앞 구간). 전부 ok면 null */
   peak: { start: string; waitMin: number; requiredCounters: number; level: Level } | null;
   /** 수요가 큰 편 (이미 팔린 빌 기준). depTime은 ISO(KST)이고 변경 출발시각을 반영한다. count = 지금 기다리는 건수 + 예측 범위 안 수요 (추정) */
@@ -284,7 +295,7 @@ export interface Forecast {
   /** 이 객체의 건수 · 대기시간 · 창구 수는 모두 추정값이다 (항상 true) */
   estimated: true;
   bucketMin: number; // 30
-  horizonMin: number; // 180
+  horizonMin: number; // 180 (첫 구간 시작 = 30분 경계부터. 경계가 아닌 시각이면 지금부터는 그만큼 짧다)
   targetWaitMin: number;
   /** 선행시간 분포 출처 */
   leadSource: 'history' | 'default';

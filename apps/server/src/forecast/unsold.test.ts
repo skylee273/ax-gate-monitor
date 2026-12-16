@@ -173,6 +173,19 @@ describe('forecastUnsold', () => {
     expect(r6(f.pickups.T1E)).toEqual([0, 0, 0, 0, 7.2, 0]); // 230 − 105 = 125분 뒤 → 구간 4
   });
 
+  it('30분 경계에 맞춘 구간 (startAt, 결정 #33): 수령 구간은 startAt부터 자르고 startAt + horizonMin 뒤는 버린다', () => {
+    // 지금 NOW+10분, 첫 구간 시작 NOW. KE001(NOW+200분) 수령 NOW+95분 → 경계 기준 95분 → 구간 3 (지금 기준이면 85분 → 구간 2)
+    const now = NOW + 10 * MIN;
+    const aligned = forecastUnsold({ ...base, now, startAt: NOW, store: new BillStore(), flights: [KE001] });
+    expect(r6(aligned.pickups.T1E)).toEqual([0, 0, 0, 7.2, 0, 0]);
+    const plain = forecastUnsold({ ...base, now, store: new BillStore(), flights: [KE001] });
+    expect(r6(plain.pickups.T1E)).toEqual([0, 0, 7.2, 0, 0, 0]);
+    // KE290(NOW+290분): 판매 NOW+135분, 수령 NOW+185분 → 경계 기준 185분 > 180 → 버림 (지금 기준이면 175분 → 구간 5)
+    const far = flight('KE290', NOW + 290 * MIN);
+    expect(forecastUnsold({ ...base, now, startAt: NOW, store: new BillStore(), flights: [far] }).pickups.T1E).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(r6(forecastUnsold({ ...base, now, store: new BillStore(), flights: [far] }).pickups.T1E)).toEqual([0, 0, 0, 0, 0, 7.2]);
+  });
+
   it('판매 + 15분보다 일찍 올 수는 없다', () => {
     // 선행시간 170분대(175분) → 출국 − 175분 = now+25분이지만 판매(now+45분) + 15분 = now+60분 → 구간 2
     const early: LeadModel = { bins: binsOf({ 170: 1 }), medianMin: 170, source: 'history' };

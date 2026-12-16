@@ -16,7 +16,7 @@ function gate(counters: number, waits: number[], required: number[], peakAt: num
   }));
   const p = peakAt == null ? null : today[peakAt]!;
   return {
-    gate: code, clusterId: 'gT1E', counters, perCounterPerHour: 40, backlogNow: 0, today,
+    gate: code, clusterId: 'gT1E', counters, perCounterPerHour: 40, backlogNow: 0, counterQueueNow: 0, waitingGoodsNow: 0, today,
     peak: p && { start: p.start, waitMin: p.waitMin, requiredCounters: p.requiredCounters, level: p.level },
     drivers: [], tomorrow: [],
   };

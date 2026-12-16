@@ -110,7 +110,8 @@ export function buildFlightLoadModel(baseline: BillStore, baselineFlights: Fligh
  * - 편별 예상 물량 = max(이미 팔린 빌 수, billsPerFlight[터미널]).
  *   이미 팔린 빌은 그 빌의 인도장에 넣고(인도장을 모르면 gateShare대로), 아직 안 팔린 나머지는 gateShare대로 나눈다.
  * - 시각: 선행시간 분포 bins[i] 몫을 `출국 − (i·10 + 5)분`(구간의 가운데)에 넣는다 (pickup.ts와 같은 규칙).
- *   팔린 빌은 판매 + 15분보다 이르지 않게 한다. 대상일 0~24시 밖으로 나간 몫은 버린다.
+ *   팔린 빌은 판매 + 15분보다 이르지 않게 한다. 대상일 0시 전으로 떨어지는 몫은 0시 칸에 넣고(결정 #32),
+ *   24시 뒤로 나간 몫(변경 출발이 그다음 날로 밀린 편)은 버린다.
  * - 대기시간 · 필요 창구 수: 인도장별로 simulateQueue(구간 60분, 시작 잔량 0)에 반올림한 시간대 물량을 넣는다.
  */
 export function forecastNextDay(input: {
@@ -135,8 +136,9 @@ export function forecastNextDay(input: {
     for (let i = 0; i < lead.bins.length; i++) {
       const share = lead.bins[i];
       if (!share) continue;
-      const hour = Math.floor((Math.max(dep - leadMinOfBin(i) * MIN, earliest) - dayStart) / (HOUR_MIN * MIN));
-      if (hour < 0 || hour >= HOURS) continue;
+      // 대상일 0시 전에 오는 몫은 버리지 않고 0시 칸에 넣는다 (결정 #32: 자정 근처 수요 누락 방지)
+      const hour = Math.max(0, Math.floor((Math.max(dep - leadMinOfBin(i) * MIN, earliest) - dayStart) / (HOUR_MIN * MIN)));
+      if (hour >= HOURS) continue;
       hourly[gate][hour] += amount * share;
       placed += amount * share;
     }

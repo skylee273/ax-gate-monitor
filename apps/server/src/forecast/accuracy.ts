@@ -11,8 +11,8 @@
  * 읽을 때 알아야 할 점:
  * - "실제 평균 대기"는 그 구간에 인도된 빌의 도착(P13)→인도(P14) 평균 시간이다. 고객이 줄 선 시간이 아니라
  *   물건이 인도장에 머문 시간이라, 일찍 도착한 물건이 많으면 줄이 없어도 길게 나온다 (관측할 수 있는 값 가운데 가장 가까운 대용값).
- * - 예측 기록의 구간은 기록 시각에서 60 · 120분 뒤에 시작하는 30분이고, 실제 기록의 구간은 30분 경계에 맞춘 30분이다.
- *   기록이 경계보다 수집 주기(보통 1분)만큼 늦으므로 두 구간이 그만큼 어긋난다.
+ * - 예측 구간은 30분 경계에 맞춰 있으므로(결정 #33) 예측 기록의 구간(경계 + 60 · 120분에 시작하는 30분)과
+ *   실제 기록의 구간(30분 경계에 맞춘 30분)이 같은 칸이다. 기록 시각 `t`만 경계보다 수집 주기(보통 1분)만큼 늦다.
  */
 import { GATES, toIsoKst, type AccuracySummary, type ForecastAccuracy, type ForecastBucket, type GateCode } from '@ax/shared';
 import type { HistoryRecord } from '../history.js';
@@ -40,19 +40,19 @@ type ActualRec = Extract<HistoryRecord, { kind: 'actual' }>;
 export const bucketFloor = (t: number, bucketMin: number) => Math.floor(t / (bucketMin * MIN)) * bucketMin * MIN;
 
 /**
- * 시각 `now`에 낸 예측에서 이력에 남길 기록을 고른다: 인도장마다 60분 뒤 · 120분 뒤에 시작하는 구간 둘.
- * `now`는 30분 경계를 막 지난 시각이어야 한다 (엔진이 경계가 바뀐 수집 주기에 부른다).
- * 기록의 `bucketStart`는 경계에 맞춘 시각(경계 + 60 · 120분)이고 `t`는 실제 예측 시각이다.
+ * 시각 `now`에 낸 예측에서 이력에 남길 기록을 고른다: 인도장마다 now가 속한 경계 + 60분 · + 120분에 시작하는 구간 둘
+ * (결정 #33: 예측 구간의 시작(`start`)으로 고른다. 그 시각에 시작하는 구간이 없으면 남기지 않는다).
+ * 엔진은 경계가 바뀐 첫 수집 주기에 부른다. 기록의 `bucketStart`는 경계 + 60 · 120분이고 `t`는 실제 예측 시각이다.
  */
 export function forecastHistoryRecords(
-  f: { bucketMin: number; gates: { gate: GateCode; counters: number; today: Pick<ForecastBucket, 'arrivals' | 'pickups' | 'waitMin' | 'requiredCounters'>[] }[] },
+  f: { bucketMin: number; gates: { gate: GateCode; counters: number; today: Pick<ForecastBucket, 'start' | 'arrivals' | 'pickups' | 'waitMin' | 'requiredCounters'>[] }[] },
   now: number,
 ): HistoryRecord[] {
   const boundary = bucketFloor(now, f.bucketMin);
   const out: HistoryRecord[] = [];
   for (const g of f.gates) {
     for (const lead of ACCURACY_LEADS_MIN) {
-      const b = g.today[lead / f.bucketMin];
+      const b = g.today.find((x) => Date.parse(x.start) === boundary + lead * MIN);
       if (!b) continue;
       out.push({
         kind: 'forecast', t: now, gate: g.gate, bucketStart: boundary + lead * MIN,

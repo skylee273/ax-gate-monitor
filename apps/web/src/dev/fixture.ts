@@ -55,27 +55,30 @@ const HOT: Record<string, [number, number]> = { '원패킹(통물)': [14, 1.1], 
  * 구간: [도착, 수령 수요, 구간 끝 대기 건수, 대기(분), 필요 창구]. T1 인도장 동에 주의 · 정체 구간이 하나씩 있다.
  */
 type FB = [number, number, number, number, number];
-const FORECAST_DEMO: Record<GateCode, { backlogNow: number; today: FB[]; drivers: [string, number, boolean, number][]; dayScale: number }> = {
+const FORECAST_DEMO: Record<GateCode, {
+  /** 지금 대기 = 창구 앞 줄 + 물건 기다리는 고객 (결정 #24) */
+  counterQueueNow: number; waitingGoodsNow: number; today: FB[]; drivers: [string, number, boolean, number][]; dayScale: number;
+}> = {
   T1E: {
-    backlogNow: 64,
+    counterQueueNow: 40, waitingGoodsNow: 24,
     today: [[96, 90, 34, 8.5, 6], [132, 150, 64, 16, 7], [88, 170, 114, 28.5, 9], [61, 40, 34, 8.5, 6], [47, 70, 0, 0, 4], [39, 50, 0, 0, 2]],
     drivers: [['OZ102', 113, false, 58], ['7C1301', 123, true, 44], ['KE623', 148, false, 37], ['LJ201', 158, false, 29]],
     dayScale: 1,
   },
   T1W: {
-    backlogNow: 12,
+    counterQueueNow: 5, waitingGoodsNow: 7,
     today: [[38, 40, 0, 0, 2], [44, 55, 0, 0, 3], [41, 60, 0, 0, 3], [36, 45, 0, 0, 2], [28, 30, 0, 0, 2], [22, 25, 0, 0, 1]],
     drivers: [['TW213', 98, false, 26], ['CX411', 141, false, 21], ['JL954', 167, false, 15]],
     dayScale: 0.55,
   },
   CON: {
-    backlogNow: 8,
+    counterQueueNow: 3, waitingGoodsNow: 5,
     today: [[21, 25, 0, 0, 2], [26, 30, 0, 0, 2], [24, 35, 0, 0, 2], [19, 28, 0, 0, 2], [15, 20, 0, 0, 1], [12, 15, 0, 0, 1]],
     drivers: [['VN417', 108, false, 17], ['5J189', 152, true, 12]],
     dayScale: 0.35,
   },
   T2: {
-    backlogNow: 20,
+    counterQueueNow: 8, waitingGoodsNow: 12,
     today: [[52, 50, 0, 0, 3], [63, 70, 0, 0, 3], [58, 85, 0, 0, 4], [49, 60, 0, 0, 3], [37, 45, 0, 0, 2], [30, 30, 0, 0, 2]],
     drivers: [['KE081', 68, false, 41], ['KE657', 113, false, 33], ['DL158', 174, false, 22]],
     dayScale: 0.7,
@@ -103,13 +106,17 @@ function makeForecast(asOfMs: number, s: Snapshot['settings']): Forecast {
     gates: (Object.keys(FORECAST_DEMO) as GateCode[]).map((gate) => {
       const d = FORECAST_DEMO[gate];
       const ops = s.gates[gate];
+      // 구간은 30분 경계에 맞춘다 (결정 #33): 첫 구간 = 지금 시각이 속한 경계
+      const boundary = Math.floor(asOfMs / (30 * 60_000)) * 30 * 60_000;
       const today: ForecastBucket[] = d.today.map(([arrivals, pickups, backlog, waitMin, requiredCounters], i) => ({
-        start: toIsoKst(asOfMs + i * 30 * 60_000), arrivals, pickups, backlog, waitMin, requiredCounters, level: waitLevel(waitMin),
+        start: toIsoKst(boundary + i * 30 * 60_000), arrivals, pickups, backlog, waitMin, requiredCounters, level: waitLevel(waitMin),
       }));
       const top = today.reduce((a, b) => (b.waitMin > a.waitMin ? b : a));
       return {
         gate, clusterId: GATE_CLUSTER[gate], counters: ops.counters, perCounterPerHour: ops.perCounterPerHour,
-        backlogNow: d.backlogNow,
+        backlogNow: d.counterQueueNow + d.waitingGoodsNow,
+        counterQueueNow: d.counterQueueNow,
+        waitingGoodsNow: d.waitingGoodsNow,
         today,
         peak: top.level === 'ok' ? null : { start: top.start, waitMin: top.waitMin, requiredCounters: top.requiredCounters, level: top.level },
         drivers: d.drivers.map(([flightNo, afterMin, delayed, count]) => ({ flightNo, depTime: toIsoKst(asOfMs + afterMin * 60_000), delayed, count })),

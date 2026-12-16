@@ -17,7 +17,8 @@
     {
       "step": 2,
       "name": "forecast-model",
-      "status": "pending"
+      "status": "completed",
+      "summary": "처리: #24 #32 #33 #35 (전부). 타입(shared/types.ts): GateForecast.counterQueueNow(창구 앞 줄, 대기열 시작 잔량) · waitingGoodsNow(물건 기다리는 고객) 추가, backlogNow = 둘의 합(웹 호환). ForecastBucket.start는 30분 경계 기준(첫 칸 = 지금이 속한 칸, 지금 뒤 남은 부분만), Forecast.horizonMin 180은 경계부터. 서버: forecast/index.ts에 forecastStart(now)(=bucketFloor 30분) export, today[i].start = 경계 + i·30, simulateQueue에 firstBucketMin(첫 칸 남은 분으로 처리량 · 필요 창구 계산). forecastPickups · forecastUnsold · forecastArrivals에 opts.startAt(없으면 now), forecastPickups 결과에 counterQueue · waitingGoods(backlog는 합). #24 판정: 접수된 빌의 지난 몫은 max(오는 시각, 접수) ≥ now − (줄 대기 W + 2×처리시간)일 때만 줄, W = 줄 ÷ 분당 처리량을 W=0부터 되풀이(고정점). 물건 기다리는 고객은 대기열에 넣지 않고 물건 도착 뒤 재진입도 계산하지 않음(caveat). #32: nextday는 0시 전 몫을 0시 칸에(24시 뒤는 버림), 오늘 예측은 범위(경계+180분)가 자정을 넘으면 안 팔린 물량에 flightsTomorrow 전체를 더함. #35: forecastArrivals/expectedArrival opts.sla(설정 SLA), buildForecast가 settings.sla 전달, 주지 않으면 상수. accuracy.forecastHistoryRecords는 시작 시각이 경계+60/120분인 칸을 고름(없으면 기록 안 함). scripts/backtest.ts는 실제 값을 같은 경계 구간(첫 칸은 기준 시각 뒤만)으로 셈(합격선 · 판정 함수 그대로). backtest 전 도착 24.1% · 수령 18.7% → 후 도착 24.5% · 수령 19.4% (경계 시각 11:00/13:00/17:00 도착 그대로 = #35 영향 없음 확인, 수령 +0.3~0.6%p는 #24 판정 창, 15:20은 #33으로 비교 범위 160분: 도착 30.5→33.2 · 수령 18.2→19.9). 합격선 그대로, 도착 기준 초과 지속. 웹(step 4 몫): 화면은 아직 backlogNow만 표시 — counterQueueNow · waitingGoodsNow 표시, 첫 칸이 부분 칸임 · 범위가 경계부터임 표시가 필요. dev fixture에 두 필드와 경계 정렬 칸 시작을 넣음(타입 검사용). step 3: 정확도 기록 칸이 이제 실제 칸과 같은 경계. 편차 7건 spec-deviation 기록, prepare.py 실행(16개)."
     },
     {
       "step": 3,

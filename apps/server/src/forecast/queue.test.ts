@@ -36,6 +36,17 @@ describe('simulateQueue', () => {
     ]);
   });
 
+  it('첫 구간이 짧으면(firstBucketMin, 30분 경계 정렬 — 결정 #33) 첫 구간의 처리량 · 필요 창구 기준만 그 길이로 계산한다', () => {
+    // 첫 구간 10분: cap = 2 × 40 × 10/60 = 13.33, 부하 20 + 10 = 30 → 처리 13.3, 잔량 16.67 → 16.7
+    //   대기 = 16.67 ÷ (80/60) = 12.5분, 필요 창구 = ceil(30 ÷ (40 × (10 + 10)/60 = 13.33)) = ceil(2.25) = 3
+    // 둘째 구간 30분: 부하 16.67 + 60 = 76.67, cap 40 → 처리 40, 잔량 36.67 → 36.7, 대기 27.5분,
+    //   필요 창구 = ceil(76.67 ÷ 26.67) = ceil(2.875) = 3
+    expect(simulateQueue({ ...base, demand: [10, 60], firstBucketMin: 10 })).toEqual([
+      { demand: 10, served: 13.3, backlogEnd: 16.7, waitMin: 12.5, requiredCounters: 3 },
+      { demand: 60, served: 40, backlogEnd: 36.7, waitMin: 27.5, requiredCounters: 3 },
+    ]);
+  });
+
   it('구간 수는 수요 배열 길이와 같고, 수요가 없으면 빈 배열', () => {
     expect(simulateQueue({ ...base, demand: [] })).toEqual([]);
     expect(simulateQueue({ ...base, demand: [1, 2, 3, 4] })).toHaveLength(4);

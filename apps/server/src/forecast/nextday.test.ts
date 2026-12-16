@@ -208,9 +208,19 @@ describe('forecastNextDay', () => {
     expect(pickups(f.gates.T1E)).toEqual(only({ 10: 20 })); // 11:30 − 55분 = 10:35
   });
 
-  it('오는 시각이 대상일 밖이면 넣지 않는다', () => {
-    // 00:30 출발 → 전날 23:35에 온다
+  it('오는 시각이 대상일 0시 전이면 버리지 않고 0시 칸에 넣는다 (결정 #32)', () => {
+    // 00:30 출발 → 전날 23:35에 온다 → 0시 칸에 20건 (전에는 버렸다)
     const f = run({ flights: [flight('KE001', at(0, 30))] });
+    expect(pickups(f.gates.T1E)).toEqual(only({ 0: 20 }));
+    // 0시 칸에 넣은 몫도 대상일 물량이므로 knownShare 분모에 들어간다: 팔린 빌 5건 + 평시 나머지 15건 → 5 ÷ 20 = 0.25
+    const s = new BillStore();
+    for (let i = 0; i < 5; i++) addBill(s, `B${i}`, { dep: at(0, 30) });
+    expect(run({ flights: [flight('KE001', at(0, 30))], store: s }).knownShare).toBe(0.25);
+  });
+
+  it('오는 시각이 대상일 24시 이후(출발이 다음다음 날 0시 뒤로 밀린 편)면 넣지 않는다', () => {
+    // 23:00 계획, 변경 출발 다음다음 날 01:00 → 00:05에 온다 → 대상일 밖
+    const f = run({ flights: [flight('KE001', at(23), { estm: at(25) })] });
     expect(pickups(f.gates.T1E)).toEqual(only({}));
   });
 

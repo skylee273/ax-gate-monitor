@@ -11,7 +11,7 @@ const CLUSTER: Record<GateCode, ClusterId> = { T1E: 'gT1E', T1W: 'gT1W', CON: 'g
 /** peak: [구간 번호, 예상 대기(분), 수준] 또는 null(전부 원활) */
 function gate(code: GateCode, peak: [number, number, Level] | null): GateForecast {
   return {
-    gate: code, clusterId: CLUSTER[code], counters: 4, perCounterPerHour: 40, backlogNow: 0, today: [],
+    gate: code, clusterId: CLUSTER[code], counters: 4, perCounterPerHour: 40, backlogNow: 0, counterQueueNow: 0, waitingGoodsNow: 0, today: [],
     peak: peak && { start: iso(peak[0]), waitMin: peak[1], requiredCounters: 6, level: peak[2] },
     drivers: [], tomorrow: [],
   };

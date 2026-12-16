@@ -11,6 +11,8 @@
  *   여기서 backlogStart는 현재 창구 수로 운영했을 때 넘어온 잔량이다
  *   (앞 구간부터 창구를 늘렸다면 넘어왔을 잔량이 아니다).
  * - waitMin · served · backlogEnd는 소수 첫째 자리로 반올림한다. 다음 구간으로 넘기는 잔량은 반올림하지 않은 값이다.
+ * - `firstBucketMin`을 주면 첫 구간만 그 길이(분)로 본다: cap과 requiredCounters의 bucketMin 자리에 그 값을 쓴다.
+ *   30분 경계에 맞춘 예측에서 지금 시각이 속한 첫 칸은 남은 부분만 처리할 수 있기 때문이다 (결정 #33).
  *
  * 설정 오류 방어: counters · perCounterPerHour · bucketMin이 0 이하(또는 수가 아님)이면 1로 올려 계산한다.
  * 음수 잔량 · 수요 · 목표 대기시간은 0으로 본다.
@@ -25,6 +27,8 @@ export interface QueueInput {
   perCounterPerHour: number;
   bucketMin: number;
   targetWaitMin: number;
+  /** 첫 구간의 길이(분). 없으면 bucketMin. 30분 경계에 맞춘 첫 칸의 남은 부분 (결정 #33) */
+  firstBucketMin?: number;
 }
 
 export interface QueueBucket {
@@ -54,15 +58,19 @@ export function simulateQueue(inp: QueueInput): QueueBucket[] {
   const bucketMin = atLeastOne(inp.bucketMin);
   const targetWaitMin = nonNegative(inp.targetWaitMin);
 
+  /** 첫 구간 길이: 0 이하 · 수가 아니면 bucketMin. bucketMin보다 길지 않다 */
+  const firstMin = inp.firstBucketMin === undefined ? bucketMin : Math.min(bucketMin, atLeastOne(inp.firstBucketMin));
+
   /** 분당 처리 건수 (현재 창구 수) */
   const ratePerMin = (counters * perCounterPerHour) / 60;
-  const cap = ratePerMin * bucketMin;
-  /** 창구 하나가 '구간 + 목표 대기시간' 동안 처리하는 건수 */
-  const perCounterWithinTarget = (perCounterPerHour * (bucketMin + targetWaitMin)) / 60;
 
   const out: QueueBucket[] = [];
   let backlogStart = nonNegative(inp.backlog);
-  for (const raw of inp.demand) {
+  for (const [i, raw] of inp.demand.entries()) {
+    const minutes = i === 0 ? firstMin : bucketMin;
+    const cap = ratePerMin * minutes;
+    /** 창구 하나가 '구간 + 목표 대기시간' 동안 처리하는 건수 */
+    const perCounterWithinTarget = (perCounterPerHour * (minutes + targetWaitMin)) / 60;
     const demand = nonNegative(raw);
     const load = backlogStart + demand;
     const served = Math.min(load, cap);

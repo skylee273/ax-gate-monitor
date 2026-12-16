@@ -294,19 +294,25 @@ function choosePath(bill: BillState, passed: Segment[], currentStateId: string):
   return best;
 }
 
-/** 운송 구간은 인도장을 알아야 정해진다. 모르면 통물→T1 기본값을 쓴다 (운송 구간 SLA 기본값은 모두 같다) */
+/** 운송 구간은 인도장을 알아야 정해진다. 모르면 통물→T1 SLA를 쓴다 (운송 구간 SLA 기본값은 모두 같다) */
 const FALLBACK_TRANSIT: ClusterId = 't2g1';
 
-function stayMin(model: RemainingModel, stateId: string, loc: string, bill: BillState): { min: number; fallback: boolean } {
+/** 구간 SLA 설정(`Settings.sla`). 평시 표본이 없는 단계의 대체값으로 쓴다 (결정 #35) */
+export type SlaTable = Record<ClusterId, number>;
+
+/** 대체 체류시간: 설정 SLA. 설정을 받지 못한 호출(단위 테스트 등)은 구간 기본 SLA 상수 */
+const slaOf = (sla: SlaTable | undefined, cluster: ClusterId) => sla?.[cluster] ?? CLUSTER_BY_ID[cluster].defaultSla;
+
+function stayMin(model: RemainingModel, stateId: string, loc: string, bill: BillState, sla?: SlaTable): { min: number; fallback: boolean } {
   const m = (bill.saleType ? model.medianMin(stateId, bill.saleType) : null) ?? model.medianMin(stateId, null);
   if (m !== null) return { min: m, fallback: false };
   const cluster = clusterOf(stateId, bill.saleType, loc, bill.gate) ?? FALLBACK_TRANSIT;
-  return { min: CLUSTER_BY_ID[cluster].defaultSla, fallback: true };
+  return { min: slaOf(sla, cluster), fallback: true };
 }
 
 interface Estimate { at: number; fallback: boolean }
 
-function estimate(bill: BillState, model: RemainingModel, now: number): Estimate | null {
+function estimate(bill: BillState, model: RemainingModel, now: number, sla?: SlaTable): Estimate | null {
   // now 이후의 이력은 보지 않는다 (지난 시각으로 다시 계산할 때 그 시각의 상태를 쓴다)
   const passed = bill.segments.filter((s) => s.start <= now);
   const cur = passed[passed.length - 1];
@@ -315,22 +321,22 @@ function estimate(bill: BillState, model: RemainingModel, now: number): Estimate
   const path = choosePath(bill, passed, cur.stateId);
   if (!path) return null;
   const idx = path.steps.findIndex((s) => s.stateId === cur.stateId);
-  const here = stayMin(model, cur.stateId, cur.loc, bill);
+  const here = stayMin(model, cur.stateId, cur.loc, bill, sla);
   const elapsed = (now - cur.start) / MIN;
   let mins = Math.max(0, here.min - elapsed);
   let fallback = here.fallback;
   for (const step of path.steps.slice(idx + 1)) {
     if (step.stateId === ARRIVED) break;
-    const s = stayMin(model, step.stateId, step.loc, bill);
+    const s = stayMin(model, step.stateId, step.loc, bill, sla);
     mins += s.min;
     fallback ||= s.fallback;
   }
   return { at: now + mins * MIN, fallback };
 }
 
-/** 빌 하나의 예상 도착 시각(epoch ms, 처리상태 중앙값을 더한 대표값). 이미 도착했거나 종료된 빌은 null */
-export function expectedArrival(bill: BillState, model: RemainingModel, now: number): number | null {
-  return estimate(bill, model, now)?.at ?? null;
+/** 빌 하나의 예상 도착 시각(epoch ms, 처리상태 중앙값을 더한 대표값). 이미 도착했거나 종료된 빌은 null. 대체값은 `sla`(설정) */
+export function expectedArrival(bill: BillState, model: RemainingModel, now: number, sla?: SlaTable): number | null {
+  return estimate(bill, model, now, sla)?.at ?? null;
 }
 
 
@@ -347,16 +353,16 @@ export interface Inflow {
 
 type Origin = 'transit' | 'upstream' | 'inflow';
 
-/** 한 단계의 체류시간 표본. 평시 표본이 없으면 중앙값 → SLA 기본값 한 점 */
+/** 한 단계의 체류시간 표본. 평시 표본이 없으면 중앙값 → 설정 SLA 한 점 */
 function stepStay(
-  model: RemainingModel, step: Path['steps'][number], saleType: SaleType | null, gate: GateCode | null, entryAt: number,
+  model: RemainingModel, step: Path['steps'][number], saleType: SaleType | null, gate: GateCode | null, entryAt: number, sla?: SlaTable,
 ): { samples: number[]; fallback: boolean } {
   const near = model.stay(step.key, entryAt);
   if (near?.length) return { samples: near, fallback: false };
   const m = (saleType ? model.medianMin(step.stateId, saleType) : null) ?? model.medianMin(step.stateId, null);
   if (m !== null) return { samples: [m], fallback: false };
   const cluster = clusterOf(step.stateId, saleType, step.loc, gate) ?? FALLBACK_TRANSIT;
-  return { samples: [CLUSTER_BY_ID[cluster].defaultSla], fallback: true };
+  return { samples: [slaOf(sla, cluster)], fallback: true };
 }
 
 /**
@@ -386,14 +392,17 @@ function candidatePaths(bill: BillState, passed: Segment[], currentStateId: stri
 }
 
 /**
- * 도착 예측: 인도장별 · bucketMin 구간별 기댓값. 구간 i = [now + i·bucketMin, now + (i+1)·bucketMin).
- * 구간 수는 ceil(horizonMin / bucketMin)이고, now + horizonMin을 넘는 몫은 버린다 (정확히 같으면 마지막 구간).
+ * 도착 예측: 인도장별 · bucketMin 구간별 기댓값. 구간 i = [startAt + i·bucketMin, startAt + (i+1)·bucketMin).
+ * `startAt`(첫 구간 시작, now 이하)을 주지 않으면 now다. 30분 경계에 맞출 때는 now가 속한 경계를 준다 (결정 #33):
+ * 첫 구간에는 now 뒤 남은 부분의 도착만 들어간다 (지금 바로 도착한다고 본 몫도 첫 구간).
+ * 구간 수는 ceil(horizonMin / bucketMin)이고, startAt + horizonMin을 넘는 몫은 버린다 (정확히 같으면 마지막 구간).
  *
  * 1. 남은 시간은 한 점이 아니라 분포다. 진행 중인 빌마다
  *    - 현재 단계: 평시 같은 시각대에 그 단계에 들어온 빌들의 체류시간 중 이미 지난 시간보다 긴 것 → 남은 시간 표본
  *      (그런 표본이 없으면 곧 끝난다고 본다)
  *    - 다음 단계들: 그 단계에 들어갈 시각의 평시 체류시간 표본을 차례로 더한다 (1분 단위로 몫을 나누어 넘긴다)
- *    평시 표본이 없는 단계는 처리상태 중앙값 → 구간 SLA 기본값 한 점으로 본다 (기본값을 쓴 빌은 fallbackUsed).
+ *    평시 표본이 없는 단계는 처리상태 중앙값 → 구간 SLA 설정값(`opts.sla`, 결정 #35) 한 점으로 본다 (그 빌은 fallbackUsed).
+ *    `opts.sla`를 주지 않으면 구간 기본 SLA 상수를 쓴다.
  *    갈림길 전인 대면 · 전시점 빌은 평시 통물 경유 비율로 두 경로에 나눈다.
  * 2. 통물 → 인도장 보세운송(P12)은 차 한 대가 여러 빌을 싣고 간다. 평시 배차(`model.dispatch`)가 있으면 체류시간 대신
  *    - 적재 마감 = (당일 마지막 도착 묶음의 첫 도착 − 평시 '마감 → 도착' 중앙값)부터 배차 간격마다.
@@ -407,9 +416,12 @@ function candidatePaths(bill: BillState, passed: Segment[], currentStateId: stri
  */
 export function forecastArrivals(
   store: BillStore, model: RemainingModel, now: number,
-  opts: { horizonMin: number; bucketMin: number; inflow?: Inflow[] },
+  opts: { horizonMin: number; bucketMin: number; inflow?: Inflow[]; sla?: SlaTable; startAt?: number },
 ): ArrivalForecast {
   const n = Math.max(0, Math.ceil(opts.horizonMin / opts.bucketMin));
+  const { sla } = opts;
+  /** now가 첫 구간 시작에서 몇 분 뒤인가 (0 이상) */
+  const offsetMin = Math.max(0, (now - (opts.startAt ?? now)) / MIN);
   const H = Math.max(0, Math.ceil(opts.horizonMin));
   const gateCodes = Object.keys(GATES) as GateCode[];
   const perGate = <T>(make: () => T) => Object.fromEntries(gateCodes.map((g) => [g, make()])) as Record<GateCode, T>;
@@ -419,8 +431,9 @@ export function forecastArrivals(
     parts: { transit: zeros(), upstream: zeros(), inflow: zeros() },
   };
   const arrive = (gate: GateCode, origin: Origin, aheadMin: number, mass: number) => {
-    if (n === 0 || aheadMin > opts.horizonMin) return;
-    out.parts[origin][gate][Math.min(n - 1, Math.floor(Math.max(0, aheadMin) / opts.bucketMin))] += mass;
+    const fromStart = Math.max(0, aheadMin) + offsetMin;
+    if (n === 0 || fromStart > opts.horizonMin) return;
+    out.parts[origin][gate][Math.min(n - 1, Math.floor(fromStart / opts.bucketMin))] += mass;
   };
 
   /** 단계에 들어오는 몫: 1분 칸마다 건수와 (건수 × 시각)의 합. 칸의 대표 시각 = 가중 평균 */
@@ -468,13 +481,13 @@ export function forecastArrivals(
       for (const step of path.steps.slice(idx + 1)) {
         if (step.stateId === ARRIVED) break;
         if (step.stateId === TRANSIT && dispatchOf(bill.gate)) continue;
-        usedFallback ||= stepStay(model, step, bill.saleType, bill.gate, now).fallback;
+        usedFallback ||= stepStay(model, step, bill.saleType, bill.gate, now, sla).fallback;
       }
       if (cur.stateId === TRANSIT && dispatchOf(bill.gate)) {
         queues[transitClusterOf(bill.gate)].push({ entry: cur.start, gate: bill.gate, origin, mass: weight });
         continue;
       }
-      const here = stepStay(model, path.steps[idx], bill.saleType, bill.gate, cur.start);
+      const here = stepStay(model, path.steps[idx], bill.saleType, bill.gate, cur.start, sla);
       usedFallback ||= here.fallback;
       // 이미 지난 시간보다 긴 표본만 남긴다. 없으면 곧 끝난다고 본다
       const left = here.samples.filter((d) => d > elapsed).map((d) => d - elapsed);
@@ -505,7 +518,7 @@ export function forecastArrivals(
           queues[transitClusterOf(g.gate)].push({ entry: now + at * MIN, gate: g.gate, origin: g.origin, mass });
           continue;
         }
-        const { samples } = stepStay(model, step, g.path.saleType, g.gate, now + at * MIN);
+        const { samples } = stepStay(model, step, g.path.saleType, g.gate, now + at * MIN, sla);
         for (const d of samples) enter(g, idx + 1, at + d, mass / samples.length);
       }
     }

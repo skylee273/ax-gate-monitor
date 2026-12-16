@@ -239,6 +239,79 @@ describe('forecastPickups', () => {
     });
   });
 
+  describe('지금 대기 나누기: 창구 앞 줄 · 물건 기다리는 고객 (결정 #24)', () => {
+    const WITH_GATES = { ...OPTS, gates: DEFAULT_SETTINGS.gates };
+    // 출발 65분 뒤. 선행시간 30분대(35분) 절반 → 30분 뒤, 90분대(95분) 절반 → 30분 전(이미 지남)
+    const HALF = leadOf({ 30: 0.5, 90: 0.5 });
+
+    it('손계산: 접수된 빌 2건(오는 몫 각 0.5) + 미접수 빌 1건(오는 몫 1) → 창구 앞 1, 물건 기다림 1, 합 2', () => {
+      const s = new BillStore();
+      // 출발 65분 뒤, 물건은 1분 전 접수(판정 창 2 × 1.5 = 3분 안) → 30분 전에 오는 몫 0.5가 창구 앞 줄, 30분 뒤 몫 0.5는 구간 1
+      addBill(s, 'A1', { dep: NOW + 65 * MIN, arrivedAt: NOW - MIN });
+      addBill(s, 'A2', { dep: NOW + 65 * MIN, arrivedAt: NOW - MIN });
+      // 물건 미접수, 출발 30분 뒤 → 오는 시각 5분 전 · 65분 전 → 몫 1이 모두 지남 → 물건 기다리는 고객 1
+      addBill(s, 'W1', { dep: NOW + 30 * MIN, flightNo: 'OZ001' });
+      const f = forecastPickups(s, [], HALF, NOW, WITH_GATES);
+      expect(f.counterQueue.T1E).toBe(1);
+      expect(f.waitingGoods.T1E).toBe(1);
+      expect(f.backlog.T1E).toBe(2);
+      expect(f.buckets.T1E).toEqual([0, 1, 0, 0, 0, 0]);
+    });
+
+    it('창구 앞 줄은 "줄 대기 + 2 × 처리시간" 창 안에 왔다고 볼 몫만 센다 — 줄 대기는 창구 앞 줄 ÷ 처리량을 되풀이해 구한다', () => {
+      // 창구 1개 × 시간당 60건 → 처리시간 1분, 분당 1건. 창 = W + 2분
+      const gates = { ...DEFAULT_SETTINGS.gates, T1E: { counters: 1, perCounterPerHour: 60 } };
+      const s = new BillStore();
+      // 선행시간 전부 65분(ALL_60). 물건은 모두 30분 전 접수, 아직 인도 안 됨. 오는 시각 = 출발 − 65분
+      addBill(s, 'A', { dep: NOW + 64 * MIN, arrivedAt: NOW - 30 * MIN }); // 1분 전
+      addBill(s, 'B', { dep: NOW + 63 * MIN, arrivedAt: NOW - 30 * MIN }); // 2분 전
+      addBill(s, 'C', { dep: NOW + 62 * MIN, arrivedAt: NOW - 30 * MIN }); // 3분 전
+      addBill(s, 'D', { dep: NOW + 59 * MIN, arrivedAt: NOW - 30 * MIN }); // 6분 전
+      // W = 0 → 창 2분: A · B → 2건 → W = 2 ÷ 1 = 2분 → 창 4분: + C → 3건 → W = 3 → 창 5분: D(6분 전)는 밖 → 3건에서 멈춤
+      const f = forecastPickups(s, [], ALL_60, NOW, { ...OPTS, gates });
+      expect(f.counterQueue.T1E).toBe(3);
+      expect(f.waitingGoods.T1E).toBe(0);
+      // D는 올 수 있는 시각이 지났고 줄에도 없다고 보아 세지 않는다
+      expect(f.drivers.T1E.reduce((a, d) => a + d.count, 0)).toBe(3);
+    });
+
+    it('물건이 창 안에 접수됐으면 그 전에 와서 물건을 기다리던 고객도 지금 창구 앞 줄에 있다', () => {
+      const gates = { ...DEFAULT_SETTINGS.gates, T1E: { counters: 1, perCounterPerHour: 60 } };
+      const s = new BillStore();
+      // 오는 시각 20분 전(물건 기다림), 물건은 1분 전 접수 → 창(2분) 안 → 창구 앞 1
+      addBill(s, 'A', { dep: NOW + 45 * MIN, arrivedAt: NOW - MIN });
+      const f = forecastPickups(s, [], ALL_60, NOW, { ...OPTS, gates });
+      expect(f.counterQueue.T1E).toBe(1);
+      expect(f.waitingGoods.T1E).toBe(0);
+    });
+  });
+
+  describe('30분 경계에 맞춘 구간 (startAt, 결정 #33)', () => {
+    // 지금 09:07, 첫 구간 09:00~09:30(남은 23분만), 다음 구간 09:30 · 10:00 …, 마지막 구간 11:30~12:00
+    const NOW7 = NOW + 7 * MIN;
+    const ALIGNED = { ...OPTS, startAt: NOW };
+
+    it('오는 시각을 경계 기준 구간에 넣는다 (09:20 → 구간 0, 09:30 → 구간 1, 11:59 → 구간 5, 12:00 → 마지막 구간, 12:01 → 버림)', () => {
+      const s = new BillStore();
+      addBill(s, 'A', { dep: NOW + (20 + 65) * MIN, flightNo: 'A1' }); // 09:20
+      addBill(s, 'B', { dep: NOW + (30 + 65) * MIN, flightNo: 'B1' }); // 09:30
+      addBill(s, 'C', { dep: NOW + (179 + 65) * MIN, flightNo: 'C1' }); // 11:59
+      addBill(s, 'D', { dep: NOW + (180 + 65) * MIN, flightNo: 'D1' }); // 12:00
+      addBill(s, 'E', { dep: NOW + (181 + 65) * MIN, flightNo: 'E1' }); // 12:01
+      const f = forecastPickups(s, [], ALL_60, NOW7, ALIGNED);
+      expect(f.buckets.T1E).toEqual([1, 1, 0, 0, 0, 2]);
+      expect(f.backlog.T1E).toBe(0);
+    });
+
+    it('경계 뒤 지금 전(09:03)에 오는 몫은 구간 0이 아니라 지금 대기다', () => {
+      const s = new BillStore();
+      addBill(s, 'A', { dep: NOW + (3 + 65) * MIN });
+      const f = forecastPickups(s, [], ALL_60, NOW7, ALIGNED);
+      expect(f.buckets.T1E).toEqual([0, 0, 0, 0, 0, 0]);
+      expect(f.waitingGoods.T1E).toBe(1);
+    });
+  });
+
   it('구간 수는 ceil(horizonMin / bucketMin)', () => {
     const f = forecastPickups(new BillStore(), [], ALL_60, NOW, { horizonMin: 100, bucketMin: 30 });
     expect(f.buckets.T1W).toEqual([0, 0, 0, 0]);

@@ -154,8 +154,9 @@ describe('forecastAccuracy — 스냅샷용', () => {
 });
 
 describe('forecastHistoryRecords — 60분 · 120분 뒤 구간만 기록', () => {
-  const bucket = (i: number, arrivals: number) => ({
-    start: toIsoKst(S + 20_000 + i * 30 * MIN), arrivals, pickups: arrivals + 1, backlog: 0, waitMin: i, requiredCounters: 2, level: 'ok' as const,
+  // 예측 구간은 30분 경계에 맞춘다 (결정 #33 — 예전 예측은 예측 시각(S + 20초)부터 잘랐다)
+  const bucket = (i: number, arrivals: number, from = S) => ({
+    start: toIsoKst(from + i * 30 * MIN), arrivals, pickups: arrivals + 1, backlog: 0, waitMin: i, requiredCounters: 2, level: 'ok' as const,
   });
   const gates = [{ gate: 'T1E' as GateCode, counters: 4, today: [0, 1, 2, 3, 4, 5].map((i) => bucket(i, 10 + i)) }];
 
@@ -166,6 +167,16 @@ describe('forecastHistoryRecords — 60분 · 120분 뒤 구간만 기록', () =
       { kind: 'forecast', t: S + 20_000, gate: 'T1E', bucketStart: S + 60 * MIN, arrivals: 12, pickups: 13, waitMin: 2, requiredCounters: 2, counters: 4 },
       { kind: 'forecast', t: S + 20_000, gate: 'T1E', bucketStart: S + 120 * MIN, arrivals: 14, pickups: 15, waitMin: 4, requiredCounters: 2, counters: 4 },
     ]);
+  });
+
+  it('경계 기준으로 고른다: 예측 시각이 경계에서 7분 지나도(12:07) 13:00 · 14:00에 시작하는 구간을 남긴다', () => {
+    const recs = forecastHistoryRecords({ gates, bucketMin: 30 }, S + 7 * MIN);
+    expect(recs.map((r) => r.kind === 'forecast' && [r.bucketStart, r.arrivals])).toEqual([[S + 60 * MIN, 12], [S + 120 * MIN, 14]]);
+  });
+
+  it('구간 시작이 경계 + 60 · 120분과 맞지 않는 예측(경계에 맞추지 않은 예측)은 남기지 않는다', () => {
+    const unaligned = [{ ...gates[0]!, today: [0, 1, 2, 3, 4, 5].map((i) => bucket(i, 10 + i, S + 20_000)) }];
+    expect(forecastHistoryRecords({ gates: unaligned, bucketMin: 30 }, S + 20_000)).toEqual([]);
   });
 
   it('구간이 모자라면 있는 것만 남긴다', () => {

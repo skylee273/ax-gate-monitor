@@ -125,6 +125,8 @@ export function buildSalesModel(baseline: BillStore, baselineFlights: FlightRow[
  *   그 종류를 팔 수 있는 편이 하나도 없으면(비율 합 0) 그 슬롯의 그 종류는 팔리지 않는다고 본다.
  * - 인도장: 그 편의 빌이 now까지 팔린 것이 있으면 그 빌들의 인도장 비율, 없으면 터미널의 평시 인도장 비율.
  * - 수령: 변경 출발 − 선행시간(pickup.ts와 같은 규칙), 슬롯 가운데 + 15분 이상. 예측 범위를 넘는 몫은 버린다.
+ *   구간은 `startAt`(없으면 now)부터 자르고 startAt + horizonMin을 넘는 몫은 버린다 (결정 #33).
+ * - 운항편은 호출하는 쪽이 고른다: 예측 범위가 자정을 넘으면 다음 날 운항편도 함께 넘긴다 (결정 #32, index.ts).
  */
 export function forecastUnsold(input: {
   /** 이미 팔린 빌의 인도장을 본다 (now까지의 이력만) */
@@ -138,8 +140,11 @@ export function forecastUnsold(input: {
   now: number;
   horizonMin: number;
   bucketMin: number;
+  /** 첫 구간 시작 (epoch ms, now 이하). 없으면 now. 30분 경계에 맞출 때 now가 속한 경계 (결정 #33) */
+  startAt?: number;
 }): UnsoldForecast {
   const { load, sales, lead, now, horizonMin, bucketMin } = input;
+  const startAt = Math.min(input.startAt ?? now, now);
   const n = Math.max(0, Math.ceil(horizonMin / bucketMin));
   const out: UnsoldForecast = { inflow: [], pickups: perGate(() => new Array<number>(n).fill(0)), expectedSales: 0 };
   if (n === 0 || !sales.sampled) return out;
@@ -178,9 +183,10 @@ export function forecastUnsold(input: {
   }
 
   const put = (buckets: number[], at: number, amount: number) => {
-    const aheadMin = (at - now) / MIN;
-    if (aheadMin < 0 || aheadMin > horizonMin) return;
-    buckets[Math.min(n - 1, Math.floor(aheadMin / bucketMin))] += amount;
+    if (at < now) return;
+    const fromStart = (at - startAt) / MIN;
+    if (fromStart > horizonMin) return;
+    buckets[Math.min(n - 1, Math.floor(fromStart / bucketMin))] += amount;
   };
 
   const slots = Math.ceil(horizonMin / SLOT_MIN);
