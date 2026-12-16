@@ -1,0 +1,31 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "8-ux-motion",
+  "steps": [
+    {
+      "step": 0,
+      "name": "motion-foundation",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "table-system",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "monitor-motion",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "explore-interactions",
+      "status": "pending"
+    },
+    {
+      "step": 4,
+      "name": "tab-transition-polish",
+      "status": "pending"
+    }
+  ]
+}

@@ -200,3 +200,4 @@
 {"ts": "2026-12-16T11:00:20+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test", "files": 8}
 {"ts": "2026-12-16T11:03:44+09:00", "type": "deviation", "key": "mock-memory-retention", "summary": "step1 후속: 만든 날은 어제·오늘·내일만 보관 (14일 보관 대신, 하루 약 19MB 실측), 버린 범위 from은 400"}
 {"ts": "2026-12-16T11:06:30+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test", "files": 4}
+{"ts": "2026-12-16T11:09:01+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 scripts/review/check_steps.py", "files": 7}

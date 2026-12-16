@@ -31,6 +31,10 @@
     {
       "dir": "7-sim-week",
       "status": "pending"
+    },
+    {
+      "dir": "8-ux-motion",
+      "status": "pending"
     }
   ]
 }

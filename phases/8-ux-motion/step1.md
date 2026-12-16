@@ -1,0 +1,96 @@
+# Step 1: table-system
+
+**표 정리 — 같은 규칙의 깔끔한 표**
+
+## 읽어야 할 파일
+
+먼저 아래 파일들을 읽고 프로젝트의 아키텍처와 설계 의도를 파악하라:
+
+- `/CLAUDE.md`
+- `/docs/ARCHITECTURE.md`
+- `/docs/ADR.md`
+- `/knowledge/INDEX.md`
+- `/review/README.md`
+- `/apps/web/src/styles.css`
+- `/apps/web/src/theme.ts`
+- `/apps/web/src/App.tsx`
+- `/docs/explain/screens.html`
+- `/apps/web/src/views/GateForecastView.tsx`
+- `/apps/web/src/views/NextDayView.tsx`
+- `/apps/web/src/views/SummaryView.tsx`
+- `/apps/web/src/views/OnePackView.tsx`
+- `/apps/web/src/views/DataCatalogView.tsx`
+- `/apps/web/src/views/SimView.tsx`
+- `/apps/web/src/views/ForecastEvidence.tsx`
+- `/apps/web/src/components/HeatMatrix.tsx`
+- `/apps/web/src/components/BottomPanels.tsx`
+
+이전 step에서 만들어진 코드와 `phases/8-ux-motion/index.json`의 이전 step summary를 꼼꼼히 읽고, 설계 의도를 이해한 뒤 작업하라.
+
+## 배경 (모든 step 공통)
+
+사용자 요청(2026-12-16): 화면에 인터랙션 효과를 넣어 바뀐 것이 눈에 띄고 잘 확인되게 한다. **애플 디자인 원칙**(명료함 Clarity · 내용을 앞세움 Deference · 깊이 Depth)을 따른다 — 표는 깔끔하게, 중요한 부분만 하이라이트.
+
+인터뷰로 정한 것:
+- 가장 눈에 띄게 할 순간: **등급이 바뀔 때**(원활 → 주의 → 정체), **숫자가 바뀔 때**(수집마다 바뀌는 체류 빌 · 대기 분 · 권고 창구 등).
+- 알리는 방식: **잔잔한 하이라이트** — 바뀐 칸 배경이 1~2초 연하게 빛났다 서서히 사라짐 + 숫자는 부드럽게 올라가거나 내려감. 깜빡임 없음.
+- 숫자 방향: **나빠진 쪽만 색** — 대기 · 체류 · 정체처럼 늘면 나쁜 값이 늘면 주황(주의색 계열), 줄면 회색으로 빛남. "늘어남 = 나쁨"은 값마다 정한다(예: 권고 창구 증가 = 나쁨, 정확도 적중률 증가 = 좋음 → 회색).
+- 등급 변화(지도 마커): **색 전환(약 0.4초) + 나빠질 때만 마커 둘레로 연한 고리가 한 번 퍼지고 사라짐**. 좋아질 때는 색 전환만. 계속 맥박치지 않는다.
+- 탐색: **누르면 펼쳐짐**(지도 마커 · 표 행 → 근거가 부드럽게 열림), **호버 연동**(표의 한 칸에 올리면 지도 · 히트맵 · 차트의 같은 구간/시간이 함께 강조), **탭 전환 효과**(짧은 페이드, 선택 탭 밑줄이 미끄러지듯 이동).
+- 범위: **전체 정리 + 인터랙션** — 모든 탭의 표를 같은 규칙으로 정리한다.
+- 표 하이라이트: **주의 · 정체 칸만 색**(설정 경계 `snap.settings.thresholds` 기준, 결정 #4와 같은 경계) — 연한 배경 + 굵은 글자. 나머지는 흑백.
+- 모션 줄이기: **OS "동작 줄이기"를 따르고, 설정 서랍에 "움직임 줄이기" 토글**(브라우저 localStorage 저장). 켜지면 움직임(크기 · 위치 · 숫자 굴리기 · 고리) 없이 색 변화만.
+- 밝은/어두운 테마는 지금처럼.
+
+애플 스타일 규칙(모든 step 공통):
+- 글꼴: 시스템 글꼴 우선(`-apple-system, BlinkMacSystemFont, "SF Pro Text", "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif`). 숫자는 `font-variant-numeric: tabular-nums`(자리 고정)로, 고정폭 글꼴 대신.
+- 색: 강조는 시스템 색 계열(파랑 #007AFF/#0A84FF, 주황 #FF9500/#FF9F0A, 빨강 #FF3B30/#FF453A, 회색 #8E8E93) — 기존 `theme.ts`의 등급 색과 맞춘다(등급 색 값을 바꾸면 이유를 기록).
+- 움직임: 지속 0.2~0.4초(하이라이트 사라짐만 1.2~1.6초), ease-out(`cubic-bezier(0.25, 0.1, 0.25, 1)`) 또는 스프링 느낌의 감속. 한 화면에서 동시에 여러 군데가 튀지 않게: 한 번의 수집에서 바뀐 칸들은 같은 시간에 함께 빛난다(차례로 흔들지 않음).
+- 깊이: 펼침 패널 · 서랍은 얇은 그림자와 반투명 배경(backdrop-filter blur)을 쓸 수 있다. 과한 그라디언트 · 3D 금지.
+- 새 외부 의존성 금지(애니메이션 라이브러리 없음) — CSS transition/animation과 `requestAnimationFrame`, React만.
+
+전 step 공통 규칙:
+- CRITICAL: 화면 값 · 계산은 바꾸지 않는다. 표시 방식만 바꾼다. 추정 표시("추정", 범위, 신뢰도)는 정리 뒤에도 그대로 보여야 한다.
+- CRITICAL: 하이라이트 판단(바뀌었나 · 나빠졌나 · 주의/정체인가)은 컴포넌트 밖의 **순수 함수**로 만들고 손계산 예제로 테스트한다(`apps/web/src/motion/*.ts` 등). 경계값은 설정(`snap.settings`)에서 받는다 — 코드에 박지 않는다.
+- 웹은 서버 코드를 import하지 않는다. 공용 규칙이 필요하면 `packages/shared`(위험 경로 → 검토).
+- 접근성: 색만으로 뜻을 전하지 않는다(주의 · 정체 칸은 굵은 글자 또는 작은 표시 함께). 포커스 링 유지, 키보드로 펼침 가능(Enter/Space), 펼침 요소에 `aria-expanded`.
+- 성능: 1,440배 빨리 감기(phase 7)에서 수집이 1초에 여러 번 와도 화면이 버벅이지 않게 — 하이라이트는 같은 칸에서 진행 중이면 다시 시작만 하고 쌓지 않는다. 숫자 굴리기는 새 값이 오면 지금 위치에서 새 목표로 이어 간다.
+- TDD: 순수 함수는 테스트 먼저. 화면은 Playwright(별도 포트, `npm run dev`의 4000/4100/5173 말고)로 확인하고 스크린샷을 scratchpad에 남긴다. `rm -rf` 금지, 임시 파일은 절대 경로로 scratchpad에.
+
+## 작업
+
+표가 있는 모든 화면(인도장 예측 · 근거 · 다음 날 · 일일 요약 · 원패킹 · 받는 자료 · 더미 데이터)을 한 가지 표 규칙으로 정리한다.
+
+- 공용 클래스 `.tbl`(필요하면 `.tbl-compact`): 세로선 없음, 행 사이 얇은 `--hairline`, 머리글은 작은 회색 글자 · 굵기 중간, 숫자 열 오른쪽 정렬 + `tabular-nums`, 글자 열 왼쪽, 행 높이 넉넉히(밀도는 기존 화면 길이를 크게 늘리지 않는 선), 행 호버 시 아주 연한 배경. 기존 화면별 표 클래스(`.fc-tbl`, `.op-tbl` 등)는 `.tbl`로 모으고 화면 고유 규칙만 남긴다.
+- **주의 · 정체 칸만 색**: 순수 함수 `cellTone(ratio | level, thresholds)` → `'none' | 'warn' | 'crit'`(설정 경계 기준, 손계산 테스트). warn/crit 칸은 연한 배경 + 굵은 글자(색만으로 뜻을 전하지 않게). 원활 칸 · 다른 칸은 흑백. 지금 행 전체를 칠하는 곳이 있으면 칸 단위로 바꾼다.
+- "추정" 표시 · 범위(예: 12~18) · "—"(값 없음)는 회색 보조 글자로 일관되게.
+- 숫자 칸은 step 0의 `<Num>`을 써서 수집마다 바뀐 칸이 잔잔히 빛나게(값의 polarity는 화면별로 정해 summary에 표로 적는다).
+- Playwright로 모든 탭 스크린샷(밝은 · 어두운)을 scratchpad에 남기고, 정리 전후 한 장씩 비교 이미지를 만든다.
+
+## Acceptance Criteria
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+## 검증 절차
+
+1. 위 AC 커맨드를 실행한다.
+2. 체크리스트:
+   - 값 · 계산이 바뀌지 않았는가 (기존 텍스트 · 계산 테스트 통과)?
+   - 추정 표시가 그대로 보이는가?
+   - OS 동작 줄이기(`prefers-reduced-motion: reduce`, Playwright `reducedMotion: 'reduce'`)와 서랍 토글에서 움직임이 꺼지는가?
+   - 새 외부 의존성이 없는가?
+3. 결과에 따라 `phases/8-ux-motion/index.json`의 해당 step을 업데이트한다:
+   - 성공 → `"status": "completed"`, `"summary": "만든 모듈 · CSS 클래스 · 다음 step이 쓸 것"`
+   - 수정 3회 시도 후에도 실패 → `"status": "error"`, `"error_message": "구체적 에러 내용"`
+   - 사용자 개입 필요 → `"status": "blocked"`, `"blocked_reason": "구체적 사유"` 후 즉시 중단
+
+## 금지사항
+
+- 화면 값 · 문구의 뜻을 바꾸지 마라. 이유: 계산 · 문구는 phase 6(58건 결정)이 정한다. 이 phase는 표시 방식만.
+- 계속 깜빡이거나 맥박치는 효과를 넣지 마라(기존 "수신 중" 점 제외). 이유: 사용자가 잔잔한 하이라이트를 골랐다.
+- 애니메이션 라이브러리 등 새 의존성을 넣지 마라. 이유: CLAUDE.md.
+- 기존 테스트를 깨뜨리지 마라.
