@@ -6,3 +6,5 @@ export const DUR_FLASH_MS = 1400;
 export const EASE_OUT = 'cubic-bezier(0.25, 0.1, 0.25, 1)';
 /** 지도 마커 고리(나빠진 순간 한 번) 지속 — styles.css 8-2 블록의 --dur-ring */
 export const DUR_RING_MS = 900;
+/** 호버 · 선택 때 나머지의 투명도 (E14) — styles.css 8-3 탐색 블록의 --dim-opacity */
+export const DIM_OPACITY = 0.4;

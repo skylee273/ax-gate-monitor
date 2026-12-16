@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, TdHTMLAttributes } from 'react';
 import { cx, num } from '../format';
 import type { Polarity } from './change';
 import { useChangeFlash, useTweenNumber } from './hooks';
@@ -18,18 +18,19 @@ type Props = {
   title?: string;
   /** 숫자 뒤에 붙는 단위 · 보조 글자(<small>) */
   children?: ReactNode;
-};
+} & Omit<TdHTMLAttributes<HTMLTableCellElement>, 'children' | 'className' | 'title'>;
 
 /**
  * 표의 숫자 칸(<td>) 공용: <Num>과 같은 굴리기(E01) + 바뀐 칸 하이라이트(E02)를 칸 전체에 건다.
  * 하이라이트를 글자(span)가 아니라 칸에 걸어 칸 배경이 빛난다. 값 · 계산은 바꾸지 않는다.
  */
-export function NumCell({ value, polarity, format = num, empty = '—', tone = 'none', className, title, children }: Props) {
+export function NumCell({ value, polarity, format = num, empty = '—', tone = 'none', className, title, children, ...rest }: Props) {
   const shown = useTweenNumber(value);
   const flash = useChangeFlash(value, polarity);
   const none = shown == null || !Number.isFinite(shown);
   return (
-    <td className={cx('num', flash, toneClass(tone), className)} title={title}>
+    // rest: 호버 연동 · 툴팁 · 펼침 이벤트와 aria (step 8-3)
+    <td {...rest} className={cx('num', flash, toneClass(tone), className)} title={title}>
       {none ? <span className="aux">{empty}</span> : format(shown)}
       {children}
     </td>

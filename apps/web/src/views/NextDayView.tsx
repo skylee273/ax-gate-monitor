@@ -1,8 +1,11 @@
-import { Fragment } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { GATES, type Snapshot } from '@ax/shared';
 import { cx, timeHm } from '../format';
 import { STALE_FORECAST_NOTE } from '../components/staleBanner';
 import { NumCell } from '../motion/NumCell';
+import { hoverClass, hoverMatch, toggleOpen } from '../motion/explore';
+import { hoverHandlers, useEscapeClose, useHover } from '../motion/HoverContext';
+import { ExpandButton, ExpandRow, xpId } from '../components/Expand';
 import { NEXT_DAY_POLARITY as P } from '../motion/tablePolarity';
 import { presenceTone, shortTone } from '../motion/tone';
 import { counterGap, knownShareText, nextDayDateText, nextDayRows, nextDayStale, nextDaySummary } from './forecastText';
@@ -29,7 +32,22 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
       </section>
     );
   }
-  const share = knownShareText(f.tomorrow.knownShare);
+  return <NextDayBody f={f} tomorrow={f.tomorrow} />;
+}
+
+type F = NonNullable<Snapshot['forecast']>;
+
+/**
+ * 표 탐색 (step 8-3): 시간대 칸에 올리면 같은 인도장의 하루 요약 행 · 같은 시각이 함께 강조되고,
+ * 행을 누르면(Enter · Space) 그 행 아래에 화면에 있는 값 · 설명이 열린다 (한 번에 한 행, Esc로 닫힘)
+ */
+function NextDayBody({ f, tomorrow }: { f: F; tomorrow: NonNullable<F['tomorrow']> }) {
+  const { hover, setHover } = useHover();
+  const [open, setOpen] = useState<string | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  useEscapeClose(open != null, close);
+  const hv = (item: Parameters<typeof hoverMatch>[1]) => cx('hv', hoverClass(hoverMatch(hover, item)));
+  const share = knownShareText(tomorrow.knownShare);
   const rows = nextDayRows(f.gates);
   // 결정 #38: 인도장 예측 탭과 같은 흐림 · 문구 (수집 이상 중 오래된 자료로 낸 예측)
   const stale = nextDayStale(f.gates);
@@ -37,7 +55,7 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
     <div className={cx('full fc nd', stale && 'stale')}>
       <div className="hd">
         <div className="nd-head">
-          <h2 className="view-title">다음 날 계획 · {nextDayDateText(f.tomorrow.date)}</h2>
+          <h2 className="view-title">다음 날 계획 · {nextDayDateText(tomorrow.date)}</h2>
           <span className="nd-share mono">{share.label}</span>
           <span className="chip">추정</span>
         </div>
@@ -80,24 +98,51 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
-                  <tr key={r.hour}>
-                    <th scope="row" className="mono">{hh(r.hour)}</th>
-                    {f.gates.map((g) => {
-                      const c = r.cells[g.gate];
-                      const gap = counterGap(c.required, g.counters);
-                      return (
-                        <Fragment key={g.gate}>
-                          <NumCell value={c.none ? null : c.pickups} polarity={P.pickups} format={cnt} empty={NONE} />
-                          <NumCell value={c.none ? null : c.required} polarity={P.required} format={intText} empty={NONE}
-                            tone={c.none ? 'none' : shortTone(c.required, g.counters)} className={cx(c.over && 'nd-over')}>
-                            {!c.none && gap && <small>{gap}</small>}
-                          </NumCell>
-                        </Fragment>
-                      );
-                    })}
-                  </tr>
-                ))}
+                {rows.map((r) => {
+                  const key = `h-${r.hour}`;
+                  const id = xpId('nd', key);
+                  const isOpen = open === key;
+                  return (
+                    <Fragment key={r.hour}>
+                      <tr className={cx('xp-row', isOpen && 'xp-on')} onClick={() => setOpen((o) => toggleOpen(o, key))}>
+                        <th scope="row" className={cx('mono', hv({ hour: r.hour }))} {...hoverHandlers(setHover, { hour: r.hour })}>
+                          <ExpandButton open={isOpen} controls={id}>{hh(r.hour)}</ExpandButton>
+                        </th>
+                        {f.gates.map((g) => {
+                          const c = r.cells[g.gate];
+                          const gap = counterGap(c.required, g.counters);
+                          const on = { className: hv({ gate: g.gate, hour: r.hour }), ...hoverHandlers(setHover, { gate: g.gate, hour: r.hour }) };
+                          return (
+                            <Fragment key={g.gate}>
+                              <NumCell value={c.none ? null : c.pickups} polarity={P.pickups} format={cnt} empty={NONE} {...on} />
+                              <NumCell value={c.none ? null : c.required} polarity={P.required} format={intText} empty={NONE}
+                                tone={c.none ? 'none' : shortTone(c.required, g.counters)} {...on} className={cx(on.className, c.over && 'nd-over')}>
+                                {!c.none && gap && <small>{gap}</small>}
+                              </NumCell>
+                            </Fragment>
+                          );
+                        })}
+                      </tr>
+                      <ExpandRow id={id} open={isOpen} colSpan={1 + f.gates.length * 2}>
+                        <ul className="xp-list">
+                          {f.gates.map((g) => {
+                            const c = r.cells[g.gate];
+                            const gap = counterGap(c.required, g.counters);
+                            return (
+                              <li key={g.gate}>
+                                <b>{GATES[g.gate]}</b>
+                                {c.none ? <span className="aux">물량 없음 ({NONE})</span> : (
+                                  <span className="num">수령 예상 {cnt(c.pickups)}건 · 권고 창구 {intText(c.required)}개 · 현재 {g.counters}개{gap ? ` (${gap})` : ''}</span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        <p className="sub">{hh(r.hour)} 60분 칸 기준 추정값입니다. 권고 창구 수는 그 시간부터 늘렸을 때의 값(앞 시간에서 넘어온 줄 포함)입니다.</p>
+                      </ExpandRow>
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -126,9 +171,14 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
               const peak = s.peakHour == null ? null : g.tomorrow.find((h) => h.hour === s.peakHour);
               // 결정 #29: 부족 표시는 하루 중 최대 부족(권고 창구가 가장 큰 시간) 기준
               const over = s.shortBy > 0;
+              const key = `g-${g.gate}`;
+              const id = xpId('nd', key);
+              const isOpen = open === key;
+              const hours = g.tomorrow.filter((h) => h.pickups > 0);
               return (
-                <tr key={g.gate}>
-                  <th scope="row">{GATES[g.gate]}</th>
+                <Fragment key={g.gate}>
+                <tr className={cx('xp-row', isOpen && 'xp-on', hv({ gate: g.gate }))} onClick={() => setOpen((o) => toggleOpen(o, key))} {...hoverHandlers(setHover, { gate: g.gate })}>
+                  <th scope="row"><ExpandButton open={isOpen} controls={id}>{GATES[g.gate]}</ExpandButton></th>
                   <NumCell value={s.total} polarity={P.pickups} format={cnt} />
                   <td>{s.peakHour == null ? <span className="aux">–</span> : hh(s.peakHour)}</td>
                   <NumCell value={peak ? peak.pickups : null} polarity={P.pickups} format={cnt} empty="–" />
@@ -140,6 +190,20 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
                   </NumCell>
                   <td className="num">{g.counters}</td>
                 </tr>
+                <ExpandRow id={id} open={isOpen} colSpan={8}>
+                  {hours.length === 0 ? <p className="empty">다음 날 수령 예상 물량이 없습니다</p> : (
+                    <ul className="xp-list xp-hours">
+                      {hours.map((h) => (
+                        <li key={h.hour} className={cx(h.hour === s.peakHour && 'peak', h.requiredCounters > g.counters && 'short')}>
+                          <b className="mono">{hh(h.hour)}</b>
+                          <span className="num">{cnt(h.pickups)}건 · 창구 {h.requiredCounters}개{h.hour === s.peakHour ? ' · 가장 바쁨' : ''}{h.hour === s.maxHour ? ' · 권고 최대' : ''}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="sub">{GATES[g.gate]} 시간대별 수령 예상과 권고 창구 수 (추정) · 현재 창구 {g.counters}개. 위 표와 같은 값입니다.</p>
+                </ExpandRow>
+                </Fragment>
               );
             })}
           </tbody>

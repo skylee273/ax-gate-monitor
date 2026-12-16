@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { DailySummary, Settings, Snapshot } from '@ax/shared';
 import { api } from '../api';
 import { cx, timeHm } from '../format';
 import { cellTone, presenceTone, toneClass } from '../motion/tone';
+import { hoverClass, hoverMatch, toggleOpen } from '../motion/explore';
+import { hoverHandlers, useEscapeClose, useHover } from '../motion/HoverContext';
+import { ExpandButton, ExpandRow, xpId } from '../components/Expand';
 import { LV } from '../theme';
 import { nextDayDateText } from './forecastText';
 import { useRoute } from './route';
@@ -111,6 +114,12 @@ function SummaryBody({ s, now, isToday, thresholds }: { s: DailySummary; now: nu
   const hours: number[] = [];
   for (let h = BAND_HOURS.from; h <= BAND_HOURS.to; h += 3) hours.push(h);
   const hourX = (h: number) => (h - BAND_HOURS.from) / (BAND_HOURS.to - BAND_HOURS.from);
+  // 탐색 (step 8-3): 표 행 ↔ 정체 시간 띠 같은 구간 연동 강조, 행을 누르면 그 구간의 띠 · 기록 근거가 행 아래에 열림 (한 번에 하나, Esc)
+  const { hover, setHover } = useHover();
+  const [open, setOpen] = useState<string | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  useEscapeClose(open != null, close);
+  const barsOf = new Map(bands.map((b) => [b.c.id, b]));
 
   return (
     <>
@@ -164,9 +173,13 @@ function SummaryBody({ s, now, isToday, thresholds }: { s: DailySummary; now: nu
                 {rows.map((c) => {
                   const w = worstText(c.worst);
                   const miss = vocMissingCell(c.vocMissingHours);
+                  const id = xpId('sm', c.id);
+                  const isOpen = open === c.id;
+                  const band = barsOf.get(c.id);
                   return (
-                    <tr key={c.id}>
-                      <th scope="row">{c.name}</th>
+                    <Fragment key={c.id}>
+                    <tr className={cx('xp-row hv', isOpen && 'xp-on', hoverClass(hoverMatch(hover, { cluster: c.id })))} onClick={() => setOpen((o) => toggleOpen(o, c.id))} {...hoverHandlers(setHover, { cluster: c.id })}>
+                      <th scope="row"><ExpandButton open={isOpen} controls={id}>{c.name}</ExpandButton></th>
                       {/* 주의 · 정체 시간이 있는 칸, SLA 대비가 설정 경계를 넘은 칸만 색 + 굵게 */}
                       <td className={cx('num', c.warnMin === 0 ? 'sm-zero' : toneClass(presenceTone(c.warnMin, 'warn')))}>{durationText(c.warnMin)}</td>
                       <td className={cx('num', c.jamMin === 0 ? 'sm-zero' : cx('sm-jam', toneClass(presenceTone(c.jamMin, 'crit'))))}>{durationText(c.jamMin)}</td>
@@ -175,6 +188,16 @@ function SummaryBody({ s, now, isToday, thresholds }: { s: DailySummary; now: nu
                       </td>
                       <td className="num">{num(c.vocTotal)}{miss && <span className="sm-w sm-miss">{miss}</span>}</td>
                     </tr>
+                    <ExpandRow id={id} open={isOpen} colSpan={5}>
+                      <dl className="xp-dl">
+                        <div><dt>주의 · 정체 시간</dt><dd className="num">{durationText(c.warnMin)} · {durationText(c.jamMin)}</dd></div>
+                        <div><dt>정체 시간대 (띠)</dt><dd className="num">{!band || band.bars.length === 0 ? '없음' : band.bars.map((b) => `${b.from}~${b.to}`).join(', ')}{band?.before ? ` · ${String(BAND_HOURS.from).padStart(2, '0')}시 전에도 정체` : ''}</dd></div>
+                        <div><dt>SLA 대비 가장 높았던 시각</dt><dd className="num">{w ? `${w.at} · 평균 체류 ${w.dwell}분 / SLA 대비 ${w.pct}%` : worstNoteText(c.worstNote)}</dd></div>
+                        <div><dt>VOC (약)</dt><dd className="num">{num(c.vocTotal)}건{miss ? ` · ${miss}` : ''}</dd></div>
+                      </dl>
+                      <p className="sub">10분 간격 기록에서 센 값입니다. 오른쪽 정체 시간 띠의 같은 구간 줄과 같은 기록입니다.</p>
+                    </ExpandRow>
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -197,7 +220,7 @@ function SummaryBody({ s, now, isToday, thresholds }: { s: DailySummary; now: nu
           </div>
           <div className="sm-bands">
             {bands.map(({ c, bars, before }) => (
-              <div className="sm-band" key={c.id}>
+              <div className={cx('sm-band hv', hoverClass(hoverMatch(hover, { cluster: c.id })))} key={c.id} {...hoverHandlers(setHover, { cluster: c.id })}>
                 <span className="nm">{c.name}{before && <sup>*</sup>}</span>
                 <svg viewBox="0 0 1000 14" preserveAspectRatio="none" role="img"
                   aria-label={`${c.name} 정체 구간: ${bars.length === 0 ? '없음' : bars.map((b) => `${b.from}~${b.to}`).join(', ')}`}>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { GATES, type OnePackAnalysis, type OnePackRangeRow, type Snapshot } from '@ax/shared';
 import { api } from '../api';
 import { cx } from '../format';
@@ -8,6 +8,9 @@ import {
   ONEPACK_TERMS, sampleOf, stampText, trendRange, verdictLine, workloadLine,
 } from './onePackText';
 import { OnePackExplainer } from './OnePackExplainer';
+import { hoverClass, hoverMatch, toggleOpen } from '../motion/explore';
+import { hoverHandlers, useEscapeClose, useHover } from '../motion/HoverContext';
+import { ExpandButton, ExpandRow, xpId } from '../components/Expand';
 import { useRoute } from './route';
 
 const num = (n: number) => n.toLocaleString('ko-KR');
@@ -125,6 +128,11 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
   const extra = extraGroups(a);
   const gateMin = new Map(a.workload.byGate.map((g) => [g.gate, g.totalMin]));
   const decided = a.verdict !== 'insufficient' && a.undeliveredDiff !== null;
+  // 탐색 (step 8-3): 인도장 행 ↔ 합치기 작업량의 같은 인도장 연동 강조, 표 행을 누르면 근거가 행 아래에 열림 (한 번에 하나, Esc)
+  const { hover, setHover } = useHover();
+  const [open, setOpen] = useState<string | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  useEscapeClose(open != null, close);
 
   return (
     <>
@@ -178,14 +186,29 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
                 </tr>
               </thead>
               <tbody>
-                {occ.byGate.map((g) => (
-                  <tr key={g.gate}>
-                    <th scope="row">{GATES[g.gate]}</th>
-                    <td>{num(g.customers)}</td>
-                    <td>{num(g.splitCustomers)}</td>
-                    <td>{num(g.lateBills)}</td>
-                  </tr>
-                ))}
+                {occ.byGate.map((g) => {
+                  const key = `g-${g.gate}`;
+                  const id = xpId('op', key);
+                  const isOpen = open === key;
+                  return (
+                    <Fragment key={g.gate}>
+                      <tr className={cx('xp-row hv', isOpen && 'xp-on', hoverClass(hoverMatch(hover, { gate: g.gate })))} onClick={() => setOpen((o) => toggleOpen(o, key))} {...hoverHandlers(setHover, { gate: g.gate })}>
+                        <th scope="row"><ExpandButton open={isOpen} controls={id}>{GATES[g.gate]}</ExpandButton></th>
+                        <td>{num(g.customers)}</td>
+                        <td>{num(g.splitCustomers)}</td>
+                        <td>{num(g.lateBills)}</td>
+                      </tr>
+                      <ExpandRow id={id} open={isOpen} colSpan={4}>
+                        <dl className="xp-dl">
+                          <div><dt>분할 고객 / 대상 고객</dt><dd className="num">{num(g.splitCustomers)}명 / {num(g.customers)}명</dd></div>
+                          <div><dt>{LATE_BILLS_LABEL}</dt><dd className="num">{num(g.lateBills)}건</dd></div>
+                          <div><dt>{ONEPACK_TERMS.workload} <span className="chip">추정</span></dt><dd className="num">약 {gateMin.get(g.gate) ?? 0}분 (건당 {a.mergeMinPerBill}분 · 임시값)</dd></div>
+                        </dl>
+                        <p className="sub">{LATE_BILLS_DESC}. 작업량은 {LATE_BILLS_LABEL} 수 × 건당 작업시간으로 낸 추정값입니다.</p>
+                      </ExpandRow>
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -292,15 +315,32 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
             <tbody>
               {a.byBillCount.map((b) => {
                 const d = bucketDiffText(b, minSample);
+                const key = `b-${b.bucket}`;
+                const id = xpId('op', key);
+                const isOpen = open === key;
                 return (
-                  <tr key={b.bucket}>
-                    <th scope="row">{bucketLabel(b.bucket)}</th>
+                  <Fragment key={b.bucket}>
+                  <tr className={cx('xp-row', isOpen && 'xp-on')} onClick={() => setOpen((o) => toggleOpen(o, key))}>
+                    <th scope="row"><ExpandButton open={isOpen} controls={id}>{bucketLabel(b.bucket)}</ExpandButton></th>
                     <td>{num(b.onePack.customers)}<small>명</small></td>
                     <td>{aux(pct(b.onePack.undeliveredRate))}</td>
                     <td>{num(b.split.customers)}<small>명</small></td>
                     <td>{aux(pct(b.split.undeliveredRate))}</td>
                     <td className={cx(d.short && 'op-short')}>{d.text}</td>
                   </tr>
+                  <ExpandRow id={id} open={isOpen} colSpan={6}>
+                    <dl className="xp-dl">
+                      <div><dt>원패킹</dt><dd className="num">{num(b.onePack.customers)}명 · 미인도 {pct(b.onePack.undeliveredRate)}</dd></div>
+                      <div><dt>분할</dt><dd className="num">{num(b.split.customers)}명 · 미인도 {pct(b.split.undeliveredRate)}</dd></div>
+                      <div><dt>{ONEPACK_TERMS.diff}</dt><dd className="num">{d.text}</dd></div>
+                    </dl>
+                    <p className="sub">
+                      {d.short
+                        ? `원패킹 · 분할 중 한 집단이라도 ${minSample}명 미만이라 차이와 구간을 숨겼습니다. 이 줄의 미인도 비율은 참고만 하세요.`
+                        : '차이는 분할 − 원패킹이며, 95% 구간은 정규 근사로 낸 범위(추정)입니다. 빌 수별 값에는 판정이 없습니다.'}
+                    </p>
+                  </ExpandRow>
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -319,7 +359,7 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
         <p className="op-work" data-testid="op-workload">{workloadLine(a.workload)}</p>
         <ul className="op-gates">
           {occ.byGate.map((g) => (
-            <li key={g.gate}><span>{GATES[g.gate]}</span><b className="mono">약 {gateMin.get(g.gate) ?? 0}분</b></li>
+            <li key={g.gate} className={cx('hv', hoverClass(hoverMatch(hover, { gate: g.gate })))} {...hoverHandlers(setHover, { gate: g.gate })}><span>{GATES[g.gate]}</span><b className="mono">약 {gateMin.get(g.gate) ?? 0}분</b></li>
           ))}
         </ul>
         <p className="sub fc-foot">

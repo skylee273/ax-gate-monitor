@@ -17,6 +17,8 @@ import { OnePackView } from './views/OnePackView';
 import { SimView } from './views/SimView';
 import { SummaryView } from './views/SummaryView';
 import { LV } from './theme';
+import { HoverProvider, HoverReset } from './motion/HoverContext';
+import { TooltipLayer } from './components/RichTooltip';
 import { useRoute } from './views/route';
 
 export function App() {
@@ -50,6 +52,10 @@ export function App() {
   }, [insight, now]);
 
   return (
+    // 호버 연동(같은 구간 · 인도장 · 시간 함께 강조)과 공용 툴팁 층 (step 8-3)
+    <HoverProvider>
+    <TooltipLayer>
+    <HoverReset view={view} />
     <div className="app" style={{ ['--map-h' as string]: `${mapH}px` }}>
       <Header snap={snap} now={now} conn={conn} view={view} onSettings={() => setSettingsOpen(true)} />
       {staleText && <div className="banner stale" role="alert" style={{ background: LV.jam.bg, color: LV.jam.tc }}>{staleText}</div>}
@@ -80,7 +86,7 @@ export function App() {
           <AirportMap clusters={snap.clusters} settings={snap.settings} forecast={snap.forecast} selectedId={selId} onSelect={select} onClear={clear} onHeight={setMapH} />
           <SidePanel snap={snap} insight={insight} selected={selected} onSelect={select} onClear={clear} />
           <div className="row2">
-            <Heatmap heat={snap.heatmap} thresholds={snap.settings.thresholds} />
+            <Heatmap heat={snap.heatmap} thresholds={snap.settings.thresholds} clusters={snap.clusters} />
             <Matrix mx={snap.matrix} />
           </div>
           <VocInsight snap={snap} insight={insight} conn={conn} onSelect={select} />
@@ -97,5 +103,7 @@ export function App() {
           onSaved={(s, settingsWarnings) => setSnap({ ...snap, settings: s, settingsWarnings })} />
       )}
     </div>
+    </TooltipLayer>
+    </HoverProvider>
   );
 }

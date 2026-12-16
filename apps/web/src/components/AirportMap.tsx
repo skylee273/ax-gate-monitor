@@ -7,6 +7,10 @@ import { cx } from '../format';
 import { LV } from '../theme';
 import { MapViewToggle, PillarLayer, useMapView } from './MapView3D';
 import { screenToFloor, SPIN_DEG, TILT_DEG } from './mapView';
+import { hoverMatch } from '../motion/explore';
+import { hoverHandlers, useHover } from '../motion/HoverContext';
+import { useTip } from './RichTooltip';
+import { tooltipModel } from './tooltipModel';
 
 const W = 960;
 const H = 560;
@@ -141,6 +145,8 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
   const notices = gateNotices(clusters, forecast);
   const noticeCount = Object.keys(notices).length;
   const horizon = forecast ? horizonLabel(forecast.horizonMin) : '';
+  // 호버 연동 (step 8-3): 마커 · 히트맵 행 · 옆 패널 행 중 하나에 올리면 같은 구간만 진하게, 나머지는 0.4
+  const { hover, setHover } = useHover();
 
   return (
     <section className={cx('map', is3d && 'v3d')} ref={ref} aria-label="인천공항 도면">
@@ -162,8 +168,11 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
             const showVoc = c.voc.count1h >= settings.vocBadgeMin;
             const notice = notices[c.id];
             const spike = c.voc.baseline != null && c.voc.baseline > 0 && c.voc.count1h / c.voc.baseline > settings.vocSpikeRatio;
+            const hv = hoverMatch(hover, { cluster: c.id });
+            // E14: 선택 · 호버 때 나머지는 투명도 0.4로 통일 (--dim-opacity)
+            const dim = (sel && !isSel) || hv === 'dim';
             return (
-              <div key={c.id} className="marker-wrap" style={{ left: c.x, top: c.y, opacity: sel && !isSel ? 0.35 : 1, zIndex: isSel ? 3 : 1 }}>
+              <div key={c.id} className={cx('marker-wrap', dim && 'hv-dim', hv === 'on' && 'hv-on')} style={{ left: c.x, top: c.y, zIndex: isSel || hv === 'on' ? 3 : 1 }}>
                 <div className="marker" style={{ transform: `scale(${k / z})` }}>
                   <Ring level={c.level} />
                   <div
@@ -196,12 +205,8 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
                     <div className={notice.stale ? 'fcb stale' : 'fcb'} title={notice.stale ? STALE_NOTICE_TIP : undefined}
                       style={{ color: LV[notice.level].tc, ...(c.labelOffset > 0 ? { left: -30, top: c.labelOffset + 21 } : null) }}>{notice.text}</div>
                   )}
-                  <button
-                    className="hit"
-                    onClick={() => onSelect(c.id)}
-                    title={notice ? `${horizon} 예고 (추정): ${notice.text}${notice.stale ? ` · ${STALE_NOTICE_TIP}` : ''}` : undefined}
-                    aria-label={`${c.name} ${L.t} · 체류 ${c.count}건 · 평균 ${Math.round(c.avgDwellMin)}분${notice ? ` · ${horizon} 예고(추정) ${notice.text}${notice.stale ? ` · ${STALE_NOTICE_TIP}` : ''}` : ''}`}
-                  />
+                  <MarkerHit c={c} notice={notice} horizon={horizon} selected={isSel} onSelect={onSelect} hoverOn={hoverHandlers(setHover, { cluster: c.id })}
+                    label={`${c.name} ${L.t} · 체류 ${c.count}건 · 평균 ${Math.round(c.avgDwellMin)}분${notice ? ` · ${horizon} 예고(추정) ${notice.text}${notice.stale ? ` · ${STALE_NOTICE_TIP}` : ''}` : ''}`} />
                 </div>
               </div>
             );
@@ -272,6 +277,28 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
 function Ring({ level }: { level: Level }) {
   const ring = useLevelRing(level);
   return <div className={cx('ring', ring)} style={{ borderColor: LV[level].c }} />;
+}
+
+/**
+ * 마커 누름 영역: 누르면 구간 선택(옆 패널이 오른쪽에서 들어옴), 올리면 같은 구간 연동 강조 + 공용 툴팁(평균 체류 · SLA 대비 · 등급 · 예고).
+ * 기존 title 툴팁을 대신한다. 예고는 추정이라 문구에 (추정)을 그대로 둔다
+ */
+function MarkerHit({ c, notice, horizon, selected, onSelect, hoverOn, label }: {
+  c: ClusterSnapshot; notice: GateNotice | undefined; horizon: string; selected: boolean; onSelect: (id: ClusterId) => void;
+  hoverOn: ReturnType<typeof hoverHandlers>; label: string;
+}) {
+  const notes = [`체류 빌 ${c.count.toLocaleString('ko-KR')}건 · ${selected ? '선택됨' : '누르면 구간 상세'}`];
+  if (notice) notes.push(`${horizon} 예고 (추정): ${notice.text}${notice.stale ? ` · ${STALE_NOTICE_TIP}` : ''}`);
+  const tip = useTip(tooltipModel({ title: `${c.name} 평균 체류`, value: c.avgDwellMin, unit: '분', base: { label: 'SLA', value: c.sla }, ratio: c.ratio, level: c.level, notes }));
+  return (
+    <button className="hit" onClick={() => onSelect(c.id)} aria-label={label} aria-expanded={selected}
+      {...hoverOn}
+      onPointerEnter={(e) => { hoverOn.onPointerEnter(e); tip.onPointerEnter?.(e); }}
+      onPointerLeave={(e) => { hoverOn.onPointerLeave(e); tip.onPointerLeave?.(); }}
+      onFocus={(e) => { hoverOn.onFocus(); tip.onFocus?.(e); }}
+      onBlur={() => { hoverOn.onBlur(); tip.onBlur?.(); }}
+      aria-describedby={tip['aria-describedby']} />
+  );
 }
 
 /** 180 → '3시간 내', 90 → '90분 내' */

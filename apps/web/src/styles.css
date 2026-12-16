@@ -900,3 +900,76 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .mv-thumb { position: absolute; left: 2px; top: 2px; bottom: 2px; width: calc(50% - 2px); border-radius: 6px; background: var(--panel); box-shadow: 0 1px 3px oklch(0.3 0.02 250 / 0.18); transition: transform var(--dur-base) var(--ease-out); }
 .mv-seg.on3d .mv-thumb { transform: translateX(100%); }
 @media print { .mv-seg { display: none; } }
+/* === 8-3 탐색 === */
+/* 호버 연동(E14) · 누르면 펼침 · 히트맵 칸 근거(E11) · 공용 툴팁(E15) · 옆 패널 들어오기.
+   판단은 motion/explore.ts · components/tooltipModel.ts · components/heatDetail.ts (순수). 움직임 줄이기 중에는 위 전역 규칙이
+   transition · animation을 꺼서 색 · 투명도만 바로 바뀐다 */
+:root { --dim-opacity: 0.4; --hv-tint: rgb(0 122 255 / 0.08); }
+/* E14: 올리거나 고른 것만 진하게, 나머지는 0.4 (선택된 마커의 나머지도 같은 값) */
+.hv, .marker-wrap { transition: opacity var(--dur-fast) var(--ease-out); }
+.hv-dim, .marker-wrap.hv-dim { opacity: var(--dim-opacity); }
+.marker-wrap.hv-on .body { outline: 2px solid var(--accent); outline-offset: 2px; }
+.heat-grid.hv-on, .top-row.hv-on, .sm-band.hv-on, .op-gates li.hv-on { background: var(--hover); border-radius: 4px; }
+.tbl td.hv-on, .tbl th.hv-on, .tbl td.xp-on, .tbl th.xp-on { box-shadow: inset 0 0 0 999px var(--hv-tint); }
+.fc-chart g.hv-on .fc-bar { stroke: var(--accent); fill: var(--hv-tint); }
+/* 누르면 펼침: 행 머리 단추(aria-expanded) · 근거 행(높이 0fr ↔ 1fr) */
+.xp-btn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.xp-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.xp-chev { flex: none; color: var(--text3); transition: transform var(--dur-base) var(--ease-out); }
+.xp-btn.open .xp-chev { transform: rotate(90deg); color: var(--accent); }
+.xp-col.open { color: var(--accent); font-weight: 700; }
+.tbl tr.xp-row, .tbl.xp-cols td { cursor: pointer; }
+.tbl tr.xp-row.xp-on > * { background-color: var(--hover); }
+.tbl tr.xp-detail > td { padding: 0; border-bottom: 0; text-align: left; white-space: normal; font-weight: 400; }
+.tbl tr.xp-detail.open > td { border-bottom: 1px solid var(--hairline); }
+.xp-wrap, .xp-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-base) var(--ease-out); }
+.xp-detail.open .xp-wrap, .xp-panel.open { grid-template-rows: 1fr; }
+.xp-in { min-height: 0; overflow: hidden; font-size: 12.5px; }
+.xp-in > .sub { margin: 4px 14px 10px; }
+.xp-body { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+.xp-body > .sub { margin: 6px 0 2px; }
+.xp-hd { display: flex; align-items: center; gap: 8px; }
+.xp-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 18px; margin: 10px 14px 4px; }
+.xp-body .xp-dl { margin: 8px 0 4px; }
+.xp-dl > div { display: flex; flex-direction: column; gap: 2px; }
+.xp-dl dt { font-size: 11px; color: var(--text2); }
+.xp-dl dd { margin: 0; font-weight: 600; text-align: left; }
+.xp-list { list-style: none; margin: 10px 14px 4px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 18px; }
+.xp-list li { display: flex; gap: 8px; align-items: baseline; }
+.xp-list li.short .num { color: var(--tone-warn-t); font-weight: 700; }
+.xp-list li.peak b { color: var(--accent); }
+/* E11 히트맵 칸: 누르면 칸 옆 근거 카드 (한 번에 하나, 다시 누르거나 Esc) */
+.heat-card { position: relative; }
+.heat-grid button.cell { display: block; width: 100%; border: 0; padding: 0; cursor: pointer; }
+.heat-grid .cell:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 1px; }
+.heat-grid .cell.open { box-shadow: 0 0 0 2px var(--accent); position: relative; z-index: 1; }
+.heat-pop { position: absolute; z-index: 20; padding: 10px 12px; border-radius: 10px; font-size: 12px; background: color-mix(in oklch, var(--panel) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--line); box-shadow: 0 6px 24px oklch(0.3 0.02 250 / 0.16); animation: xp-pop-in var(--dur-fast) var(--ease-out); }
+@keyframes xp-pop-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } to { opacity: 1; transform: none; } }
+.heat-pop-hd { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.heat-pop-x { margin-left: auto; border: 0; background: none; color: var(--text2); cursor: pointer; font-size: 12px; padding: 2px 5px; border-radius: 4px; }
+.heat-pop-x:hover { background: var(--hover); }
+.heat-pop-lv { font-size: 11px; padding: 1px 6px; border-radius: 4px; }
+.heat-pop-lv.tone-warn { background: var(--tone-warn-bg); color: var(--tone-warn-t); font-weight: 700; }
+.heat-pop-lv.tone-crit { background: var(--tone-crit-bg); color: var(--tone-crit-t); font-weight: 700; }
+.heat-pop dl { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.heat-pop dl > div { display: flex; justify-content: space-between; gap: 10px; }
+.heat-pop dt { color: var(--text2); white-space: nowrap; }
+.heat-pop dd { margin: 0; font-weight: 600; text-align: right; }
+.heat-pop-ft { display: block; margin-top: 6px; font-size: 10.5px; color: var(--text3); }
+/* E15 공용 툴팁: 값 · 기준 대비 % · 등급 점 · 기준선 막대 · 추정 칩 (화면에 하나, position: fixed) */
+.rtip { position: fixed; z-index: 1000; pointer-events: none; min-width: 170px; max-width: 290px; padding: 8px 10px; border-radius: 9px; font-size: 11.5px; color: var(--text); background: color-mix(in oklch, var(--panel) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--line); box-shadow: 0 6px 22px oklch(0.3 0.02 250 / 0.18); animation: xp-tip-in var(--dur-fast) var(--ease-out); }
+@keyframes xp-tip-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.rtip-hd { display: flex; align-items: center; gap: 6px; }
+.rtip-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.rtip-ttl { flex: 1; font-weight: 600; }
+.rtip-lv { font-size: 11px; font-weight: 700; }
+.rtip-v { margin-top: 4px; font-size: 16px; font-weight: 700; letter-spacing: -0.2px; }
+.rtip-vs { margin-top: 1px; color: var(--text2); }
+.rtip-bar { position: relative; height: 6px; margin-top: 7px; border-radius: 3px; background: var(--track); }
+.rtip-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.rtip-bar .base { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 1.5px solid var(--text); }
+.rtip-note { margin-top: 5px; font-size: 11px; line-height: 1.45; color: var(--text2); }
+/* 마커를 누르면 구간 상세가 오른쪽에서 미끄러지듯 들어온다 (Esc · 전체 보기로 닫힘) */
+.side-in { display: flex; flex-direction: column; flex: 1; min-height: 0; animation: xp-side-in var(--dur-base) var(--ease-out); }
+@keyframes xp-side-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@media print { .rtip, .heat-pop { display: none; } .xp-chev { display: none; } .hv-dim { opacity: 1; } }

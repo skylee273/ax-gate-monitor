@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DUR_BASE_MS, DUR_FAST_MS, DUR_FLASH_MS, DUR_RING_MS, EASE_OUT } from './tokens';
+import { DIM_OPACITY, DUR_BASE_MS, DUR_FAST_MS, DUR_FLASH_MS, DUR_RING_MS, EASE_OUT } from './tokens';
 
 const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 /** :root 첫 블록에서 토큰 값 꺼내기 */
@@ -22,6 +22,11 @@ describe('모션 토큰 — styles.css :root와 tokens.ts가 같은 값', () => 
   it('정체 마커의 끝없는 맥박(pulse infinite)이 없다 — 나빠진 순간 한 번만', () => {
     expect(css).not.toMatch(/@keyframes pulse\b/);
     expect(css).toMatch(/\.marker \.ring\.ring-worse\.ring-a\s*\{[^}]*animation:[^;}]*var\(--dur-ring\)/);
+  });
+  it('호버 · 선택 때 나머지 투명도: --dim-opacity 0.4 (8-3 탐색 블록) = DIM_OPACITY, 흐림 클래스가 그 값을 쓴다', () => {
+    expect(Number(css.match(/--dim-opacity:\s*([^;]+);/)?.[1].trim())).toBe(0.4);
+    expect(DIM_OPACITY).toBe(0.4);
+    expect(css).toMatch(/\.hv-dim, \.marker-wrap\.hv-dim \{ opacity: var\(--dim-opacity\); \}/);
   });
   it('감속 곡선 --ease-out = cubic-bezier(0.25, 0.1, 0.25, 1)', () => {
     expect(token('--ease-out')).toBe('cubic-bezier(0.25, 0.1, 0.25, 1)');

@@ -1,5 +1,8 @@
 import { BILL_STATUS, GATE_CLUSTER, GOODS_LOC, STAGES, type ClusterId, type GateCode, type ClusterSnapshot, type Insight, type Snapshot } from '@ax/shared';
-import { pct } from '../format';
+import type { ReactNode } from 'react';
+import { cx, pct } from '../format';
+import { isExpandKey } from '../motion/explore';
+import { useHoverItem } from '../motion/HoverContext';
 import { MONITOR_POLARITY as P, stagePolarity } from '../motion/monitorPolarity';
 import { Num } from '../motion/Num';
 
@@ -13,7 +16,16 @@ import { insightSource } from './insightSource';
 type Props = { snap: Snapshot; insight: Insight | null; selected: ClusterSnapshot | null; onSelect: (id: ClusterId) => void; onClear: () => void };
 
 export function SidePanel({ snap, insight, selected, onSelect, onClear }: Props) {
-  return <aside className="side">{selected ? <Detail key={selected.id} c={selected} insight={insight} onClear={onClear} /> : <Overview snap={snap} onSelect={onSelect} />}</aside>;
+  // 마커를 누르면 구간 상세가 오른쪽에서 미끄러지듯 들어온다 (.side-in, 움직임 줄이기 중에는 바로). 닫기는 Esc · 전체 보기
+  return (
+    <aside className="side">
+      {selected ? (
+        <div className="side-in" key={selected.id}><Detail c={selected} insight={insight} onClear={onClear} /></div>
+      ) : (
+        <Overview snap={snap} onSelect={onSelect} />
+      )}
+    </aside>
+  );
 }
 
 function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId) => void }) {
@@ -49,7 +61,7 @@ function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId
         {top5.map((c, i) => {
           const L = LV[c.level];
           return (
-            <div key={c.id} className="top-row clickable" role="button" tabIndex={0} onClick={() => onSelect(c.id)} onKeyDown={(e) => e.key === 'Enter' && onSelect(c.id)}>
+            <TopRow key={c.id} id={c.id} onSelect={onSelect}>
               <span className="mono" style={{ fontWeight: 600, fontSize: 11, color: C.text3 }}>{i + 1}</span>
               <div className="col" style={{ gap: 1 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 600 }}>{c.name}</span>
@@ -62,7 +74,7 @@ function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId
               <span className="mono" style={{ fontWeight: 500, fontSize: 11.5, textAlign: 'right' }}>
                 <span style={{ fontWeight: 700, color: L.tc }}><Num value={c.avgDwellMin} polarity={P.avgDwellMin} format={int} /></span> / {c.sla}
               </span>
-            </div>
+            </TopRow>
           );
         })}
         <span style={{ marginTop: 'auto', fontSize: 11, color: 'oklch(0.58 0.01 250)', paddingTop: 6 }}>
@@ -70,6 +82,21 @@ function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId
         </span>
       </div>
     </>
+  );
+}
+
+/** TOP 5 한 줄: 누르면(Enter · Space) 구간 선택, 올리면 도면 마커 · 히트맵 행과 같은 구간 연동 강조 */
+function TopRow({ id, onSelect, children }: { id: ClusterId; onSelect: (id: ClusterId) => void; children: ReactNode }) {
+  const [hv, on] = useHoverItem({ cluster: id });
+  return (
+    <div className={cx('top-row clickable hv', hv)} role="button" tabIndex={0} {...on} onClick={() => onSelect(id)}
+      onKeyDown={(e) => {
+        if (!isExpandKey(e.key)) return;
+        e.preventDefault();
+        onSelect(id);
+      }}>
+      {children}
+    </div>
   );
 }
 

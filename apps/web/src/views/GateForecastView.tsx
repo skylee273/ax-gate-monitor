@@ -1,8 +1,13 @@
-import { GATES, type Forecast, type GateForecast, type Settings, type Snapshot } from '@ax/shared';
+import { useCallback, useState } from 'react';
+import { GATES, type Forecast, type ForecastBucket, type GateForecast, type Settings, type Snapshot } from '@ax/shared';
 import { cx, timeHm } from '../format';
 import { C, LV } from '../theme';
 import { STALE_FORECAST_NOTE } from '../components/staleBanner';
 import { NumCell } from '../motion/NumCell';
+import { hoverClass, hoverMatch, toggleOpen } from '../motion/explore';
+import { hoverHandlers, useEscapeClose, useHover } from '../motion/HoverContext';
+import { TipCell } from '../components/TipCell';
+import { xpId } from '../components/Expand';
 import { FORECAST_POLARITY as P } from '../motion/tablePolarity';
 import { cellTone, shortTone } from '../motion/tone';
 import { ForecastEvidence } from './ForecastEvidence';
@@ -83,66 +88,116 @@ function Recommend({ g, targetWaitMin }: { g: GateForecast; targetWaitMin: numbe
   );
 }
 
-/** ③ 30분 단위 타임라인 표 */
-function Timeline({ g, bucketMin, generatedAt, thresholds }: { g: GateForecast; bucketMin: number; generatedAt: string; thresholds: Settings['thresholds'] }) {
+/** ③ 30분 단위 타임라인 표. 시간 칸에 올리면 같은 시간의 막대(④)와 열이 함께 강조, 열 머리 · 칸을 누르면 그 구간 근거가 표 아래에 열린다 */
+function Timeline({ g, bucketMin, generatedAt, thresholds, targetWaitMin }: { g: GateForecast; bucketMin: number; generatedAt: string; thresholds: Settings['thresholds']; targetWaitMin: number }) {
   const heads = bucketHeads(g, generatedAt);
   const partial = firstBucketNote(g, generatedAt, bucketMin);
+  const { hover, setHover } = useHover();
+  const [open, setOpen] = useState<string | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  useEscapeClose(open != null, close);
+  const detailId = xpId('fc-tl', g.gate);
+  /** 한 칸의 연동 · 펼침: 같은 구간 시작이면 강조, 누르면 그 구간 근거 */
+  const col = (b: ForecastBucket) => {
+    const t = Date.parse(b.start);
+    return {
+      className: cx('hv', hoverClass(hoverMatch(hover, { bucketStart: t })), open === b.start && 'xp-on'),
+      onClick: () => setOpen((o) => toggleOpen(o, b.start)),
+      ...hoverHandlers(setHover, { gate: g.gate, bucketStart: t }),
+    };
+  };
+  const openIdx = g.today.findIndex((b) => b.start === open);
+  const ob = openIdx >= 0 ? g.today[openIdx] : null;
   return (
     <section className="card">
       <div className="hd">
         <span className="fc-ttl">{bucketMin}분 단위 예측 <span className="chip">추정</span></span>
-        <span className="sub">열 = 구간 시작 시각 (:00 · :30){partial && ` · ${partial}`} · 현재 창구 {g.counters}개</span>
+        <span className="sub">열 = 구간 시작 시각 (:00 · :30){partial && ` · ${partial}`} · 현재 창구 {g.counters}개 · 시각을 누르면 그 구간 근거</span>
       </div>
       <div className="scroll-x">
-        <table className="tbl fc-tl">
+        <table className="tbl fc-tl xp-cols">
           <thead>
             <tr>
               <th scope="col">구간 시작</th>
-              {g.today.map((b, i) => <th key={b.start} scope="col" className="mono">{heads[i]}</th>)}
+              {g.today.map((b, i) => {
+                const c = col(b);
+                return (
+                  <th key={b.start} scope="col" className={cx('mono', c.className)} onPointerEnter={c.onPointerEnter} onPointerLeave={c.onPointerLeave} onPointerDown={c.onPointerDown}>
+                    <button type="button" className={cx('xp-btn xp-col', open === b.start && 'open')} aria-expanded={open === b.start} aria-controls={detailId}
+                      onClick={c.onClick} onFocus={c.onFocus} onBlur={c.onBlur}>{heads[i]}</button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
             <tr>
               <th scope="row">물건 도착 <small>건</small></th>
-              {g.today.map((b) => <NumCell key={b.start} value={b.arrivals} polarity={P.arrivals} format={cnt} />)}
+              {g.today.map((b) => <NumCell key={b.start} value={b.arrivals} polarity={P.arrivals} format={cnt} {...col(b)} />)}
             </tr>
             <tr>
               <th scope="row">고객 수령 <small>건</small></th>
-              {g.today.map((b) => <NumCell key={b.start} value={b.pickups} polarity={P.pickups} format={cnt} />)}
+              {g.today.map((b) => <NumCell key={b.start} value={b.pickups} polarity={P.pickups} format={cnt} {...col(b)} />)}
             </tr>
             <tr>
               <th scope="row">대기 건수 <small>건 · 구간 끝</small></th>
-              {g.today.map((b) => <NumCell key={b.start} value={b.backlog} polarity={P.backlog} format={cnt} />)}
+              {g.today.map((b) => <NumCell key={b.start} value={b.backlog} polarity={P.backlog} format={cnt} {...col(b)} />)}
             </tr>
             <tr>
               <th scope="row">예상 대기 <small>분 · 구간 끝</small></th>
-              {/* 주의 · 정체 구간만 칸 색 + 굵게 (원활은 흑백) */}
-              {g.today.map((b) => (
-                <NumCell key={b.start} value={b.waitMin} polarity={P.waitMin} format={intText} tone={cellTone(b.level, thresholds)} title={waitBasisText(b, g)} />
+              {/* 주의 · 정체 구간만 칸 색 + 굵게 (원활은 흑백). 올리면 목표 대기 대비 툴팁 (E15) */}
+              {g.today.map((b, i) => (
+                <TipCell key={b.start} value={b.waitMin} polarity={P.waitMin} format={intText} tone={cellTone(b.level, thresholds)} {...col(b)}
+                  tip={{ title: `${heads[i]} 예상 대기`, value: b.waitMin, unit: '분', base: { label: '목표 대기', value: targetWaitMin }, level: b.level, estimate: true, notes: [waitBasisText(b, g)] }} />
               ))}
             </tr>
             <tr>
               <th scope="row">필요 창구 수 <small>개</small></th>
-              {g.today.map((b) => {
+              {g.today.map((b, i) => {
                 const gap = counterGap(b.requiredCounters, g.counters);
                 return (
-                  <NumCell key={b.start} value={b.requiredCounters} polarity={P.requiredCounters} format={intText} tone={shortTone(b.requiredCounters, g.counters)}>
+                  <TipCell key={b.start} value={b.requiredCounters} polarity={P.requiredCounters} format={intText} tone={shortTone(b.requiredCounters, g.counters)} {...col(b)}
+                    tip={{ title: `${heads[i]} 필요 창구 수`, value: b.requiredCounters, unit: '개', base: { label: '현재 창구', value: g.counters }, level: b.requiredCounters > g.counters ? 'warn' : null, estimate: true, notes: ['그 구간부터 창구를 늘렸을 때 기준 (구간마다 따로 계산)'] }}>
                     {gap && <small>{gap}</small>}
-                  </NumCell>
+                  </TipCell>
                 );
               })}
             </tr>
           </tbody>
         </table>
       </div>
+      {/* 누른 구간의 근거: 표에 있는 값과 계산 설명만 다시 보여 준다 (새 계산 없음) */}
+      <div className={cx('xp-panel', ob && 'open')} id={detailId} aria-hidden={!ob} inert={!ob}>
+        <div className="xp-in">
+          {ob && (
+            <div className="xp-body" role="group" aria-label={`${heads[openIdx]} 구간 근거`}>
+              <div className="xp-hd">
+                <b className="mono">{heads[openIdx]} 구간</b>
+                <span className="badge" style={{ background: LV[ob.level].bg, color: LV[ob.level].tc }}>{LV[ob.level].t} 예상</span>
+                <span className="chip">추정</span>
+                <button type="button" className="heat-pop-x" onClick={close} aria-label="구간 근거 닫기">✕</button>
+              </div>
+              <dl className="xp-dl">
+                <div><dt>물건 도착</dt><dd className="num">{cnt(ob.arrivals)}건</dd></div>
+                <div><dt>고객 수령</dt><dd className="num">{cnt(ob.pickups)}건</dd></div>
+                <div><dt>대기 건수 (구간 끝)</dt><dd className="num">{cnt(ob.backlog)}건</dd></div>
+                <div><dt>예상 대기</dt><dd className="num">{wait(ob.waitMin)}분 · 목표 {targetText(targetWaitMin)}분</dd></div>
+                <div><dt>필요 창구 수</dt><dd className="num">{ob.requiredCounters}개 · 현재 {g.counters}개{counterGap(ob.requiredCounters, g.counters) ? ` (${counterGap(ob.requiredCounters, g.counters)})` : ''}</dd></div>
+              </dl>
+              <p className="sub">{waitBasisText(ob, g)}. 필요 창구 수는 그 구간부터 늘렸을 때의 값입니다 (구간마다 따로 계산).</p>
+            </div>
+          )}
+        </div>
+      </div>
       <p className="sub fc-foot">필요 창구 수는 그 구간부터 늘렸을 때의 값입니다 (구간마다 따로 계산). 건수는 기댓값이라 소수로 나올 수 있습니다.</p>
     </section>
   );
 }
 
-/** ④ 구간별 고객 수령(막대)과 처리 가능량(점선). 예측이라 막대는 옅은 채움 + 점선 테두리 */
+/** ④ 구간별 고객 수령(막대)과 처리 가능량(점선). 예측이라 막대는 옅은 채움 + 점선 테두리. 표의 시간 칸에 올리면 같은 시간 막대가 강조된다 */
 function PickupBars({ g, bucketMin, generatedAt }: { g: GateForecast; bucketMin: number; generatedAt: string }) {
   const heads = bucketHeads(g, generatedAt);
+  const { hover, setHover } = useHover();
   // 처리 가능량 = 창구 수 × 창구당 시간당 처리 건수 × 구간 길이(시간). 설정값의 단위 환산일 뿐 예측 계산이 아니다. 식은 예측 근거의 '계산 기준'에만 적는다
   const capacity = g.counters * g.perCounterPerHour * (bucketMin / 60);
   const W = 460, H = 210, L = 8, R = 8, T = 22, B = 24;
@@ -163,9 +218,12 @@ function PickupBars({ g, bucketMin, generatedAt }: { g: GateForecast; bucketMin:
         {g.today.map((b, i) => {
           const cxm = L + slot * (i + 0.5);
           const top = y(b.pickups);
+          const t = Date.parse(b.start);
+          const h = hoverHandlers(setHover, { gate: g.gate, bucketStart: t });
           return (
-            <g key={b.start}>
-              <rect x={cxm - bw / 2} y={top} width={bw} height={Math.max(0, H - B - top)} rx="2" fill={C.track} stroke={C.text2} strokeWidth="1.2" strokeDasharray="4 3" />
+            <g key={b.start} className={cx('hv', hoverClass(hoverMatch(hover, { bucketStart: t })))} onPointerEnter={h.onPointerEnter} onPointerLeave={h.onPointerLeave} onPointerDown={h.onPointerDown}>
+              <rect x={L + slot * i} y={T - 18} width={slot} height={H - B - T + 18} fill="transparent" />
+              <rect className="fc-bar" x={cxm - bw / 2} y={top} width={bw} height={Math.max(0, H - B - top)} rx="2" fill={C.track} stroke={C.text2} strokeWidth="1.2" strokeDasharray="4 3" />
               <text x={cxm} y={top - 5} textAnchor="middle" fontSize="11" fontWeight="600" fontFamily="var(--mono)" fill={C.text}>{cnt(b.pickups)}</text>
               <text x={cxm} y={H - 8} textAnchor="middle" fontSize="10.5" fontFamily="var(--mono)" fill={C.text2}>{heads[i]}</text>
             </g>
@@ -223,7 +281,7 @@ export function GateForecastView({ snap }: { snap: Snapshot }) {
       <Recommend g={sel} targetWaitMin={f.targetWaitMin} />
       <div className="fc-row">
         {/* 인도장을 바꾸면 표를 새로 그린다 (다른 인도장 값으로 바뀐 것을 '바뀜'으로 빛내지 않게) */}
-        <Timeline key={sel.gate} g={sel} bucketMin={f.bucketMin} generatedAt={f.generatedAt} thresholds={snap.settings.thresholds} />
+        <Timeline key={sel.gate} g={sel} bucketMin={f.bucketMin} generatedAt={f.generatedAt} thresholds={snap.settings.thresholds} targetWaitMin={f.targetWaitMin} />
         <PickupBars g={sel} bucketMin={f.bucketMin} generatedAt={f.generatedAt} />
       </div>
       <ForecastEvidence key={sel.gate} f={f} g={sel} />
