@@ -140,7 +140,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
             const isSel = c.id === selectedId;
             const showVoc = c.voc.count1h >= settings.vocBadgeMin;
             const notice = notices[c.id];
-            const spike = c.voc.baseline > 0 && c.voc.count1h / c.voc.baseline > settings.vocSpikeRatio;
+            const spike = c.voc.baseline != null && c.voc.baseline > 0 && c.voc.count1h / c.voc.baseline > settings.vocSpikeRatio;
             return (
               <div key={c.id} className="marker-wrap" style={{ left: c.x, top: c.y, opacity: sel && !isSel ? 0.35 : 1, zIndex: isSel ? 3 : 1 }}>
                 <div className="marker" style={{ transform: `scale(${k / z})` }}>

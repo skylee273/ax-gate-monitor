@@ -113,7 +113,8 @@ export class InsightService {
     this.lastError = null;
     return {
       generatedAt: toIsoKst(now), source: 'llm', model: res.model,
-      headline: out.headline, summary: out.summary, causes: out.causes, actions: out.actions, cards: out.cards.slice(0, 3),
+      // 순위는 AI가 낸 순서 (결정 #11: 모든 원인에 rank)
+      headline: out.headline, summary: out.summary, causes: out.causes.map((c, i) => ({ ...c, rank: i + 1 })), actions: out.actions, cards: out.cards.slice(0, 3),
       clusterNotes: Object.fromEntries(out.clusterNotes.map((n) => [n.clusterId, n.note])),
     };
   }
@@ -204,7 +205,9 @@ export function ruleInsight(snap: Snapshot, signals: Signals, now: number): Insi
   // 헤드라인: 상류(창고·보세운송) 병목을 우선. 인도장 체류는 고객 방문 시각 영향이 커서 상류가 원활할 때만
   const ranked = [...snap.clusters].filter((c) => c.count > 0).sort((a, b) => b.ratio - a.ratio);
   const worst = ranked.find((c) => c.stage <= 2 && c.level !== 'ok') ?? ranked[0];
-  const causes: { title: string; detail: string; weight: number; clusterId: ClusterId }[] = [];
+  // weight는 정렬에만 쓴다. 단위가 다른 무게(배차 · 처리시간 · VOC)를 섞으므로 비율(%)로 바꾸지 않는다 (결정 #11)
+  const causes: { title: string; detail: string; evidence: string; weight: number; clusterId: ClusterId }[] = [];
+  const times = (v: number) => `${v.toFixed(1)}배`;
   const actions: Insight['actions'] = [];
 
   for (const d of signals.dispatch) {
@@ -213,6 +216,7 @@ export function ruleInsight(snap: Snapshot, signals: Signals, now: number): Insi
       causes.push({
         title: `${d.route} 보세운송 배차 간격 확대`,
         detail: `도착 묶음 간격 평시 ${d.baselineMedianIntervalMin}분 → 최근 ${d.recentMedianIntervalMin}분(추정), 1회 적재 ${d.recentAvgLoad ?? '-'}건 · 현재 대기 ${d.waitingNow}건, 체류 ${c.avgDwellMin}분`,
+        evidence: `배차 간격 평시의 ${times(d.recentMedianIntervalMin / d.baselineMedianIntervalMin)}`,
         weight: (d.recentMedianIntervalMin / d.baselineMedianIntervalMin - 1) * Math.max(d.waitingNow, 1),
         clusterId: d.clusterId,
       });
@@ -227,6 +231,7 @@ export function ruleInsight(snap: Snapshot, signals: Signals, now: number): Insi
     causes.push({
       title: `${p.name} 처리시간 증가`,
       detail: `최근 1시간 평균 ${p.recentAvgMin}분 (평시 ${p.baselineAvgMin}분, ${Math.round(p.ratio * 100)}%) · 처리 ${p.completed}건`,
+      evidence: `처리시간 평시의 ${times(p.ratio)} · 완료 ${p.completed}건`,
       weight: (p.ratio - 1) * p.completed,
       clusterId: STATE_CLUSTER[p.stateId] ?? 'tcenter',
     });
@@ -234,15 +239,17 @@ export function ruleInsight(snap: Snapshot, signals: Signals, now: number): Insi
   }
   const gateQueue = snap.clusters.filter((c) => c.stage === 3 && c.voc.keywords.includes('대기 줄') && c.voc.count1h >= snap.settings.vocBadgeMin);
   for (const g of gateQueue) {
-    causes.push({ title: `${g.name} 접수·인도 대기열`, detail: `VOC ${g.voc.count1h}건(평시 ${g.voc.baseline}건) 중 '대기 줄' 키워드 다수`, weight: g.voc.count1h / Math.max(g.voc.baseline, 1), clusterId: g.id });
+    const base = g.voc.baseline;
+    causes.push({
+      title: `${g.name} 접수·인도 대기열`,
+      detail: `VOC ${g.voc.count1h}건(평시 ${base === null ? '없음' : `${base}건`}) 중 '대기 줄' 키워드 다수`,
+      evidence: base ? `'대기 줄' VOC 평시의 ${times(g.voc.count1h / base)}` : `'대기 줄' VOC ${g.voc.count1h}건 (평시 ${base === null ? '없음' : '0건'})`,
+      weight: g.voc.count1h / Math.max(base ?? 0, 1),
+      clusterId: g.id,
+    });
     if (actions.length < 3) actions.push({ title: `${g.name} 접수·인도 인력 1명 추가`, expectedEffect: `대기 줄 관련 VOC 감소 예상` });
   }
-  const totalW = causes.reduce((a, c) => a + c.weight, 0) || 1;
   const top = causes.sort((a, b) => b.weight - a.weight).slice(0, 4);
-  let shares = top.map((c) => Math.max(1, Math.round((c.weight / totalW) * 100)));
-  const diff = 100 - shares.reduce((a, b) => a + b, 0);
-  if (shares.length) shares[0] += diff;
-  if (!top.length) shares = [];
 
   // 카드 ①: 정체 → VOC 시간 관계
   const lag = snap.voc.lag;
@@ -251,34 +258,41 @@ export function ruleInsight(snap: Snapshot, signals: Signals, now: number): Insi
   let peak = 0;
   lag.buckets.forEach((b, i) => { if (b.voc > lag.buckets[peak].voc) peak = i; });
   const lagMin = firstJam >= 0 && peak > firstJam ? (peak - firstJam) * 10 : null;
-  // 카드 ②: VOC 중 아직 인도장에 오지 않은 빌(상류)에서 나온 비중
-  const mappedFeed = snap.voc.feed.filter((v) => v.clusterId);
-  const upstream = mappedFeed.filter((v) => byId.get(v.clusterId!)!.stage <= 2).length;
-  const upstreamPct = mappedFeed.length ? Math.round((upstream / mappedFeed.length) * 100) : 0;
+  // 카드 ②: 최근 VOC(피드) 중 인도장 도착 전(단계 ≤ 2) 구간에 연결된 비중. 분모는 피드 전체 — 제목의 "최근 VOC N건 중"과 맞춘다 (결정 #15)
+  const feedN = snap.voc.feed.length;
+  const upstream = snap.voc.feed.filter((v) => v.clusterId && byId.get(v.clusterId)!.stage <= 2).length;
+  const upstreamPct = feedN ? Math.round((upstream / feedN) * 100) : 0;
   // 카드 ③: 상태 표시 관련 문의
   const statusVoc = snap.voc.feed.filter((v) => v.keywords.includes('운송 중 표시') || v.keywords.includes('배송 상태 조회')).length;
   const statusPct = snap.voc.feed.length ? Math.round((statusVoc / snap.voc.feed.length) * 100) : 0;
 
+  // 규칙 카드는 모두 추정 문장이다 (결정 #15: estimated)
   const cards: Insight['cards'] = [
     {
       tone: lagC.level === 'jam' ? 'jam' : 'warn',
       title: lagMin ? `정체 발생 약 ${lagMin}분 후 VOC 증가` : `${lagC.name} 체류와 VOC 추이`,
-      metric: `${lagC.voc.count1h}건 · 평시 ${lagC.voc.baseline}건`,
+      metric: `${lagC.voc.count1h}건 · 평시 ${lagC.voc.baseline === null ? '없음' : `${lagC.voc.baseline}건`}`,
       body: `${lagC.name} 체류가 SLA ${lagC.sla}분 대비 ${Math.round(lagC.ratio * 100)}%입니다. 구간별 체류비와 VOC 배수의 상관계수는 ${snap.voc.correlationR ?? '-'}입니다.`,
+      estimated: true,
     },
     {
       tone: 'warn',
-      title: `최근 VOC의 ${upstreamPct}%는 인도장 도착 전 빌에서 발생`,
-      metric: `${upstream}/${mappedFeed.length}건`,
+      title: `최근 VOC ${feedN}건 중 ${upstreamPct}%가 인도장 도착 전 구간에 연결됨`,
+      metric: `${upstream}/${feedN}건`,
       body: `인도장에서 접수된 불만이라도 빌을 추적하면 상류(창고·보세운송) 지연이 원인인 경우가 많습니다. 인도장 인력 증원보다 상류 해소가 VOC 감소에 더 효과적일 수 있습니다.`,
-    },
-    {
-      tone: 'info',
-      title: '상태 표시 미갱신이 문의를 키움',
-      metric: `문의 ${statusPct}%`,
-      body: `면장확정(02)·보세운송 중인 빌이 앱에서 "운송 중"으로만 보입니다. 예상 도착 시각을 함께 보여주면 문의성 VOC 감소가 예상됩니다.`,
+      estimated: true,
     },
   ];
+  // 카드 ③: 상태 조회 문의가 없으면 만들지 않는다. 제목은 사실 서술 (결정 #15)
+  if (statusPct > 0) {
+    cards.push({
+      tone: 'info',
+      title: `'운송 중 표시' · '배송 상태 조회' 문의 ${statusPct}%`,
+      metric: `문의 ${statusPct}%`,
+      body: `면장확정(02)·보세운송 중인 빌이 앱에서 "운송 중"으로만 보입니다. 예상 도착 시각을 함께 보여주면 문의성 VOC 감소가 예상됩니다.`,
+      estimated: true,
+    });
+  }
 
   return {
     generatedAt: toIsoKst(now), source: 'rule', model: null,
@@ -290,7 +304,7 @@ export function ruleInsight(snap: Snapshot, signals: Signals, now: number): Insi
       : worst && worst.level !== 'ok'
         ? `${worst.name}에서 ${worst.count}건이 평균 ${worst.avgDwellMin}분 체류 중입니다(SLA 대비 ${Math.round(worst.ratio * 100)}%). 평시 대비 뚜렷한 처리 지연 신호는 없어 고객 방문 집중 등 수요 요인으로 보입니다.`
         : '모든 구간이 SLA 이내로 운영 중입니다.',
-    causes: top.map((c, i) => ({ title: c.title, detail: c.detail, sharePct: shares[i] })),
+    causes: top.map((c, i) => ({ title: c.title, detail: c.detail, rank: i + 1, evidence: c.evidence })),
     actions: actions.slice(0, 3),
     cards,
     clusterNotes: {},

@@ -62,7 +62,7 @@ function fixture(over: { settings?: Settings; collector?: Partial<Snapshot['coll
   const mapped = rows.map((r) => mapVoc(r, store, () => 1));
   const snapshot = aggregate({
     store, vocs: mapped, liveProfile: computeProfile(store, NOW - 8 * 60 * MIN, NOW, settings),
-    baseline: { source: 'none', profile: null, vocByHour: new Map() }, settings, now: NOW, events: [], insight: null,
+    baseline: { source: 'none', profile: null, vocs: [] }, settings, now: NOW, events: [], insight: null,
     collector: { lastPollAt: toIsoKst(NOW - 20_000), lagSec: 20, stale: false, staleMin: 0, mode: 'gateway', error: null, billsTracked: store.bills.size, ...over.collector },
   });
   snapshot.asOf = toIsoKst(NOW);

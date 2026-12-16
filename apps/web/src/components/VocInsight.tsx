@@ -10,7 +10,7 @@ export function VocInsight({ snap, insight, onSelect }: Props) {
   const s = snap.settings;
   const lvById = Object.fromEntries(snap.clusters.map((c) => [c.id, c.level]));
   const rows = [...v.byCluster].sort((a, b) => b.count - a.count).slice(0, 8);
-  const vmax = Math.max(1, ...rows.map((r) => Math.max(r.count, r.baseline)));
+  const vmax = Math.max(1, ...rows.map((r) => Math.max(r.count, r.baseline ?? 0)));
   const lag = v.lag;
   const dmax = Math.max(2.2, ...lag.buckets.map((b) => b.dwellRatio ?? 0));
   const vocMax = Math.max(4, ...lag.buckets.map((b) => b.voc)) * 1.15;
@@ -26,7 +26,7 @@ export function VocInsight({ snap, insight, onSelect }: Props) {
         </div>
         <div className="voc-kpis">
           <span>VOC <b>{v.total1h}</b>건</span>
-          <span>평시 대비 <b style={{ color: v.vsBaselinePct > 0 ? LV.jam.tc : LV.ok.tc }}>{signed(v.vsBaselinePct, '%')}</b></span>
+          <span>평시 대비 <b style={{ color: (v.vsBaselinePct ?? 0) > 0 ? LV.jam.tc : LV.ok.tc }}>{signed(v.vsBaselinePct ?? 0, '%')}</b></span>
           <span>정체 구간 연관 <b>{v.congestedSharePct}%</b></span>
           <span title="구간별 (체류/SLA) 와 (VOC/평시) 의 Pearson 상관계수">체류–VOC 상관 r <b>{v.correlationR == null ? '—' : v.correlationR.toFixed(2)}</b></span>
           <span style={{ fontSize: 10.5 }} title="VOC → 구간 매핑 방식별 건수">
@@ -43,7 +43,7 @@ export function VocInsight({ snap, insight, onSelect }: Props) {
           {rows.length === 0 && <div className="empty">최근 1시간 VOC가 없습니다.</div>}
           {rows.map((r) => {
             const L = LV[r.level];
-            const spike = r.baseline > 0 && r.count / r.baseline > s.vocSpikeRatio;
+            const spike = r.baseline != null && r.baseline > 0 && r.count / r.baseline > s.vocSpikeRatio;
             return (
               <div key={r.clusterId} className="voc-row clickable" role="button" tabIndex={0} onClick={() => onSelect(r.clusterId)} onKeyDown={(e) => e.key === 'Enter' && onSelect(r.clusterId)}>
                 <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{CLUSTER_BY_ID[r.clusterId]?.name}</span>
@@ -51,7 +51,7 @@ export function VocInsight({ snap, insight, onSelect }: Props) {
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span className="track" style={{ flex: 1 }}>
                     <span className="fill" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${(r.count / vmax) * 100}%`, background: spike ? LV.jam.c : 'oklch(0.55 0.015 250)' }} />
-                    <span className="mark" style={{ left: `${(r.baseline / vmax) * 100}%` }} title={`평시 ${r.baseline}건`} />
+                    <span className="mark" style={{ left: `${((r.baseline ?? 0) / vmax) * 100}%` }} title={`평시 ${r.baseline}건`} />
                   </span>
                   <span className="mono" style={{ fontWeight: 700, fontSize: 11, minWidth: 18, textAlign: 'right' }}>{r.count}</span>
                 </span>

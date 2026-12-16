@@ -139,8 +139,8 @@ function agentInsight(asOfMs: number): Insight {
     headline: { title: '통물→T1 정체, T1 인도장 동 대기 예고(추정)', clusterId: 't2g1' },
     summary: 'T1 인도장 동 16:00 대기 24분 예상(추정). 15:30~16:30 창구 6개 운영을 권합니다.',
     causes: [
-      { title: '보세운송 배차 간격 확대(추정)', detail: '통물→T1 · 현재 · 확신 0.7 · 배차 간격 평시 21분 → 최근 47분', sharePct: 0 },
-      { title: '출발편 집중으로 수령 수요 증가 예상', detail: 'T1 인도장 동 · 예고 · 확신 0.5 · 16:00 예상 대기 24분', sharePct: 0 },
+      { title: '보세운송 배차 간격 확대(추정)', detail: '통물→T1 · 현재 · 확신 0.7 · 배차 간격 평시 21분 → 최근 47분', rank: 1, sharePct: 0 },
+      { title: '출발편 집중으로 수령 수요 증가 예상', detail: 'T1 인도장 동 · 예고 · 확신 0.5 · 16:00 예상 대기 24분', rank: 2, sharePct: 0 },
     ],
     actions: [{ title: '15:30~16:30 창구 6개 운영', expectedEffect: '' }],
     cards: [
@@ -233,7 +233,7 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
     return { bill, loc, count: a.n, stage: a.st, level: a.wn ? lv(a.w / a.wn) : null };
   });
 
-  const vocList = clusters.map((c) => ({ c, n: c.voc.count1h, base: c.voc.baseline }));
+  const vocList = clusters.map((c) => ({ c, n: c.voc.count1h, base: c.voc.baseline ?? 0 }));
   const total = vocList.reduce((a, v) => a + v.n, 0);
   const base = vocList.reduce((a, v) => a + v.base, 0);
   const jamV = vocList.filter((v) => v.c.level !== 'ok').reduce((a, v) => a + v.n, 0);
@@ -264,6 +264,7 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
 
   return {
     asOf: toIsoKst(asOfMs),
+    today: formatDbTime(asOfMs, 8),
     collector: opts.stale
       ? { lastPollAt: toIsoKst(asOfMs - 420_000), lagSec: 420, stale: true, staleMin: 7, mode: 'mock', error: 'Gateway 503 /v1/bond/bill-loc-hist', billsTracked: 1105 }
       : { lastPollAt: toIsoKst(asOfMs - 20_000), lagSec: 20, stale: false, staleMin: 0, mode: 'mock', error: null, billsTracked: 1105 },
@@ -299,10 +300,10 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
       headline: { title: `통물→T1 보세운송 체류 ${Math.round(byId.t2g1.avgDwellMin)}분 (SLA ${byId.t2g1.sla}분)`, clusterId: 't2g1' },
       summary: '원패킹(13) 적체분이 14시대에 일괄 면장확정되면서 인도장행 차량 대기가 누적되고 있습니다. T1 인도장 동으로 정체가 전이되는 중입니다.',
       causes: [
-        { title: '보세운송 배차 간격 확대', detail: `통물→T1 20분 → 45분, 체류 ${Math.round(byId.t2g1.avgDwellMin)}분`, sharePct: 41 },
-        { title: '원패킹 적체 후 일괄 면장확정', detail: '14시대 확정 건 평시 2.1배', sharePct: 27 },
-        { title: 'T1 출발편 집중', detail: '14–16시 58편, 4주 평균 +31%', sharePct: 19 },
-        { title: '세관 면장확정 대기', detail: '01→02 평균 38분', sharePct: 13 },
+        { title: '보세운송 배차 간격 확대', detail: `통물→T1 20분 → 45분, 체류 ${Math.round(byId.t2g1.avgDwellMin)}분`, rank: 1, sharePct: 41 },
+        { title: '원패킹 적체 후 일괄 면장확정', detail: '14시대 확정 건 평시 2.1배', rank: 2, sharePct: 27 },
+        { title: 'T1 출발편 집중', detail: '14–16시 58편, 4주 평균 +31%', rank: 3, sharePct: 19 },
+        { title: '세관 면장확정 대기', detail: '01→02 평균 38분', rank: 4, sharePct: 13 },
       ],
       actions: [
         { title: '통물→T1 보세운송 1회 추가 배차', expectedEffect: '예상 체류 68 → 41분' },

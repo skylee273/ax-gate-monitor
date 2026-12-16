@@ -8,7 +8,7 @@ export function DelayCause({ snap, insight, onRefresh }: { snap: Snapshot; insig
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const cmp = snap.delay.stageCompare;
-  const cmax = Math.max(90, ...cmp.map((c) => Math.max(c.currentMin, c.baselineMin) * 1.1));
+  const cmax = Math.max(90, ...cmp.map((c) => Math.max(c.currentMin, c.baselineMin ?? 0) * 1.1));
   const refresh = async () => {
     setBusy(true);
     setErr(null);
@@ -53,13 +53,13 @@ export function DelayCause({ snap, insight, onRefresh }: { snap: Snapshot; insig
         </div>
         {cmp.map((c) => {
           const L = LV[lvl(c.baselineMin ? c.currentMin / c.baselineMin / 1.05 : 1, snap.settings)];
-          const d = c.currentMin - c.baselineMin;
+          const d = c.currentMin - (c.baselineMin ?? 0);
           return (
             <div key={c.stage} style={{ display: 'grid', gridTemplateColumns: '78px 1fr 64px', gap: 8, alignItems: 'center' }}>
               <span style={{ fontSize: 11.5 }}>{c.name}</span>
               <div className="col" style={{ gap: 2 }}>
                 <div style={{ height: 6, borderRadius: 2, width: `${(c.currentMin / cmax) * 100}%`, background: L.c }} title={`현재 ${Math.round(c.currentMin)}분`} />
-                <div style={{ height: 6, borderRadius: 2, width: `${(c.baselineMin / cmax) * 100}%`, background: 'oklch(0.88 0.005 250)' }} title={`평시 ${Math.round(c.baselineMin)}분`} />
+                <div style={{ height: 6, borderRadius: 2, width: `${((c.baselineMin ?? 0) / cmax) * 100}%`, background: 'oklch(0.88 0.005 250)' }} title={`평시 ${Math.round(c.baselineMin ?? 0)}분`} />
               </div>
               <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right', color: d > 3 ? L.tc : C.muted }}>{signed(d, '분')}</span>
             </div>
@@ -75,7 +75,7 @@ export function DelayCause({ snap, insight, onRefresh }: { snap: Snapshot; insig
               <span>
                 <b style={{ fontWeight: 600 }}>{f.title}</b> <span style={{ color: C.muted }}>· {f.detail}</span>
               </span>
-              {insight.source !== 'agents' && <span className="mono" style={{ fontWeight: 700, fontSize: 11.5, textAlign: 'right' }}>{Math.round(f.sharePct)}%</span>}
+              {insight.source !== 'agents' && f.sharePct != null && <span className="mono" style={{ fontWeight: 700, fontSize: 11.5, textAlign: 'right' }}>{Math.round(f.sharePct)}%</span>}
             </div>
           ))}
         </div>

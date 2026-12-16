@@ -117,7 +117,7 @@ const CARDS_MAX = 3;
 /**
  * 에이전트 분석을 화면용 Insight로 바꾼다. 문장은 고치지 않고 자리만 옮긴다.
  * - generatedAt = 분석의 기준 시각(asOf). 받은 시각은 agentRun.receivedAt.
- * - 에이전트는 기여 비율을 내지 않으므로 causes[].sharePct는 0이고(화면이 숨긴다), 확신 정도를 설명에 적는다.
+ * - 에이전트는 기여 비율을 내지 않으므로 causes[].sharePct는 0이고(화면이 숨긴다), 확신 정도를 설명에 적는다. 순위(rank)는 findings 순서다 (결정 #11).
  * - 구간 등급을 받지 않으므로 카드 색은 현재 = warn, 예고 = info만 쓴다.
  * - 요청 사항 · 주의할 점은 본사용 문장(agentRun.hq)에 들어 있어 따로 옮기지 않는다.
  */
@@ -133,9 +133,10 @@ export function toInsight(r: AgentResult, receivedAt: number): Insight {
     model: null,
     headline: { title: analysis.headline, clusterId: analysis.findings[0]?.clusterId ?? null },
     summary: report.gate.join(' '),
-    causes: analysis.findings.map((f) => ({
+    causes: analysis.findings.map((f, i) => ({
       title: f.cause,
       detail: [name(f), f.kind === 'forecast' ? '예고' : '현재', `확신 ${f.confidence}`, ...texts(f)].join(' · '),
+      rank: i + 1,
       sharePct: 0,
     })),
     actions: analysis.actions.map((a) => ({ title: a.text, expectedEffect: '' })),

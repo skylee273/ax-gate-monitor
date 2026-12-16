@@ -133,7 +133,7 @@ export interface ClusterSnapshot {
   labelOffset: number;
   diamond: boolean;
   sla: number;
-  /** 체류 빌 (04 고객인도 제외) */
+  /** 체류 빌: 진행 중인 빌만 (04 고객인도 · 05 미인도 · 06 반입등록 · 07 반입확정 제외 — 결정 #6). 제외한 빌은 rows와 미인도 현황에만 있다 */
   count: number;
   avgDwellMin: number;
   ratio: number;
@@ -141,7 +141,8 @@ export interface ClusterSnapshot {
   rows: ClusterRow[];
   /** 최근 8시간 시간대별 평균 체류(분), 오래된 것부터 */
   trend: { hour: number; avgDwellMin: number | null }[];
-  voc: { count1h: number; baseline: number; keywords: string[] };
+  /** baseline: 평시 하루의 같은 직전 60분 창 건수(결정 #17). 평시 기준선이 없으면 null (결정 #7) */
+  voc: { count1h: number; baseline: number | null; keywords: string[] };
   note: string;
 }
 
@@ -181,6 +182,21 @@ export interface InsightCard {
   title: string;
   metric: string;
   body: string;
+  /** 규칙 기반 카드처럼 추정 문장이면 true (화면에 "추정" 표시 — 결정 #15). 없으면 false로 읽는다 */
+  estimated?: boolean;
+}
+
+/**
+ * 기여 요인 (결정 #11). rank = 1부터 (영향이 큰 순).
+ * evidence = 근거 수치 한 줄 (규칙 기반: "배차 간격 평시의 1.8배" 등). AI · 에이전트 원인은 근거를 detail에 쓰므로 없을 수 있다.
+ * sharePct = AI(llm)가 낸 기여 비율(%). 규칙 기반은 단위가 다른 무게를 섞게 되어 내지 않는다. 에이전트는 0(화면이 숨긴다)
+ */
+export interface InsightCause {
+  title: string;
+  detail: string;
+  rank: number;
+  evidence?: string;
+  sharePct?: number;
 }
 
 export interface Insight {
@@ -191,7 +207,7 @@ export interface Insight {
   model: string | null;
   headline: { title: string; clusterId: ClusterId | null };
   summary: string;
-  causes: { title: string; detail: string; sharePct: number }[];
+  causes: InsightCause[];
   actions: { title: string; expectedEffect: string }[];
   cards: InsightCard[];
   clusterNotes: Partial<Record<ClusterId, string>>;
@@ -289,6 +305,8 @@ export interface Forecast {
 
 export interface Snapshot {
   asOf: string;
+  /** 서버가 판단한 오늘 (KST YYYYMMDD, `formatDbTime(now, 8)` — 결정 #56). 화면은 자기 시계 대신 이 값을 쓴다 */
+  today: string;
   /** 수집 상태. 시각 · 지연은 서버 시계 기준이다 */
   collector: {
     /** 마지막 수집 성공 시각 (ISO). 한 번도 성공하지 못했으면 null */
@@ -310,6 +328,7 @@ export interface Snapshot {
      */
     sim?: { generation: number; appliedAt: string; isDefault: boolean } | null;
   };
+  /** inProcess: 진행 중 빌 (05 미인도 · 06 반입등록 제외 — 결정 #6) */
   kpi: { inProcess: number; avgLeadMin: number; delivered1h: number };
   clusters: ClusterSnapshot[];
   stages: StageSummary[];
@@ -325,19 +344,27 @@ export interface Snapshot {
   };
   voc: {
     total1h: number;
+    /** 평시 하루의 같은 직전 60분 창 VOC 건수 (결정 #17) */
     baseline1h: number;
-    vsBaselinePct: number;
+    /** 평시 대비 증감(%). 평시 기준선이 없거나 평시 0건이면 null (결정 #7) */
+    vsBaselinePct: number | null;
     /** 정체·주의 구간으로 매핑된 VOC 비중(%) */
     congestedSharePct: number;
-    /** 구간별 (체류/SLA) vs (VOC/평시) Pearson r */
+    /**
+     * 구간별 (체류/SLA) vs (VOC/평시) Pearson r. VOC는 빌번호 · 편명으로 연결된 것만 센다 (본문 추정 제외 — 결정 #21).
+     * 평시 기준선이 없으면 null
+     */
     correlationR: number | null;
-    byCluster: { clusterId: ClusterId; count: number; baseline: number; keywords: string[]; ratio: number; level: Level }[];
+    /** 최근 1시간 0건이고 평시도 0 또는 없음인 구간은 뺀다 (결정 #19) */
+    byCluster: { clusterId: ClusterId; count: number; baseline: number | null; keywords: string[]; ratio: number; level: Level }[];
     lag: { clusterId: ClusterId; buckets: { label: string; dwellRatio: number | null; voc: number; level: Level | null }[] };
+    /** 최근 VOC 20건. text는 개인정보를 가린 문장이다 (mask.ts — 결정 #23) */
     feed: VocItem[];
     mapping: { bill: number; inferred: number; none: number };
   };
   delay: {
-    stageCompare: { stage: Stage; name: string; currentMin: number; baselineMin: number }[];
+    /** baselineMin: 평시 같은 시간대 평균 체류(분). 평시 값이 없으면 null (결정 #7) */
+    stageCompare: { stage: Stage; name: string; currentMin: number; baselineMin: number | null }[];
   };
   saleTypes: { saleType: SaleType; inProcess: number; avgLeadMin: number }[];
   undelivered: {
@@ -349,6 +376,7 @@ export interface Snapshot {
   departureRisk: {
     windowMin: number;
     total: number;
+    /** depTime · remainMin: 운항 정보가 있으면 변경 출발(ESTM → SCHD), 없으면 헤더 출국 시각. 결항 편은 뺀다 (결정 #22) */
     items: { flightNo: string; depTime: string; remainMin: number; dest: string; gate: string; location: string; count: number }[];
   };
   events: EventItem[];

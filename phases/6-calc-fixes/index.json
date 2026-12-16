@@ -5,7 +5,8 @@
     {
       "step": 0,
       "name": "monitor-server",
-      "status": "pending"
+      "status": "completed",
+      "summary": "처리: #6 #7 #17 #19 #21 #22 #23 #3 #11 #15 #56 (전부). 타입(shared/types.ts): Snapshot.today(YYYYMMDD KST) 추가 · voc.vsBaselinePct number|null · voc.byCluster[].baseline number|null · ClusterSnapshot.voc.baseline number|null · delay.stageCompare[].baselineMin number|null · Insight.causes는 InsightCause{title,detail,rank(1부터, 필수),evidence?(규칙만),sharePct?(llm만 값, agents 0, rule 없음)} · InsightCard.estimated?(규칙 카드 true). 서버: kpi.inProcess · 구간 count는 05/06 빌과 종료 행(P14~P17) 제외(rows · undelivered는 그대로). BillStore.prune가 출국일 지난 05/06 빌 삭제(헤더 없으면 유지). Baseline.vocByHour → Baseline.vocs(t·clusterId·linkedBy), 평시 VOC는 직전 60분 창을 하루 안 시각으로 비교. MappedVoc.linkedBy(bill|flight|text|none, 서버 전용) 추가, 상관 r은 bill·flight만(평시 분모도), 평시 없으면 null. byCluster는 최근 0건이고 평시 0/null인 구간 제외. aggregate 입력에 flightsToday 추가(출국 임박 리스크: ESTM→SCHD→헤더, CNL 제외). voc.feed[].text는 maskPii를 거침. 규칙 카드 ② 제목 '최근 VOC N건 중 M%가 인도장 도착 전 구간에 연결됨'(분모=피드 전체), ③ 비율 0이면 없음 · 제목 사실 서술 → 규칙 카드는 2~3장. 웹(step 1이 할 일): 지금은 타입만 맞춤 — null은 ?? 0으로 읽고(평시 없음 표시는 step 1), sharePct는 값이 있을 때만 표시, 새 필드 rank · evidence · estimated · today는 아직 안 씀. dev fixture에 today · rank 추가. 주의: 에이전트 피드 voc.baseline도 평시 없으면 null(watch.py는 빈틈으로 보고 급증 판단 안 함). 05/06 정리로 스토어 기반 지난 날짜 원패킹 미인도 수가 줄 수 있음(step 5). saleTypes[].inProcess는 범위 밖이라 그대로. 편차 8건 spec-deviation으로 기록."
     },
     {
       "step": 1,

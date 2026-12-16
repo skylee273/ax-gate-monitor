@@ -4,7 +4,7 @@
  */
 import { EventEmitter } from 'node:events';
 import {
-  CLUSTER_BY_ID, formatDbTime, GATES, isDefaultSimConfig, kstDayStart, kstHour, LEVEL_LABEL, toIsoKst,
+  CLUSTER_BY_ID, formatDbTime, GATES, isDefaultSimConfig, kstDayStart, LEVEL_LABEL, toIsoKst,
   type ClusterId, type EventItem, type FlightRow, type Forecast, type ForecastAccuracy, type Insight, type Level, type OnePackAnalysis, type Snapshot,
 } from '@ax/shared';
 import { agentResultTiming, isFresh, toInsight, type AgentResult, type AgentResultOutcome } from './agentResult.js';
@@ -73,7 +73,7 @@ export class Engine extends EventEmitter {
   private vocs: MappedVoc[] = [];
   private rawEvents: RawEvent[] = [];
   private baselineStore: BillStore | null = null;
-  private baseline: Baseline = { source: 'none', profile: null, vocByHour: new Map() };
+  private baseline: Baseline = { source: 'none', profile: null, vocs: [] };
   private billCursor: { from?: string; cursor?: string } = {};
   private vocCursor: { from?: string; cursor?: string } = {};
   private asOfMs = 0;
@@ -199,7 +199,7 @@ export class Engine extends EventEmitter {
     this.store = this.newStore();
     this.vocs = [];
     this.baselineStore = null;
-    this.baseline = { source: 'none', profile: null, vocByHour: new Map() };
+    this.baseline = { source: 'none', profile: null, vocs: [] };
     this.baselineFrom = null;
     this.billCursor = {};
     this.vocCursor = {};
@@ -309,16 +309,12 @@ export class Engine extends EventEmitter {
     this.baselineStore = store;
     this.baselineFlights = null;
     this.forecastModels = null;
-    const vocByHour: Baseline['vocByHour'] = new Map();
-    for (const r of vocRows) {
+    // 평시 VOC는 시각 · 연결 구간 · 연결 방식만 남긴다 (본문은 버린다). 평시 건수는 aggregate가 직전 60분 창으로 센다 (결정 #17)
+    const vocs: Baseline['vocs'] = vocRows.map((r) => {
       const v = mapVoc(r, store, () => 1);
-      const h = kstHour(v.t);
-      const m = vocByHour.get(h) ?? new Map();
-      const k = v.clusterId ?? 'none';
-      m.set(k, (m.get(k) ?? 0) + 1);
-      vocByHour.set(h, m);
-    }
-    this.baseline = { source: 'sim-normal', profile: null, vocByHour };
+      return { t: v.t, clusterId: v.clusterId, linkedBy: v.linkedBy };
+    });
+    this.baseline = { source: 'sim-normal', profile: null, vocs };
     this.recomputeBaselineProfile();
     console.log(`[baseline] 평시 기준선: bills=${store.bills.size} voc=${vocRows.length}`);
   }
@@ -394,6 +390,7 @@ export class Engine extends EventEmitter {
     const health = isStale(this.lastPollAt, wall, this.cfg.pollMs);
     const snap = aggregate({
       store: this.store, vocs: this.vocs, liveProfile, baseline: this.baseline, settings, now,
+      flightsToday: this.flightsToday?.rows ?? null,
       events: [], insight: this.currentInsight(now),
       collector: {
         lastPollAt: this.lastPollAt ? new Date(this.lastPollAt).toISOString() : null,
