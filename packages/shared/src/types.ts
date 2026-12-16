@@ -269,24 +269,45 @@ export interface GateForecast {
 
 /** 예측 정확도 요약: 저장해 둔 예측(1시간 전 · 2시간 전)과 구간이 끝난 뒤의 실제 값을 비교한 결과 */
 export interface AccuracySummary {
-  /** 비교한 구간 수 (인도장 × 30분 구간. 예측과 실제가 모두 있는 것) */
+  /** 비교한 구간 수 (인도장 × 30분 구간. 실제와 1시간 전 · 2시간 전 예측 중 하나 이상이 있는 것) */
   n: number;
+  /** 그중 1시간 전 예측과 비교한 구간 수 (`arrivalsWape.h1`의 표본) */
+  nH1: number;
+  /** 그중 2시간 전 예측과 비교한 구간 수 (`arrivalsWape.h2`의 표본) */
+  nH2: number;
+  /** 비율을 내는 최소 비교 구간 수. `n`이 이보다 적으면 비율(오차 · 적중 · 재현)은 null ("비교 구간 부족") */
+  minBuckets: number;
   /** 1시간 전 · 2시간 전 예측의 도착 건수 WAPE (0~1). 표본 없으면 null */
   arrivalsWape: { h1: number | null; h2: number | null };
-  /** 정체(level jam) 예고의 적중: 예고한 구간 중 실제 평균 대기가 목표를 넘은 비율. 예고가 없으면 null */
+  /**
+   * 정체(level jam) 예고의 적중: 예고한 구간(예측 대기 > 목표 × 2) 중 실제 값도 목표 × 2를 넘은 비율. 예고가 없으면 null.
+   * 실제 값은 고객 대기가 아니라 대용값이다(`actualProxy`)
+   */
   jamPrecision: number | null;
-  /** 실제로 목표를 넘은 구간 중 미리 예고했던 비율. 넘은 구간이 없으면 null */
+  /** 실제 값이 목표 × 2를 넘은 구간 중 미리 예고했던 비율. 넘은 구간이 없으면 null */
   jamRecall: number | null;
-  /** 비교 범위 (ISO, KST) */
+  /**
+   * 적중 판정에 쓴 "실제 값"이 무엇인가. 'goods-dwell' = 그 구간에 인도된 빌의 물건이 인도장에 머문 시간
+   * (도착 P13 → 인도 P14 평균). 고객이 줄 선 시간은 관측할 수 없어 쓰는 대용값이다
+   */
+  actualProxy: 'goods-dwell';
+  /**
+   * 목표 대기는 예측을 기록한 때의 값을 쓴다. 그 값이 없는 옛 기록이 하나라도 있어 지금 설정으로 판정했으면 true
+   */
+  targetFromSettings: boolean;
+  /** 조회 범위 (ISO, KST) */
   from: string;
   to: string;
+  /** 실제로 비교된 첫 구간의 시작 ~ 마지막 구간의 끝 (ISO, KST). 비교한 구간이 없으면 null */
+  spanFrom: string | null;
+  spanTo: string | null;
 }
 
 /** 스냅샷에 싣는 정확도: 요약에 정체 예고 건수를 더한 것 (화면의 "7건 중 6건 적중") */
 export interface ForecastAccuracy extends AccuracySummary {
-  /** 정체를 예고한 구간 수 (실제 대기시간을 잴 수 있었던 구간만) */
+  /** 정체를 예고한 구간 수 (실제 값을 잴 수 있었던 구간만) */
   jamForecast: number;
-  /** 그중 실제 평균 대기가 목표를 넘은 구간 수 */
+  /** 그중 실제 값도 목표 × 2를 넘은 구간 수 */
   jamHit: number;
 }
 
@@ -309,7 +330,8 @@ export interface Forecast {
   caveats: string[];
   gates: GateForecast[];
   /**
-   * 최근 24시간의 예측 정확도. 비교한 구간이 모자라면(집계 중) null — 0%로 보이게 하지 않는다.
+   * 최근 24시간(조회 범위)의 예측 정확도. 실제 비교된 기간은 `spanFrom ~ spanTo`.
+   * 비교한 구간이 모자라면(집계 중) null — 0%로 보이게 하지 않는다.
    */
   accuracy: ForecastAccuracy | null;
 }
@@ -434,7 +456,8 @@ export interface DailySummary {
   headlines: { at: string; text: string }[];
   /**
    * 예측 정확도: 구간 시작이 그날인 (인도장 × 30분 구간)의 예측과 실제 비교. 비교한 구간이 하나도 없으면 null.
-   * 표본 수(`n`)가 적으면 값이 크게 흔들리므로 `n`과 함께 읽는다
+   * 비교 구간이 `minBuckets`(스냅샷과 같은 6)개 미만이면 비율은 모두 null이고 `n` · `nH1` · `nH2`만 준다 ("비교 구간 부족").
+   * 적중은 예측을 기록한 때의 목표 대기로 판정한다 (옛 기록은 지금 설정 — `targetFromSettings`)
    */
   accuracy: AccuracySummary | null;
   /**

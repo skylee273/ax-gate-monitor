@@ -163,15 +163,47 @@ describe('buildDailySummary', () => {
       actual(at('00:30:40', '2026-12-15'), at('00:00:00', '2026-12-15'), 10),
     ];
     const a = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT).accuracy!;
+    // 결정 #58: 비교 구간 3개 < 최소 6개 → 비율은 모두 null, 표본 수는 그대로 (예전에는 h1 · h2 오차 0.2를 냈다)
     expect(a.n).toBe(3);
-    // 1시간 전: (2 + 2) ÷ (10 + 10) = 0.2, 2시간 전: 1 ÷ 5 = 0.2
-    expect(a.arrivalsWape.h1).toBeCloseTo(0.2);
-    expect(a.arrivalsWape.h2).toBeCloseTo(0.2);
-    // 정체 예고(대기 > 목표 × 2)도, 실제 초과(평균 대기 > 목표)도 없음
+    expect([a.nH1, a.nH2]).toEqual([2, 1]);
+    expect(a.minBuckets).toBe(6);
+    expect(a.arrivalsWape).toEqual({ h1: null, h2: null });
     expect(a.jamPrecision).toBeNull();
     expect(a.jamRecall).toBeNull();
     expect(a.from).toBe(iso('00:00:00'));
+    // 결정 #27: 실제 비교된 첫 구간 00:30 ~ 마지막 구간 끝 24:00(다음 날 00:00)
+    expect(a.spanFrom).toBe(iso('00:30:00'));
+    expect(a.spanTo).toBe(iso('00:00:00', '2026-12-15'));
     expect(a).not.toHaveProperty('jamForecast');
+  });
+
+  it('예측 정확도: 비교 구간이 6개 이상이면 비율을 낸다 (결정 #58, 스냅샷과 같은 최소 표본)', () => {
+    // 10:00 ~ 12:30 6구간, 1시간 전 예측 12 · 실제 10 → 오차 12 ÷ 60 = 0.2
+    const recs = [0, 1, 2, 3, 4, 5].flatMap((i) => {
+      const b = at('10:00:00') + i * 30 * MIN;
+      return [forecast(b - 59 * MIN, b, 12), actual(b + 31 * MIN, b, 10)];
+    });
+    const a = buildDailySummary(DAY, recs, NAMES, TARGET_WAIT).accuracy!;
+    expect(a.n).toBe(6);
+    expect(a.arrivalsWape.h1).toBeCloseTo(0.2);
+    expect(a.arrivalsWape.h2).toBeNull();
+    expect([a.spanFrom, a.spanTo]).toEqual([iso('10:00:00'), iso('13:00:00')]);
+  });
+
+  it('예측 정확도: 기록 시점 목표 대기로 적중을 판정하고, 옛 기록(목표 없음)은 지금 설정으로 보고 표시한다 (결정 #50)', () => {
+    // 6구간, 구간 0만 예측 대기 45분 · 실제 평균 30분. 기록 목표 20분 → 예고 45 > 40, 실제 30 ≤ 40 → 적중 0
+    const make = (target: number | undefined) => [0, 1, 2, 3, 4, 5].flatMap((i) => {
+      const b = at('10:00:00') + i * 30 * MIN;
+      const f = forecast(b - 59 * MIN, b, 10, i === 0 ? 45 : 3) as Extract<HistoryRecord, { kind: 'forecast' }>;
+      return [target === undefined ? f : { ...f, targetWaitMin: target }, actual(b + 31 * MIN, b, 10, i === 0 ? 30 : 5)];
+    });
+    const recorded = buildDailySummary(DAY, make(20), NAMES, TARGET_WAIT).accuracy!;
+    expect(recorded.jamPrecision).toBe(0);
+    expect(recorded.targetFromSettings).toBe(false);
+    // 옛 기록 → 지금 설정 10분: 예고 45 > 20, 실제 30 > 20 → 적중
+    const old = buildDailySummary(DAY, make(undefined), NAMES, TARGET_WAIT).accuracy!;
+    expect(old.jamPrecision).toBe(1);
+    expect(old.targetFromSettings).toBe(true);
   });
 
   it('비교할 구간이 하나도 없으면 accuracy는 null (0%로 보이지 않게)', () => {

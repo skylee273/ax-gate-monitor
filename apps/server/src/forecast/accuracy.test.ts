@@ -17,8 +17,13 @@ const TARGET = 10;
 const at = (i: number) => S + i * 30 * MIN;
 /** 예측 기록. hours = 몇 시간 전 예측인가 */
 const fc = (i: number, hours: number, arrivals: number, waitMin = 0, gate: GateCode = 'T1E'): HistoryRecord => ({
-  kind: 'forecast', t: at(i) - hours * 60 * MIN, gate, bucketStart: at(i), arrivals, pickups: 0, waitMin, requiredCounters: 1, counters: 4,
+  kind: 'forecast', t: at(i) - hours * 60 * MIN, gate, bucketStart: at(i), arrivals, pickups: 0, waitMin, requiredCounters: 1, counters: 4, targetWaitMin: TARGET,
 });
+/** 기록 시점 목표 대기가 없는 옛 예측 기록 (결정 #50 이전 형식) */
+const oldFc = (i: number, hours: number, arrivals: number, waitMin = 0): HistoryRecord => {
+  const { targetWaitMin: _t, ...rest } = fc(i, hours, arrivals, waitMin) as Extract<HistoryRecord, { kind: 'forecast' }>;
+  return rest;
+};
 /** 실제 기록 */
 const act = (i: number, arrivals: number, avgWaitMin: number | null = null, gate: GateCode = 'T1E'): HistoryRecord => ({
   kind: 'actual', t: at(i) + 30 * MIN, gate, bucketStart: at(i), arrivals, delivered: avgWaitMin === null ? 0 : 5, avgWaitMin,
@@ -32,6 +37,12 @@ describe('summarizeAccuracy — 도착 건수 WAPE', () => {
     expect(s.arrivalsWape.h2).toBeNull(); // 2시간 전 예측 기록이 없다
     expect(s.from).toBe(toIsoKst(FROM));
     expect(s.to).toBe(toIsoKst(TO));
+    // 결정 #27: 실제 비교된 첫 구간 시작(12:00) ~ 마지막 구간 끝(13:00)
+    expect(s.spanFrom).toBe(toIsoKst(at(0)));
+    expect(s.spanTo).toBe(toIsoKst(at(2)));
+    // 결정 #28: 1시간 전 예측 비교 2건, 2시간 전 0건
+    expect(s.nH1).toBe(2);
+    expect(s.nH2).toBe(0);
   });
 
   it('1시간 전과 2시간 전 예측을 따로 잰다', () => {
@@ -40,6 +51,15 @@ describe('summarizeAccuracy — 도착 건수 WAPE', () => {
     expect(s.n).toBe(2);
     expect(s.arrivalsWape.h1).toBeCloseTo(6 / 28, 10);
     expect(s.arrivalsWape.h2).toBeCloseTo(9 / 28, 10);
+    expect([s.nH1, s.nH2]).toEqual([2, 2]);
+  });
+
+  it('1시간 전 · 2시간 전 비교 수를 따로 센다: 구간 0은 둘 다, 구간 1은 2시간 전만, 구간 3은 1시간 전만 → n 3 · nH1 2 · nH2 2', () => {
+    const s = summarizeAccuracy([fc(0, 1, 10), fc(0, 2, 10), fc(1, 2, 10), fc(3, 1, 10), act(0, 10), act(1, 10), act(3, 10)], TARGET, FROM, TO);
+    expect(s.n).toBe(3);
+    expect([s.nH1, s.nH2]).toEqual([2, 2]);
+    // 비교 구간은 12:00 · 12:30 · 13:30 → 12:00 ~ 14:00 (사이에 빈 구간이 있어도 첫 시작 ~ 마지막 끝)
+    expect([s.spanFrom, s.spanTo]).toEqual([toIsoKst(at(0)), toIsoKst(at(4))]);
   });
 
   it('인도장이 다르면 다른 구간이다', () => {
@@ -83,11 +103,12 @@ describe('summarizeAccuracy — 도착 건수 WAPE', () => {
 });
 
 describe('summarizeAccuracy — 정체 예고 적중률 · 재현율', () => {
-  // 목표 10분 → 정체 예고 = 예상 대기 20분 초과, 실제 초과 = 평균 대기 10분 초과
+  // 목표 10분 → 정체 예고 = 예상 대기 20분 초과, 실제 초과도 같은 기준(결정 #25) = 평균 머문 시간 20분 초과.
+  // 결정 #25 전에는 실제 초과 기준이 10분 초과였다: 구간 0 · 2의 실제 값을 14 → 24, 15 → 22로 바꿔 같은 판정을 유지한다
   const recs = [
-    fc(0, 1, 1, 25), act(0, 1, 14), // 예고 O · 실제 초과 → 적중
+    fc(0, 1, 1, 25), act(0, 1, 24), // 예고 O · 실제 초과 → 적중
     fc(1, 1, 1, 30), act(1, 1, 8), //  예고 O · 실제 이내 → 헛예고
-    fc(2, 1, 1, 12), act(2, 1, 15), // 예고 X(주의 수준) · 실제 초과 → 놓침
+    fc(2, 1, 1, 12), act(2, 1, 22), // 예고 X(주의 수준) · 실제 초과 → 놓침
     fc(3, 1, 1, 5), act(3, 1, 4), //   예고 X · 실제 이내
     fc(4, 1, 1, 40), act(4, 1, null), // 예고 O · 인도가 없어 실제 대기를 알 수 없음 → 판정에서 뺀다
   ];
@@ -106,14 +127,20 @@ describe('summarizeAccuracy — 정체 예고 적중률 · 재현율', () => {
     expect(s.jamRecall).toBe(1);
   });
 
-  it('경계값: 예상 대기가 목표의 정확히 2배면 정체 예고가 아니고, 실제 평균이 목표와 같으면 초과가 아니다', () => {
-    const s = summarizeAccuracy([fc(0, 1, 1, 20), act(0, 1, 10)], TARGET, FROM, TO);
+  it('손계산(결정 #25): 예측 대기 25분 · 실제 15분 · 목표 10분 → 예고 1, 적중 0 (예전 기준 실제 > 목표면 적중 1이었다)', () => {
+    const recs = Array.from({ length: ACCURACY_MIN_BUCKETS }, (_, i) => [fc(i, 1, 1, i === 0 ? 25 : 0), act(i, 1, i === 0 ? 15 : 1)]).flat();
+    const a = forecastAccuracy(recs, TARGET, FROM, TO)!;
+    expect(a).toMatchObject({ jamForecast: 1, jamHit: 0, jamPrecision: 0, jamRecall: null });
+  });
+
+  it('경계값: 예상 대기가 목표의 정확히 2배면 정체 예고가 아니고, 실제 평균이 목표의 정확히 2배여도 초과가 아니다', () => {
+    const s = summarizeAccuracy([fc(0, 1, 1, 20), act(0, 1, 20)], TARGET, FROM, TO);
     expect(s.jamPrecision).toBeNull();
     expect(s.jamRecall).toBeNull();
   });
 
   it('예고가 없으면 적중률은 null, 초과한 구간이 없으면 재현율은 null', () => {
-    const noCall = summarizeAccuracy([fc(0, 1, 1, 5), act(0, 1, 15)], TARGET, FROM, TO);
+    const noCall = summarizeAccuracy([fc(0, 1, 1, 5), act(0, 1, 25)], TARGET, FROM, TO);
     expect(noCall.jamPrecision).toBeNull();
     expect(noCall.jamRecall).toBe(0);
     const noOver = summarizeAccuracy([fc(0, 1, 1, 25), act(0, 1, 3)], TARGET, FROM, TO);
@@ -122,10 +149,38 @@ describe('summarizeAccuracy — 정체 예고 적중률 · 재현율', () => {
   });
 });
 
+describe('summarizeAccuracy — 기록 시점 목표 대기 (결정 #50)', () => {
+  it('예측 기록에 남은 목표 대기로 판정한다: 기록 목표 20분이면 예고 45분 > 40 · 실제 30분 ≤ 40 → 예고 1 · 적중 0 (지금 설정 10분이면 적중이었다)', () => {
+    const r = { ...(fc(0, 1, 1, 45) as Extract<HistoryRecord, { kind: 'forecast' }>), targetWaitMin: 20 };
+    const s = summarizeAccuracy([r, act(0, 1, 30)], TARGET, FROM, TO);
+    expect(s.jamPrecision).toBe(0);
+    expect(s.jamRecall).toBeNull();
+    expect(s.targetFromSettings).toBe(false);
+  });
+
+  it('목표 대기가 없는 옛 기록은 지금 설정으로 판정하고 targetFromSettings = true', () => {
+    // 지금 설정 10분: 예고 25 > 20, 실제 24 > 20 → 적중
+    const s = summarizeAccuracy([oldFc(0, 1, 1, 25), act(0, 1, 24)], TARGET, FROM, TO);
+    expect(s.jamPrecision).toBe(1);
+    expect(s.targetFromSettings).toBe(true);
+    // 기록 목표가 있는 구간만이면 false
+    expect(summarizeAccuracy([fc(0, 1, 1, 25), act(0, 1, 24)], TARGET, FROM, TO).targetFromSettings).toBe(false);
+  });
+
+  it('한 구간의 1시간 전 · 2시간 전 기록의 목표가 다르면 더 최근(1시간 전) 기록의 목표 하나로 판정한다', () => {
+    // 1시간 전: 목표 20 · 예측 30(≤ 40, 예고 X). 2시간 전: 목표 10 · 예측 25. 구간 목표 20 → 2시간 전 25 ≤ 40도 예고 X
+    const h1 = { ...(fc(0, 1, 1, 30) as Extract<HistoryRecord, { kind: 'forecast' }>), targetWaitMin: 20 };
+    const s = summarizeAccuracy([h1, fc(0, 2, 1, 25), act(0, 1, 45)], TARGET, FROM, TO);
+    expect(s.jamPrecision).toBeNull(); // 예고 없음
+    expect(s.jamRecall).toBe(0); //       실제 45 > 40 초과 1건, 예고 0
+  });
+});
+
 describe('summarizeAccuracy — 표본 없음', () => {
   it('기록이 없으면 n = 0이고 모든 지표가 null', () => {
     expect(summarizeAccuracy([], TARGET, FROM, TO)).toEqual({
-      n: 0, arrivalsWape: { h1: null, h2: null }, jamPrecision: null, jamRecall: null, from: toIsoKst(FROM), to: toIsoKst(TO),
+      n: 0, nH1: 0, nH2: 0, arrivalsWape: { h1: null, h2: null }, jamPrecision: null, jamRecall: null, from: toIsoKst(FROM), to: toIsoKst(TO),
+      spanFrom: null, spanTo: null, actualProxy: 'goods-dwell', targetFromSettings: false, minBuckets: ACCURACY_MIN_BUCKETS,
     });
   });
 
@@ -136,7 +191,8 @@ describe('summarizeAccuracy — 표본 없음', () => {
 });
 
 describe('forecastAccuracy — 스냅샷용', () => {
-  const six = Array.from({ length: ACCURACY_MIN_BUCKETS }, (_, i) => [fc(i, 1, 10, i < 2 ? 25 : 0), act(i, 12, i === 0 ? 14 : 5)]).flat();
+  // 결정 #25: 실제 초과도 목표 × 2 기준이라 구간 0의 실제 값을 14 → 24로 바꿨다 (예전 기준 14 > 10과 같은 판정)
+  const six = Array.from({ length: ACCURACY_MIN_BUCKETS }, (_, i) => [fc(i, 1, 10, i < 2 ? 25 : 0), act(i, 12, i === 0 ? 24 : 5)]).flat();
 
   it('비교한 구간이 6개 미만이면 null (집계 중)', () => {
     expect(ACCURACY_MIN_BUCKETS).toBe(6);
@@ -160,28 +216,28 @@ describe('forecastHistoryRecords — 60분 · 120분 뒤 구간만 기록', () =
   });
   const gates = [{ gate: 'T1E' as GateCode, counters: 4, today: [0, 1, 2, 3, 4, 5].map((i) => bucket(i, 10 + i)) }];
 
-  it('인도장마다 2건: 구간 2(60분 뒤) · 구간 4(120분 뒤). 구간 시작은 30분 경계에 맞춘다', () => {
+  it('인도장마다 2건: 구간 2(60분 뒤) · 구간 4(120분 뒤). 구간 시작은 30분 경계에 맞춘다. 그때의 목표 대기도 남긴다(결정 #50)', () => {
     // 예측 시각 12:00:20 (경계 12:00을 20초 지남)
-    const recs = forecastHistoryRecords({ gates, bucketMin: 30 }, S + 20_000);
+    const recs = forecastHistoryRecords({ gates, bucketMin: 30, targetWaitMin: 12 }, S + 20_000);
     expect(recs).toEqual([
-      { kind: 'forecast', t: S + 20_000, gate: 'T1E', bucketStart: S + 60 * MIN, arrivals: 12, pickups: 13, waitMin: 2, requiredCounters: 2, counters: 4 },
-      { kind: 'forecast', t: S + 20_000, gate: 'T1E', bucketStart: S + 120 * MIN, arrivals: 14, pickups: 15, waitMin: 4, requiredCounters: 2, counters: 4 },
+      { kind: 'forecast', t: S + 20_000, gate: 'T1E', bucketStart: S + 60 * MIN, arrivals: 12, pickups: 13, waitMin: 2, requiredCounters: 2, counters: 4, targetWaitMin: 12 },
+      { kind: 'forecast', t: S + 20_000, gate: 'T1E', bucketStart: S + 120 * MIN, arrivals: 14, pickups: 15, waitMin: 4, requiredCounters: 2, counters: 4, targetWaitMin: 12 },
     ]);
   });
 
   it('경계 기준으로 고른다: 예측 시각이 경계에서 7분 지나도(12:07) 13:00 · 14:00에 시작하는 구간을 남긴다', () => {
-    const recs = forecastHistoryRecords({ gates, bucketMin: 30 }, S + 7 * MIN);
+    const recs = forecastHistoryRecords({ gates, bucketMin: 30, targetWaitMin: 12 }, S + 7 * MIN);
     expect(recs.map((r) => r.kind === 'forecast' && [r.bucketStart, r.arrivals])).toEqual([[S + 60 * MIN, 12], [S + 120 * MIN, 14]]);
   });
 
   it('구간 시작이 경계 + 60 · 120분과 맞지 않는 예측(경계에 맞추지 않은 예측)은 남기지 않는다', () => {
     const unaligned = [{ ...gates[0]!, today: [0, 1, 2, 3, 4, 5].map((i) => bucket(i, 10 + i, S + 20_000)) }];
-    expect(forecastHistoryRecords({ gates: unaligned, bucketMin: 30 }, S + 20_000)).toEqual([]);
+    expect(forecastHistoryRecords({ gates: unaligned, bucketMin: 30, targetWaitMin: 12 }, S + 20_000)).toEqual([]);
   });
 
   it('구간이 모자라면 있는 것만 남긴다', () => {
     const short = [{ ...gates[0]!, today: gates[0]!.today.slice(0, 3) }];
-    expect(forecastHistoryRecords({ gates: short, bucketMin: 30 }, S).map((r) => r.kind === 'forecast' && r.bucketStart)).toEqual([S + 60 * MIN]);
+    expect(forecastHistoryRecords({ gates: short, bucketMin: 30, targetWaitMin: 12 }, S).map((r) => r.kind === 'forecast' && r.bucketStart)).toEqual([S + 60 * MIN]);
   });
 });
 

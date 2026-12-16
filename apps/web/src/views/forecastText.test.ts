@@ -24,8 +24,9 @@ function gate(counters: number, waits: number[], required: number[], peakAt: num
 
 describe('accuracyText — 예측 정확도 한 줄', () => {
   const acc = (o: Partial<ForecastAccuracy> = {}): ForecastAccuracy => ({
-    n: 180, arrivalsWape: { h1: 0.12, h2: 0.2 }, jamPrecision: 6 / 7, jamRecall: 0.75, jamForecast: 7, jamHit: 6,
-    from: '2026-12-13T15:20:00+09:00', to: '2026-12-14T15:20:00+09:00', ...o,
+    n: 180, nH1: 180, nH2: 176, minBuckets: 6, arrivalsWape: { h1: 0.12, h2: 0.2 }, jamPrecision: 6 / 7, jamRecall: 0.75, jamForecast: 7, jamHit: 6,
+    actualProxy: 'goods-dwell', targetFromSettings: false,
+    from: '2026-12-13T15:20:00+09:00', to: '2026-12-14T15:20:00+09:00', spanFrom: '2026-12-13T15:30:00+09:00', spanTo: '2026-12-14T15:00:00+09:00', ...o,
   });
 
   it('1시간 전 예측 오차와 정체 예고 적중 건수를 적는다', () => {

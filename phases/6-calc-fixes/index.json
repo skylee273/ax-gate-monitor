@@ -23,7 +23,8 @@
     {
       "step": 3,
       "name": "forecast-accuracy",
-      "status": "pending"
+      "status": "completed",
+      "summary": "처리: #25 #27 #28 #50 #58 (전부). 타입(shared/types.ts AccuracySummary, ForecastAccuracy가 상속): nH1 · nH2(1시간 전 · 2시간 전 예측 비교 구간 수, n은 전체 비교 구간 그대로) · minBuckets(6, 비율을 내는 최소 비교 구간) · actualProxy: 'goods-dwell'(실제 값 = 물건이 인도장에 머문 시간 P13→P14, 대용값) · targetFromSettings(기록에 목표 대기가 없는 옛 예측을 지금 설정으로 판정했으면 true) · spanFrom/spanTo(실제 비교된 첫 구간 시작 ~ 마지막 구간 끝 ISO KST, 비교 없으면 null; from/to는 조회 범위로 유지). #25: 적중 · 재현 모두 실제 값 > 목표 × 2 (예고와 같은 기준). 손계산 예측 25 · 실제 15 · 목표 10 → 예고 1 적중 0. #50: HistoryRecord forecast에 targetWaitMin?(그때 목표, forecastHistoryRecords가 Forecast.targetWaitMin에서 채움). 판정 목표는 구간당 하나: 1시간 전 기록 → 2시간 전 기록 → 지금 설정. 스냅샷 · 일일 요약 공통(accuracy.ts). #58: accuracy.withMinBuckets — 일일 요약은 n<6이면 arrivalsWape · jamPrecision · jamRecall null, n · nH1 · nH2 · span 유지(n=0이면 accuracy null 그대로). 스냅샷은 기존대로 6 미만 null. 기존 테스트(accuracy · summary · engine) 기대값은 실제 값을 목표×2 넘게 바꾸거나 n<6 null로 갱신하고 이유 주석. 웹(step 4 · 7 몫): 화면은 아직 새 필드 안 씀 — '최근 N시간'은 spanFrom~spanTo로, 표본은 nH1 · nH2, n<minBuckets면 '비교 구간 부족', actualProxy 라벨 '물건이 인도장에 머문 시간(대용)', targetFromSettings면 '옛 기록은 지금 목표로 판정' 표시 필요. summaryText는 n<6일 때 비율 null을 받게 됨. dev fixture · 웹 테스트 객체에 새 필드만 채움. npm test 917 통과, typecheck · build 통과, backtest 도착 24.5% · 수령 19.4% 그대로(합격선 그대로, 도착 기준 초과 지속). 편차 5건 spec-deviation 기록, prepare.py 실행(위험 경로 3개)."
     },
     {
       "step": 4,

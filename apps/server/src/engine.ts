@@ -579,6 +579,7 @@ export class Engine extends EventEmitter {
   /**
    * 최근 24시간의 예측 · 실제 기록을 읽어 정확도를 다시 계산한다 (10분마다, 설정이 바뀌었을 때).
    * 결과는 다음 스냅샷부터 `forecast.accuracy`에 실린다. 읽지 못하면 직전 값을 그대로 둔다.
+   * 정체 판정은 예측 기록에 남은 그때의 목표 대기로 하고, 지금 설정값은 그 값이 없는 옛 기록에만 쓴다 (결정 #50).
    */
   async refreshAccuracy(now: number): Promise<void> {
     const h = this.cfg.history;

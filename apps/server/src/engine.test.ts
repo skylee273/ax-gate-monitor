@@ -340,7 +340,7 @@ describe('Engine — 이력 기록', () => {
     );
     const t1e = snap.forecast!.gates.find((g) => g.gate === 'T1E')!;
     expect(fc[0]).toEqual({
-      kind: 'forecast', t, gate: 'T1E', bucketStart: at('16:30'), counters: t1e.counters,
+      kind: 'forecast', t, gate: 'T1E', bucketStart: at('16:30'), counters: t1e.counters, targetWaitMin: snap.forecast!.targetWaitMin,
       arrivals: t1e.today[2]!.arrivals, pickups: t1e.today[2]!.pickups, waitMin: t1e.today[2]!.waitMin, requiredCounters: t1e.today[2]!.requiredCounters,
     });
     expect(fc[1]).toMatchObject({ gate: 'T1E', bucketStart: at('17:30'), pickups: t1e.today[4]!.pickups });
@@ -369,12 +369,16 @@ describe('Engine — 이력 기록', () => {
 
   it('이력에서 최근 24시간 정확도를 계산해 예측에 싣고, 비교한 구간이 6개 미만이면 null(집계 중)이다', async () => {
     const S = Date.parse('2026-12-14T12:00:00+09:00');
-    /** 구간 i(30분 간격): 1시간 전 예측 도착 10건 · 실제 12건. 구간 0만 정체 예고(25분) · 실제 평균 14분 */
+    /**
+     * 구간 i(30분 간격): 1시간 전 예측 도착 10건 · 실제 12건. 구간 0만 정체 예고(25분) · 실제 평균 24분.
+     * 결정 #25로 실제 초과도 목표 × 2(20분) 기준이라 구간 0의 실제 평균을 14 → 24분으로 바꿨다 (판정은 그대로 적중).
+     * 기록에 목표 대기가 없는 옛 형식이라 지금 설정(10분)으로 판정한다 (결정 #50)
+     */
     const pair = (i: number): HistoryRecord[] => {
       const bucketStart = S + i * 30 * MIN;
       return [
         { kind: 'forecast', t: bucketStart - 60 * MIN, gate: 'T1E', bucketStart, arrivals: 10, pickups: 9, waitMin: i === 0 ? 25 : 3, requiredCounters: 4, counters: 4 },
-        { kind: 'actual', t: bucketStart + 30 * MIN, gate: 'T1E', bucketStart, arrivals: 12, delivered: 9, avgWaitMin: i === 0 ? 14 : 4 },
+        { kind: 'actual', t: bucketStart + 30 * MIN, gate: 'T1E', bucketStart, arrivals: 12, delivered: 9, avgWaitMin: i === 0 ? 24 : 4 },
       ];
     };
     let stored: HistoryRecord[] = [0, 1, 2, 3, 4].flatMap(pair);
@@ -413,7 +417,7 @@ describe('Engine — 이력 기록', () => {
     // 도착: 구간마다 |10 − 12| = 2 → 12/72. 정체 예고 1건 중 1건 적중
     expect(a.n).toBe(6);
     expect(a.arrivalsWape.h1).toBeCloseTo(12 / 72, 10);
-    expect(a).toMatchObject({ arrivalsWape: { h2: null }, jamForecast: 1, jamHit: 1, jamPrecision: 1, jamRecall: 1 });
+    expect(a).toMatchObject({ arrivalsWape: { h2: null }, jamForecast: 1, jamHit: 1, jamPrecision: 1, jamRecall: 1, nH1: 6, nH2: 0, targetFromSettings: true });
     expect(Date.parse(a.to) - Date.parse(a.from)).toBe(24 * 60 * MIN);
   });
 

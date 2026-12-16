@@ -58,7 +58,8 @@ describe('gapText', () => {
 
 describe('summaryAccuracyText', () => {
   const acc = (over: Partial<AccuracySummary> = {}): AccuracySummary => ({
-    n: 184, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75, from: iso('00:00'), to: iso('23:59'), ...over,
+    n: 184, nH1: 184, nH2: 180, minBuckets: 6, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75,
+    actualProxy: 'goods-dwell', targetFromSettings: false, from: iso('00:00'), to: iso('23:59'), spanFrom: iso('00:00'), spanTo: iso('23:30'), ...over,
   });
 
   it('서버 값을 그대로 옮기고 비교 구간 수를 함께 적는다', () => {

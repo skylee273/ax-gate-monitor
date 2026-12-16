@@ -8,7 +8,7 @@
  */
 import type { FastifyInstance } from 'fastify';
 import { CLUSTERS, formatDbTime, kstDayStart, kstHour, parseDbTime, toIsoKst, type ClusterId, type DailySummary } from '@ax/shared';
-import { summarizeAccuracy } from './forecast/accuracy.js';
+import { summarizeAccuracy, withMinBuckets } from './forecast/accuracy.js';
 import { clustersSlot, HISTORY_CLUSTERS_EVERY_MIN, type HistoryRecord } from './history.js';
 
 const MIN = 60_000;
@@ -30,7 +30,9 @@ export function isHistoryDay(s: string): boolean {
  * `records`에는 다른 날짜 기록이 섞여 있어도 된다: 구간 기록 · 헤드라인은 기록 시각(t)이 그날(KST)인 것만,
  * 정확도는 예측 구간의 시작이 그날인 것만 쓴다 (새벽 구간의 예측은 전날에, 밤 구간의 실제 값은 다음 날에 기록되므로
  * 정확도까지 제대로 내려면 앞뒤 하루의 기록을 함께 넘긴다).
- * `targetWaitMin`은 정체 예고 적중을 판정하는 목표 대기시간(분, Settings)이다.
+ * 정체 예고 적중은 예측 기록에 남은 그때의 목표 대기로 판정한다 (결정 #50). `targetWaitMin`(지금 설정, 분)은
+ * 그 값이 없는 옛 기록에만 쓰고, 그랬으면 `accuracy.targetFromSettings`가 true다.
+ * 비교 구간이 6개(스냅샷과 같은 최소 표본) 미만이면 비율은 null이고 표본 수만 준다 (결정 #58).
  */
 export function buildDailySummary(date: string, records: HistoryRecord[], names: Record<ClusterId, string>, targetWaitMin: number): DailySummary {
   const dayStart = parseDbTime(date);
@@ -93,7 +95,7 @@ export function buildDailySummary(date: string, records: HistoryRecord[], names:
     headlines.push({ at: toIsoKst(r.t), text: r.headline });
   }
 
-  const accuracy = summarizeAccuracy(records, targetWaitMin, dayStart, dayEnd - 1);
+  const accuracy = withMinBuckets(summarizeAccuracy(records, targetWaitMin, dayStart, dayEnd - 1));
 
   // 합계는 여기 한 곳에서만 낸다 (화면은 다시 더하지 않는다)
   const totals = {
@@ -112,7 +114,7 @@ export interface SummaryRouteDeps {
   };
   /** 현재 시각 (시뮬레이터 · Gateway 시각 기준, epoch ms). date가 없을 때의 "오늘"을 정한다 */
   now: () => number;
-  /** 목표 대기시간(분, Settings). 지난 날짜의 요약에도 지금 설정값을 쓴다 */
+  /** 목표 대기시간(분, Settings). 정확도 판정은 기록에 남은 그때 값을 쓰고, 그 값이 없는 옛 기록에만 지금 설정값을 쓴다 */
   targetWaitMin: () => number;
 }
 

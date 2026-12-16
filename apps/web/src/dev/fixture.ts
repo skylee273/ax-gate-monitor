@@ -129,8 +129,11 @@ function makeForecast(asOfMs: number, s: Snapshot['settings']): Forecast {
     }),
     // 데모 값: 최근 24시간 비교 결과 (서버에서는 이력 파일에서 계산한다)
     accuracy: {
-      n: 184, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75, jamForecast: 7, jamHit: 6,
+      n: 184, nH1: 180, nH2: 176, minBuckets: 6, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75, jamForecast: 7, jamHit: 6,
+      actualProxy: 'goods-dwell', targetFromSettings: false,
       from: toIsoKst(asOfMs - 24 * 3600_000), to: toIsoKst(asOfMs),
+      // 실제 비교된 기간: 데모라 조회 범위 안 30분 경계로 맞춰 넣는다 (서버는 비교된 첫 구간 시작 ~ 마지막 구간 끝)
+      spanFrom: toIsoKst(Math.ceil((asOfMs - 23 * 3600_000) / 1_800_000) * 1_800_000), spanTo: toIsoKst(Math.floor(asOfMs / 1_800_000) * 1_800_000),
     },
   };
 }
@@ -412,8 +415,10 @@ export function fixtureSummary(date?: string): DailySummary | null {
     },
     headlines: d.headlines.map(([hm, text]) => ({ at: iso(hm), text })),
     accuracy: d.accuracy && {
-      n: d.accuracy[0], arrivalsWape: { h1: d.accuracy[1], h2: null }, jamPrecision: d.accuracy[2], jamRecall: d.accuracy[3],
-      from: iso('00:00'), to: `${ymd}T23:59:59+09:00`,
+      n: d.accuracy[0], nH1: d.accuracy[0], nH2: 0, minBuckets: 6,
+      arrivalsWape: { h1: d.accuracy[1], h2: null }, jamPrecision: d.accuracy[2], jamRecall: d.accuracy[3],
+      actualProxy: 'goods-dwell' as const, targetFromSettings: false,
+      from: iso('00:00'), to: `${ymd}T23:59:59+09:00`, spanFrom: iso('06:00'), spanTo: iso('22:00'),
     },
     gapMin: d.gapMin,
   };

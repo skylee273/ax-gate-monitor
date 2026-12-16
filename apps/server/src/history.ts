@@ -11,8 +11,11 @@ import { formatDbTime, kstDayStart, type ClusterId, type GateCode, type Level, t
 export type HistoryRecord =
   /** 구간별 현황 요약 (10분마다) */
   | { kind: 'clusters'; t: number; items: { id: ClusterId; count: number; avgDwellMin: number; ratio: number; level: Level; voc1h: number }[] }
-  /** t 시점에 낸 예측 (추정값) */
-  | { kind: 'forecast'; t: number; gate: GateCode; bucketStart: number; arrivals: number; pickups: number; waitMin: number; requiredCounters: number; counters: number }
+  /**
+   * t 시점에 낸 예측 (추정값). targetWaitMin은 그때의 목표 대기(분, Settings) — 정확도의 정체 판정은 이 값으로 한다 (결정 #50).
+   * 이 필드가 생기기 전의 옛 기록에는 없다 (읽을 때 지금 설정으로 본다)
+   */
+  | { kind: 'forecast'; t: number; gate: GateCode; bucketStart: number; arrivals: number; pickups: number; waitMin: number; requiredCounters: number; counters: number; targetWaitMin?: number }
   /** 구간이 끝난 뒤의 실제 값 */
   | { kind: 'actual'; t: number; gate: GateCode; bucketStart: number; arrivals: number; delivered: number; avgWaitMin: number | null }
   /** 새로 만들어진 인사이트의 머리 문장 */
