@@ -134,6 +134,21 @@ describe('Engine — 시뮬레이터(mock) 모드', () => {
     expect(engine.store.bills.size).toBe(10);
   });
 
+  it('이력 정리(prune)는 시뮬레이터 날짜가 아니라 서버 시계 날짜를 기준으로 한다 (미래 날짜를 적용해도 이력을 지우지 않는다)', async () => {
+    const prunes: number[] = [];
+    const history: Pick<HistoryStore, 'append' | 'prune'> = { append: async () => {}, prune: async (now) => (prunes.push(now), 0) };
+    for (const day of ['20991231', DAY_A]) {
+      const m = makeEngine(stateA({ day }), { history });
+      engine = m.engine;
+      await engine.start();
+      await vi.waitFor(() => expect(prunes.length).toBeGreaterThan(0));
+      const wallDay = formatDbTime(kstDayStart(Date.now()), 8);
+      expect(formatDbTime(kstDayStart(prunes.at(-1)!), 8)).toBe(wallDay);
+      engine.stop();
+      prunes.length = 0;
+    }
+  });
+
   it('BACKFILL_FROM이 있으면 그 값을 쓴다 (mock 모드여도)', async () => {
     const m = makeEngine(stateA(), { backfillFrom: '20250301120000000' });
     engine = m.engine;

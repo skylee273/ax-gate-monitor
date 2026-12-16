@@ -465,11 +465,14 @@ export class Engine extends EventEmitter {
       this.accuracySlot = accuracySlot;
       void this.refreshAccuracy(now);
     }
-    const day = formatDbTime(now, 8);
+    // 이력 정리 기준 시각: 시뮬레이터(mock)는 서버 시계. 화면에서 먼 미래 날짜를 적용해도 그날을 "오늘"로 보고
+    // 쌓인 이력을 지우지 않게 한다 (사용자 결정, 2026-12-16). 실제 Gateway는 Gateway 시각 그대로.
+    const pruneAt = this.cfg.mode === 'mock' ? Date.now() : now;
+    const day = formatDbTime(pruneAt, 8);
     if (day !== this.historyPrunedDay) {
       this.historyPrunedDay = day;
       const keepDays = this.cfg.historyKeepDays ?? DEFAULT_HISTORY_KEEP_DAYS;
-      void Promise.resolve().then(() => h.prune(now, keepDays)).then((n) => {
+      void Promise.resolve().then(() => h.prune(pruneAt, keepDays)).then((n) => {
         if (n > 0) console.log(`[history] ${keepDays}일보다 오래된 이력 파일 ${n}개 삭제`);
       }).catch((e) => {
         console.warn('[history] 오래된 이력 정리 실패 (수집은 계속):', e instanceof Error ? e.message : e);
