@@ -359,6 +359,114 @@ describe('여러 날 이어 가기 (days > 1)', () => {
   });
 });
 
+describe('만든 날 보관: 어제 · 오늘 · 내일만 (days > 1)', () => {
+  const SEC = 1000;
+  const multi = (patch: Partial<SimConfig>): SimConfig => ({ ...structuredClone(FIXED), seed: 1234, days: 2, ...patch });
+  type App = ReturnType<typeof createApp>;
+  const get = async (app: App, url: string) => (await app.inject({ method: 'GET', url })).json();
+  async function drain<T>(app: App, path: string, start: string, extra = '') {
+    const items: T[] = [];
+    let q = start;
+    for (;;) {
+      const p = await get(app, `${path}?${q}&limit=1000${extra}`);
+      items.push(...(p.items as T[]));
+      q = `cursor=${p.nextCursor}`;
+      if (!p.hasMore) return { items, cursor: p.nextCursor as string };
+    }
+  }
+  /** 로그를 모으는 앱 */
+  function setupLog(config: SimConfig) {
+    let now = REAL0;
+    const logs: string[] = [];
+    const app = createApp({ config, configFile: null, clock: () => now, warn: silent, log: (m) => logs.push(m) });
+    apps.push(app);
+    return { app, logs, advance: (ms: number) => (now += ms) };
+  }
+  const evKey = (r: B00101HRow) => `${r.CHG_HIST_TM}|${r.BILL_NO}`;
+
+  it('days 3 · 1440배 · 23:50 시작 → 날 2(12-16)에 들어서면 날 0(12-14)을 버리고, 날 1 0시 이후(전날 자정 넘은 행 포함)는 그대로 준다', async () => {
+    const { app, logs, advance } = setupLog(multi({ days: 3, speed: 1440, start: '23:50' }));
+    const ev0 = await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', 'from=2026121423000000');
+    const voc0 = await drain<VocRow>(app, '/v1/voc', 'from=20261214200000');
+    advance(30 * SEC); // 12-15 11:50 → 날 0 · 1 보관 (어제 · 오늘)
+    const info1 = await get(app, '/_sim/info');
+    expect(info1.dayIndex).toBe(1);
+    expect((await app.inject({ method: 'GET', url: '/v1/bond/bill-loc-hist?from=2026121423000000&limit=10' })).statusCode).toBe(200);
+    // 날 1 0시~06시 (날 0의 자정 넘은 행 포함)를 버리기 전에 받아 둔다
+    const early = (rows: B00101HRow[]) => rows.map(evKey).filter((k) => k < '2026121506');
+    const before = early((await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', 'from=2026121500000000')).items);
+    expect(before.some((k) => k.includes('|B261214'))).toBe(true);
+    expect(logs.some((m) => m.includes('버림'))).toBe(false);
+
+    advance(60 * SEC); // +24시간 → 12-16 11:50, 날 2 (마지막 날)
+    const info2 = await get(app, '/_sim/info');
+    expect([info2.dayIndex, info2.day, info2.generation]).toEqual([2, '20261216', 1]);
+    expect(logs.filter((m) => m.includes('버림')).length).toBe(1);
+    // totals는 만든 날 전체(버린 날 포함) 합계 — 줄지 않는다
+    expect(info2.totals.bills).toBeGreaterThan(info1.totals.bills);
+
+    // 버린 범위 from · cursor → 400 (빈 페이지로 조용히 넘기지 않는다)
+    for (const url of [
+      '/v1/bond/bill-loc-hist?from=2026121423000000',
+      `/v1/bond/bill-loc-hist?cursor=${ev0.cursor}`,
+      '/v1/voc?from=20261214200000',
+      `/v1/voc?cursor=${voc0.cursor}`,
+      '/v1/bond/bill-loc-hist?from=2026121423000000&profile=normal',
+    ]) {
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode, url).toBe(400);
+      expect(res.json().code).toBe('BAD_REQUEST');
+      expect(res.json().message).toMatch(/버린/);
+      expect(res.json().message).toContain('20261215');
+    }
+
+    // 보관한 날 0시(12-15 00:00) 이후는 버리기 전과 같다 — 날 0의 자정 넘은 행도 남는다
+    const after = early((await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', 'from=2026121500000000')).items);
+    expect(after).toEqual(before);
+    const vocs = await drain<VocRow>(app, '/v1/voc', 'from=20261215000000');
+    expect(vocs.items.length).toBeGreaterThan(0);
+    expect(vocs.items.every((r) => r.RCPT_DTTM >= '20261215')).toBe(true);
+
+    // 헤더: 날 0 빌 중 날 1에 행이 남은 빌은 찾고, 날 1 빌도 찾는다
+    const spillBill = before.find((k) => k.includes('|B261214'))!.split('|')[1];
+    const day1Bill = before.find((k) => k.includes('|B261215'))?.split('|')[1]
+      ?? (await drain<B00101HRow>(app, '/v1/bond/bill-loc-hist', 'from=2026121510000000')).items.find((r) => r.BILL_NO.startsWith('B261215'))!.BILL_NO;
+    const hs = (await app.inject({ method: 'POST', url: '/v1/sales/bill-headers', payload: { billNos: [spillBill, day1Bill] } })).json();
+    expect(hs.map((h: { BILL_NO: string }) => h.BILL_NO)).toEqual([spillBill, day1Bill]);
+  });
+
+  it('여러 날을 한 번에 건너뛰면 그 사이 날은 만들지 않고, 버린 범위는 400', async () => {
+    const { app, logs, advance } = setupLog(multi({ days: 5, speed: 1440, start: '12:00' }));
+    advance(3 * 60 * SEC); // +3일 → 12-17 12:00, 날 3
+    const info = await get(app, '/_sim/info');
+    expect([info.dayIndex, info.day]).toEqual([3, '20261217']);
+    const made = logs.filter((m) => m.startsWith('[sim]') && / 날 \d+\/5 /.test(m)).map((m) => m.match(/ 날 (\d+)\/5 /)![1]);
+    // 날 0(기동) · 날 2(어제) · 날 3(오늘)만 만든다. 날 1은 건너뛴다
+    expect(made).toEqual(['1', '3', '4']);
+    expect((await app.inject({ method: 'GET', url: '/v1/bond/bill-loc-hist?from=2026121512000000' })).statusCode).toBe(400);
+    const ok = await app.inject({ method: 'GET', url: '/v1/bond/bill-loc-hist?from=2026121600000000&limit=5000' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().items.length).toBeGreaterThan(0);
+    expect(ok.json().items.every((r: B00101HRow) => r.CHG_HIST_TM >= '20261216')).toBe(true);
+  });
+
+  it('아직 버린 날이 없으면 시작일 이전 from도 200 (days 2)', async () => {
+    const { app } = setupLog(multi({ speed: 1440, start: '23:50' }));
+    const res = await app.inject({ method: 'GET', url: '/v1/bond/bill-loc-hist?from=2026121300000000&limit=10' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().items.length).toBe(10);
+  });
+
+  it('days 1은 그대로: 시작일 이전 from도 200, 버리는 로그 없음', async () => {
+    const { app, logs, advance } = setupLog({ ...structuredClone(FIXED), speed: 1440 });
+    advance(60 * MIN); // 기간 끝
+    const res = await app.inject({ method: 'GET', url: '/v1/bond/bill-loc-hist?from=2026121300000000&limit=10' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().items.length).toBe(10);
+    expect(logs.some((m) => m.includes('버림'))).toBe(false);
+  });
+});
+
 describe('환경변수 → 기동 설정', () => {
   it('SIM_DATE · SIM_START · SIM_SPEED를 기본값에 덮는다 (빈 값은 없음)', () => {
     expect(configFromEnv({}, silent)).toEqual(DEFAULT_SIM_CONFIG);

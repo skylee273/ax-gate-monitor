@@ -7,11 +7,15 @@
  *
  * 여러 날(config.days > 1): 시뮬레이터 시각이 자정을 넘으면 다음 날로 이어 간다.
  * - 날 i는 게으르게 만든다: 시뮬레이터 시각이 그날 0시 − LOOKAHEAD_MS(전날 22:00)를 지난 첫 요청에서 (simDayOptionsOf).
- *   만든 날은 기간 동안 보관한다(최대 days = 14일). 같은 세대 안에서 날을 덧붙이는 것은 한 요청 안에서 끝난다(await 없음).
+ *   같은 세대 안에서 날을 덧붙이고 버리는 것은 한 요청 안에서 끝난다(await 없음).
+ * - 보관은 어제 · 오늘 · 내일만: 진행 중인 날 순번 − 1 이상인 날만 남기고 그 전 날은 버린다 (하루 약 19MB × 배율이라
+ *   14일 · 최대 배율 9면 GB 단위). 서버는 첫 수집을 그날 06:00부터 하므로 어제(자정 넘은 행 · 헤더)까지면 된다.
+ *   흐름은 남긴 가장 이른 날 0시(keptFrom) 이후 행만 남긴다 — 버린 날의 자정 넘은 행도 그 시각 이후면 남고, 그 빌의 헤더도 남긴다.
+ *   한 번에 여러 날을 건너뛰면 그 사이 날은 만들지 않는다. keptFrom보다 이른 from · 커서로 오면 400 (빈 페이지로 넘기지 않는다).
  * - 이벤트 · VOC는 만든 날들을 시각 순으로 이어 붙인 하나의 흐름 → 키셋 커서가 날을 넘어 끊기지 않는다.
  *   아직 만들지 않은 날의 0시 이후 행은 주지 않는다(frontier) — 나중에 그 날을 만들어도 이미 지나간 커서 뒤에 끼어들지 않게.
  * - 날이 바뀌어도 generation은 그대로. 기간 끝(시작일 0시 + days일)에 이르면 시뮬레이터 시각이 거기서 멈춘다.
- * days = 1(기본)이면 날 0 하나뿐이고 frontier가 없어 지금과 같은 응답이다 (자정에 시각이 멈추는 것만 다르다).
+ * days = 1(기본)이면 날 0 하나뿐이고 frontier도 없고 버리지도 않아 지금과 같은 응답이다 (자정에 시각이 멈추는 것만 다르다).
  *
  * 시뮬레이터 전용(실제 Gateway에는 없음): profile=normal 쿼리 → 정체 시나리오가 없는 "평시" 하루 (운항 지연도 없음),
  * /_sim/info · /_sim/config.
@@ -75,9 +79,15 @@ interface SimState {
   day0: number;
   /** 기간 끝 = 시작일 0시 + days일. 시뮬레이터 시각은 여기서 멈춘다 */
   endMs: number;
-  /** 만든 날 (날 0부터 빠짐없이) */
+  /** 보관 중인 만든 날 (순번 오름차순, 비지 않음) */
   days: SimDay[];
   streams: Record<Profile, Stream>;
+  /** 버린 날이 있으면 남긴 가장 이른 날 0시 (흐름은 이 시각 이후 행만). 없으면 null */
+  keptFrom: number | null;
+  /** 버린 날의 빌 중 keptFrom 이후 행이 남은 빌의 헤더 (프로필별) */
+  carryHeaders: Record<Profile, Map<string, SaleBillHeader>>;
+  /** 만든 날 전체(버린 날 포함)의 실황 합계 */
+  built: { bills: number; events: number; voc: number };
   seedFor: (dayMs: number) => number;
   /** 적용 순간의 시뮬레이터 시각 (= day0 + config.start) */
   simAnchor: number;
@@ -176,6 +186,7 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
     };
     return {
       config, generation, appliedAt: now, day0, endMs: simDayOf(config, day0, day0).endMs, days: [d0], streams,
+      keptFrom: null, carryHeaders: { live: new Map(), normal: new Map() }, built: totalsOf([d0.live]),
       seedFor: simOptionsOf(config).seedFor, simAnchor: day0 + hmMs(config.start), realAnchor: now,
     };
   }
@@ -185,12 +196,61 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
   /** 시뮬레이터 시각 — 기간 끝에서 멈춘다 */
   const simNowOf = (s: SimState) => Math.min(s.simAnchor + (clock() - s.realAnchor) * s.config.speed, s.endMs);
 
-  /** 시뮬레이터 시각 + LOOKAHEAD_MS까지의 날(기간 안)을 만들어 덧붙인다. 요청마다 처음에 부른다 */
+  const lastIndexOf = (s: SimState) => s.days[s.days.length - 1].index;
+
+  /** 진행 중인 날 순번 − 1보다 이른 날을 버리고, 흐름을 keptFrom 이후로 자른다 (days > 1만) */
+  function pruneDays(s: SimState, keepFrom: number): void {
+    if (s.config.days <= 1 || keepFrom <= 0) return;
+    const keptFrom = s.day0 + keepFrom * DAY_MS;
+    if (s.keptFrom !== null && s.keptFrom >= keptFrom) return;
+    const dropped = s.days.filter((d) => d.index < keepFrom);
+    s.days = s.days.filter((d) => d.index >= keepFrom);
+    const firstAt = <T,>(rows: Row<T>[]) => {
+      let lo = 0, hi = rows.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (rows[mid].t < keptFrom) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    for (const p of ['live', 'normal'] as const) {
+      const st = s.streams[p];
+      s.streams[p] = { events: st.events.slice(firstAt(st.events)), vocs: st.vocs.slice(firstAt(st.vocs)) };
+      // 자정 넘은 행은 다음 날 몇 시간 안에 끝나므로 이번에 버린 날만 본다 (그 전 carry는 이미 keptFrom 전)
+      const carry = new Map<string, SaleBillHeader>();
+      for (const d of dropped) {
+        for (const e of d[p].events) {
+          if (e.t < keptFrom || carry.has(e.row.BILL_NO)) continue;
+          const h = d[p].headers.get(e.row.BILL_NO);
+          if (h) carry.set(e.row.BILL_NO, h);
+        }
+      }
+      s.carryHeaders[p] = carry;
+    }
+    s.keptFrom = keptFrom;
+    if (dropped.length) {
+      log(
+        `[sim] #${s.generation} 날 ${dropped.map((d) => d.index + 1).join(',')} 버림 — 보관: ${formatDbTime(keptFrom, 8)} 0시 이후 ` +
+          `(남은 날 ${s.days.length}개, 넘겨 둔 헤더 ${s.carryHeaders.live.size}건)`,
+      );
+    }
+  }
+
+  /**
+   * 시뮬레이터 시각 + LOOKAHEAD_MS까지의 날(기간 안)을 만들어 덧붙이고, 어제보다 이른 날을 버린다. 요청마다 처음에 부른다.
+   * 먼저 버리고 나서 만든다 — 한 번에 여러 날을 건너뛰면 버릴 날은 만들지 않는다.
+   */
   function ensureDays(s: SimState): SimState {
     const want = Math.min(s.config.days - 1, simDayOf(s.config, simNowOf(s) + LOOKAHEAD_MS, s.day0).index);
-    while (s.days.length - 1 < want) {
-      const d = makeDay(s.config, s.generation, s.day0, s.days.length);
+    const keepFrom = Math.min(s.config.days - 1, simDayOf(s.config, simNowOf(s), s.day0).index) - 1;
+    const next = Math.max(lastIndexOf(s) + 1, keepFrom);
+    pruneDays(s, keepFrom); // 다 버려 days가 비는 것은 keepFrom > 마지막 날일 때뿐 — 그때 next = keepFrom ≤ want라 아래에서 다시 채운다
+    for (let i = next; i <= want; i++) {
+      const d = makeDay(s.config, s.generation, s.day0, i);
       s.days.push(d);
+      const t = totalsOf([d.live]);
+      s.built = { bills: s.built.bills + t.bills, events: s.built.events + t.events, voc: s.built.voc + t.voc };
       for (const p of ['live', 'normal'] as const) {
         s.streams[p] = {
           events: mergeRows(s.streams[p].events, d[p].events, (r) => r.BILL_NO),
@@ -204,21 +264,21 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
   const current = () => ensureDays(state);
 
   /** 아직 만들지 않은 첫 날의 0시 직전(행은 이 시각까지). 다 만들었으면 Infinity */
-  const frontierOf = (s: SimState) => (s.days.length < s.config.days ? s.day0 + s.days.length * DAY_MS - 1 : Infinity);
+  const frontierOf = (s: SimState) => (lastIndexOf(s) + 1 < s.config.days ? s.day0 + (lastIndexOf(s) + 1) * DAY_MS - 1 : Infinity);
 
   /** 진행 중인 날 (기간 끝이면 마지막 날) */
   const todayOf = (s: SimState) => {
     const r = simDayOf(s.config, simNowOf(s), s.day0);
     const index = Math.min(r.index, s.config.days - 1);
-    return { index, ended: r.ended, day: s.days[index] ?? s.days[s.days.length - 1] };
+    return { index, ended: r.ended, day: s.days.find((d) => d.index === index) ?? s.days[s.days.length - 1] };
   };
 
-  /** 여러 날 필드: dayIndex · days · ended · day(진행 중인 날) · totals(만든 날 합계, 실황) · today(진행 중인 날, 실황) */
+  /** 여러 날 필드: dayIndex · days · ended · day(진행 중인 날) · totals(만든 날 전체 합계, 버린 날 포함, 실황) · today(진행 중인 날, 실황) */
   const dayFields = (s: SimState) => {
     const t = todayOf(s);
     return {
       day: formatDbTime(t.day.dayMs, 8), dayIndex: t.index, days: s.config.days, ended: t.ended,
-      totals: totalsOf(s.days.map((d) => d.live)), today: totalsOf([t.day.live]),
+      totals: s.built, today: totalsOf([t.day.live]),
     };
   };
 
@@ -257,6 +317,17 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
     if (q.cursor) after = dec<[string, string]>(q.cursor);
     else if (q.from) fromKey = q.from;
     else throw Object.assign(new Error('from 또는 cursor가 필요합니다'), { statusCode: 400 });
+    // 버린 범위: 남긴 가장 이른 날 0시보다 이른 키 (요청 값에 빌번호가 섞일 수 있어 메시지에 넣지 않는다)
+    const startKey = after ? after[0] : fromKey!;
+    if (s.keptFrom !== null && startKey < formatDbTime(s.keptFrom, 16).slice(0, startKey.length)) {
+      throw Object.assign(
+        new Error(
+          `요청한 범위는 이미 버린 날입니다 — Mock Gateway는 어제 · 오늘 · 내일만 보관합니다. ` +
+            `${formatDbTime(s.keptFrom, 8)} 0시 이후부터 다시 받으세요`,
+        ),
+        { statusCode: 400 },
+      );
+    }
 
     // 이진 탐색으로 시작 위치
     let lo = 0, hi = rows.length;
@@ -286,7 +357,7 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
     return keyset(s, s.streams[profileOf(req.query)].events, (r) => [r.CHG_HIST_TM, r.BILL_NO], req.query, horizon(s, req.query));
   });
 
-  /** 헤더: 만든 날 모두에서 찾는다 */
+  /** 헤더: 보관 중인 날과, 버린 날 중 남은 행이 있는 빌에서 찾는다 */
   app.post<{ Body: { billNos: string[] }; Querystring: { profile?: string } }>('/v1/sales/bill-headers', async (req) => {
     const s = current();
     const nos = (req.body?.billNos ?? []).slice(0, 500);
@@ -296,7 +367,7 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
         const h = d[p].headers.get(n);
         if (h) return h;
       }
-      return undefined;
+      return s.carryHeaders[p].get(n);
     };
     return nos.map(find).filter(Boolean);
   });
@@ -307,8 +378,8 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
   });
 
   /**
-   * 운항 정보: 하루 전체, 페이지 없음. 만든 날은 그날 시뮬레이션 운항편,
-   * 기간 안의 아직 만들지 않은 날은 그날 시드(simDayOptionsOf)의 스케줄(만든 뒤와 같은 편 목록),
+   * 운항 정보: 하루 전체, 페이지 없음. 보관 중인 날은 그날 시뮬레이션 운항편,
+   * 기간 안의 보관하지 않은 날(아직 만들지 않았거나 버린 날)은 그날 시드(simDayOptionsOf)의 스케줄(같은 편 목록),
    * 기간 밖 날짜는 설정 시드(없으면 날짜 시드) · 지연 비율의 스케줄
    */
   app.get<{ Querystring: { date?: string; profile?: string } }>('/v1/flights', async (req): Promise<FlightRow[]> => {
