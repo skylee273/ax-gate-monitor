@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '@ax/shared';
-import { fromForm, toForm } from './SettingsDrawer';
+import { fromForm, leadShapeText, toForm } from './SettingsDrawer';
 
 const base: Settings = structuredClone(DEFAULT_SETTINGS);
 
@@ -137,5 +137,22 @@ describe('설정 폼 — 기존 항목 범위는 서버 검증(SETTINGS_RANGE)�
     const r = fromForm(f, base);
     expect(typeof r).toBe('string');
     expect(r as string).toContain(text);
+  });
+});
+
+describe('leadShapeText — 선행시간 기본 분포 설명 (결정 #34)', () => {
+  it('꼭짓점 N분 전, N − 2×퍼짐 ~ N + 2×퍼짐분 전 삼각 분포', () => {
+    // 100 − 2×30 = 40, 100 + 2×30 = 160
+    expect(leadShapeText('100', '30')).toBe('꼭짓점 100분 전, 40~160분 전 삼각 분포');
+    // 120 ± 2×12.5 = 95~145
+    expect(leadShapeText('120', '12.5')).toBe('꼭짓점 120분 전, 95~145분 전 삼각 분포');
+  });
+  it('0분 아래로 내려가면 0분에서 자른다 (서버 pickup.ts도 잘라 낸다)', () => {
+    // 50 − 60 = −10 → 0, 50 + 60 = 110
+    expect(leadShapeText('50', '30')).toBe('꼭짓점 50분 전, 0~110분 전 삼각 분포 (0분 아래는 잘라 냄)');
+  });
+  it('숫자가 아니면 null', () => {
+    expect(leadShapeText('', '30')).toBeNull();
+    expect(leadShapeText('100', 'abc')).toBeNull();
   });
 });

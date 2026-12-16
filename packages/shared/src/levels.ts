@@ -23,7 +23,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   /** 고객 대기시간 목표(분) — 임시값 */
   targetWaitMin: 10,
-  /** 선행시간 기본값(분): 출국 약 100분 전 ± 30분 — 임시값 */
+  /** 선행시간 기본값(분): 꼭짓점 100분 전, 100−2×30 ~ 100+2×30 = 40~160분 전 삼각 분포 (forecast/pickup.ts, 0분 아래는 잘라 냄) — 임시값 */
   pickupLead: { medianMin: 100, spreadMin: 30 },
   /** 원패킹 분할 분석: 비교에 필요한 집단별 최소 고객 수 · 늦은 빌 1건을 다시 합치는 시간(분) — 임시값 (현장 확인 전) */
   onePack: { minSample: 30, mergeMinPerBill: 4 },

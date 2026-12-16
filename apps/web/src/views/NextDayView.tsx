@@ -2,11 +2,14 @@ import { Fragment } from 'react';
 import { GATES, type Snapshot } from '@ax/shared';
 import { cx, timeHm } from '../format';
 import { LV } from '../theme';
-import { counterGap, knownShareText, nextDayDateText, nextDayRows, nextDaySummary } from './forecastText';
+import { STALE_FORECAST_NOTE } from '../components/staleBanner';
+import { counterGap, knownShareText, nextDayDateText, nextDayRows, nextDayStale, nextDaySummary } from './forecastText';
 
 /** 건수 기댓값: 소수 첫째 자리까지 (인도장 예측 화면과 같은 규칙) */
 const cnt = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
 const hh = (h: number) => `${String(h).padStart(2, '0')}시`;
+/** 물량이 없는 칸 · 값 (결정 #31) */
+const NONE = '—';
 
 /**
  * 다음 날 계획 화면 (전날에 다음 날 근무를 짤 때 쓴다, 인쇄 가능).
@@ -25,8 +28,10 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
   const share = knownShareText(f.tomorrow.knownShare);
   const rows = nextDayRows(f.gates);
   const warn = LV.warn;
+  // 결정 #38: 인도장 예측 탭과 같은 흐림 · 문구 (수집 이상 중 오래된 자료로 낸 예측)
+  const stale = nextDayStale(f.gates);
   return (
-    <div className="full fc nd">
+    <div className={cx('full fc nd', stale && 'stale')}>
       <div className="hd">
         <div className="nd-head">
           <h2 className="view-title">다음 날 계획 · {nextDayDateText(f.tomorrow.date)}</h2>
@@ -38,6 +43,7 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
       <p className="nd-note">
         {share.note} {timeHm(f.generatedAt)} 기준 · 목표 대기 {f.targetWaitMin}분 · 건수와 권고 창구 수는 모두 추정값입니다.
       </p>
+      {stale && <p className="fc-rec-stale">{STALE_FORECAST_NOTE}</p>}
 
       <section className="card nd-card">
         <div className="hd">
@@ -79,10 +85,10 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
                       const gap = counterGap(c.required, g.counters);
                       return (
                         <Fragment key={g.gate}>
-                          <td>{cnt(c.pickups)}</td>
+                          <td>{c.none ? NONE : cnt(c.pickups)}</td>
                           <td className={cx(c.over && 'nd-over')} style={c.over ? { background: warn.bg, color: warn.tc } : undefined}>
-                            {c.required}
-                            {gap && <small>{gap}</small>}
+                            {c.none ? NONE : c.required}
+                            {!c.none && gap && <small>{gap}</small>}
                           </td>
                         </Fragment>
                       );
@@ -93,6 +99,7 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
             </table>
           </div>
         )}
+        <p className="sub fc-foot">60분 칸 기준 · 권고 창구 수는 그 시간부터 늘렸을 때의 값(앞 시간에서 넘어온 줄 포함)입니다. 물량이 없는 칸은 {NONE}.</p>
       </section>
 
       <section className="card nd-card">
@@ -105,6 +112,8 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
               <th scope="col">가장 바쁜 시간대</th>
               <th scope="col">그때 수령 예상 <small>건</small></th>
               <th scope="col">그때 권고 창구 <small>개</small></th>
+              <th scope="col">권고 창구가 가장 큰 시간</th>
+              <th scope="col">그 권고 창구 <small>개</small></th>
               <th scope="col">현재 창구 <small>개</small></th>
             </tr>
           </thead>
@@ -112,16 +121,19 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
             {f.gates.map((g) => {
               const s = nextDaySummary(g);
               const peak = s.peakHour == null ? null : g.tomorrow.find((h) => h.hour === s.peakHour);
-              const over = s.peakRequired > g.counters;
+              // 결정 #29: 부족 표시는 하루 중 최대 부족(권고 창구가 가장 큰 시간) 기준
+              const over = s.shortBy > 0;
               return (
                 <tr key={g.gate}>
                   <th scope="row">{GATES[g.gate]}</th>
                   <td>{cnt(s.total)}</td>
                   <td>{s.peakHour == null ? '–' : hh(s.peakHour)}</td>
                   <td>{peak ? cnt(peak.pickups) : '–'}</td>
+                  <td>{s.peakHour == null ? '–' : s.peakRequired}</td>
+                  <td>{s.maxHour == null ? '–' : hh(s.maxHour)}</td>
                   <td className={cx(over && 'nd-over')} style={over ? { background: warn.bg, color: warn.tc } : undefined}>
-                    {s.peakHour == null ? '–' : s.peakRequired}
-                    {over && <small>{counterGap(s.peakRequired, g.counters)}</small>}
+                    {s.maxHour == null ? '–' : s.maxRequired}
+                    {over && <small>+{s.shortBy}</small>}
                   </td>
                   <td>{g.counters}</td>
                 </tr>
@@ -130,7 +142,7 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
           </tbody>
         </table>
         <p className="sub fc-foot">
-          가장 바쁜 시간대는 수령 예상 건수가 가장 많은 시간입니다. 요일 · 계절 차이는 반영하지 않았고, 심야 시간대는 자정을 넘겨 출발하는 편의 수요가 빠져 실제보다 적게 나올 수 있습니다.
+          가장 바쁜 시간대는 수령 예상 건수가 가장 많은 시간이고, 앞 시간에서 넘어온 줄 때문에 권고 창구가 가장 큰 시간과 다를 수 있습니다. +N은 하루 중 최대 부족입니다. 요일 · 계절 차이는 반영하지 않았고, 심야 시간대는 자정을 넘겨 출발하는 편의 수요가 빠져 실제보다 적게 나올 수 있습니다.
         </p>
       </section>
     </div>

@@ -151,6 +151,8 @@ button { font-family: var(--sans); }
 .nd-share { font-size: 13px; font-weight: 600; color: var(--text2); }
 .nd-note { margin: 0; font-size: 12px; color: var(--text2); line-height: 1.5; }
 .nd-card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; }
+/* 결정 #38: 수집 이상 중 오래된 자료로 낸 예측이면 인도장 예측 탭의 권고처럼 흐리게 */
+.nd.stale .nd-tbl tbody, .nd.stale .nd-sum tbody { opacity: 0.4; }
 .nd-key { display: inline-flex; align-items: center; gap: 6px; }
 .nd-key b { color: var(--text); }
 .nd-sw { width: 12px; height: 10px; border-radius: 2px; display: inline-block; }

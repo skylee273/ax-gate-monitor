@@ -3,7 +3,7 @@ import { cx, timeHm } from '../format';
 import { C, LV } from '../theme';
 import { STALE_FORECAST_NOTE } from '../components/staleBanner';
 import { ForecastEvidence } from './ForecastEvidence';
-import { accuracyText, counterGap, horizonText, longestWait, pickGate, recommendation, waitBasisText } from './forecastText';
+import { accuracyText, bucketHeads, counterGap, firstBucketNote, horizonText, longestWait, nowQueueText, pickGate, recommendation, targetText, waitBasisText } from './forecastText';
 import { toHash, useRoute } from './route';
 
 /** 건수 기댓값: 소수 첫째 자리까지 */
@@ -21,9 +21,14 @@ function GateCard({ g, on }: { g: GateForecast; on: boolean }) {
         <span className="fc-gate-nm">{GATES[g.gate]}</span>
         <span className="badge" style={{ background: lv.bg, color: lv.tc }}>{lv.t} 예상</span>
       </span>
+      {/* 결정 #24: 지금 기다리는 고객을 창구 앞 줄과 물건 기다리는 고객으로 나눈다 (대기열 계산의 시작값은 창구 앞 줄) */}
       <span className="fc-gate-kv">
-        <span className="l">지금 대기 (추정)</span>
-        <span className="v mono">{cnt(g.backlogNow)}<small>건</small></span>
+        <span className="l">창구 앞 줄 (추정)</span>
+        <span className="v mono">{cnt(g.counterQueueNow)}<small>건</small></span>
+      </span>
+      <span className="fc-gate-kv">
+        <span className="l">물건 기다리는 고객 (추정)</span>
+        <span className="v mono">{cnt(g.waitingGoodsNow)}<small>건</small></span>
       </span>
       <span className="fc-gate-kv">
         <span className="l">{horizonText(g)} 최대 대기 (추정)</span>
@@ -63,7 +68,10 @@ function Recommend({ g, targetWaitMin }: { g: GateForecast; targetWaitMin: numbe
       </p>
       {g.stale && <p className="fc-rec-stale">{STALE_FORECAST_NOTE}</p>}
       <p className="sub">
-        목표 대기 {targetWaitMin}분 기준 예측값입니다.
+        지금 {nowQueueText(g)}. 예상 대기는 창구 앞 줄에서 시작해 계산하며, 물건 기다리는 고객은 대기열에 넣지 않았습니다.
+      </p>
+      <p className="sub">
+        목표 대기 {targetText(targetWaitMin)}분 기준 예측값입니다.
         {g.peak && ` 최대 대기와 필요 창구 수는 대기가 가장 긴 ${timeHm(g.peak.start)} 구간의 값이고, 필요 창구 수는 그 구간부터 창구를 늘렸을 때 기준입니다 (구간마다 따로 계산).`}
       </p>
     </section>
@@ -71,19 +79,21 @@ function Recommend({ g, targetWaitMin }: { g: GateForecast; targetWaitMin: numbe
 }
 
 /** ③ 30분 단위 타임라인 표 */
-function Timeline({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
+function Timeline({ g, bucketMin, generatedAt }: { g: GateForecast; bucketMin: number; generatedAt: string }) {
+  const heads = bucketHeads(g, generatedAt);
+  const partial = firstBucketNote(g, generatedAt, bucketMin);
   return (
     <section className="card">
       <div className="hd">
         <span className="fc-ttl">{bucketMin}분 단위 예측 <span className="chip">추정</span></span>
-        <span className="sub">열 = 구간 시작 시각 · 현재 창구 {g.counters}개</span>
+        <span className="sub">열 = 구간 시작 시각 (:00 · :30){partial && ` · ${partial}`} · 현재 창구 {g.counters}개</span>
       </div>
       <div className="scroll-x">
         <table className="fc-tbl">
           <thead>
             <tr>
               <th scope="col">구간 시작</th>
-              {g.today.map((b) => <th key={b.start} scope="col" className="mono">{timeHm(b.start)}</th>)}
+              {g.today.map((b, i) => <th key={b.start} scope="col" className="mono">{heads[i]}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -100,7 +110,7 @@ function Timeline({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
               {g.today.map((b) => <td key={b.start}>{cnt(b.backlog)}</td>)}
             </tr>
             <tr>
-              <th scope="row">예상 대기 <small>분</small></th>
+              <th scope="row">예상 대기 <small>분 · 구간 끝</small></th>
               {g.today.map((b) => (
                 <td key={b.start} className="fc-wait" title={waitBasisText(b, g)}>
                   <span style={{ background: LV[b.level].bg, color: LV[b.level].tc }}>{wait(b.waitMin)}</span>
@@ -128,7 +138,8 @@ function Timeline({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
 }
 
 /** ④ 구간별 고객 수령(막대)과 처리 가능량(점선). 예측이라 막대는 옅은 채움 + 점선 테두리 */
-function PickupBars({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
+function PickupBars({ g, bucketMin, generatedAt }: { g: GateForecast; bucketMin: number; generatedAt: string }) {
+  const heads = bucketHeads(g, generatedAt);
   // 처리 가능량 = 창구 수 × 창구당 시간당 처리 건수 × 구간 길이(시간). 설정값의 단위 환산일 뿐 예측 계산이 아니다. 식은 예측 근거의 '계산 기준'에만 적는다
   const capacity = g.counters * g.perCounterPerHour * (bucketMin / 60);
   const W = 460, H = 210, L = 8, R = 8, T = 22, B = 24;
@@ -153,7 +164,7 @@ function PickupBars({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
             <g key={b.start}>
               <rect x={cxm - bw / 2} y={top} width={bw} height={Math.max(0, H - B - top)} rx="2" fill={C.track} stroke={C.text2} strokeWidth="1.2" strokeDasharray="4 3" />
               <text x={cxm} y={top - 5} textAnchor="middle" fontSize="11" fontWeight="600" fontFamily="var(--mono)" fill={C.text}>{cnt(b.pickups)}</text>
-              <text x={cxm} y={H - 8} textAnchor="middle" fontSize="10.5" fontFamily="var(--mono)" fill={C.text2}>{timeHm(b.start)}</text>
+              <text x={cxm} y={H - 8} textAnchor="middle" fontSize="10.5" fontFamily="var(--mono)" fill={C.text2}>{heads[i]}</text>
             </g>
           );
         })}
@@ -172,11 +183,8 @@ function PickupBars({ g, bucketMin }: { g: GateForecast; bucketMin: number }) {
  * 선행시간 출처는 예측 근거(ForecastEvidence)에서 보여 준다
  */
 function Notes({ f }: { f: Forecast }) {
-  const lines = [
-    ...f.caveats,
-    ...(f.flightsMissing ? ['운항 변경 정보 없음 — 판매 시 출국 시각 기준'] : []),
-    accuracyText(f.accuracy),
-  ];
+  // 결정 #26: '운항 변경 정보 없음'은 서버 caveats에 이미 있어 화면에서 덧붙이지 않는다
+  const lines = [...f.caveats, accuracyText(f.accuracy)];
   return (
     <section className="card fc-notes">
       <span className="fc-ttl">예측을 읽을 때</span>
@@ -211,8 +219,8 @@ export function GateForecastView({ snap }: { snap: Snapshot }) {
       </nav>
       <Recommend g={sel} targetWaitMin={f.targetWaitMin} />
       <div className="fc-row">
-        <Timeline g={sel} bucketMin={f.bucketMin} />
-        <PickupBars g={sel} bucketMin={f.bucketMin} />
+        <Timeline g={sel} bucketMin={f.bucketMin} generatedAt={f.generatedAt} />
+        <PickupBars g={sel} bucketMin={f.bucketMin} generatedAt={f.generatedAt} />
       </div>
       <ForecastEvidence f={f} g={sel} />
       <Notes f={f} />

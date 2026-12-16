@@ -62,12 +62,21 @@ describe('summaryAccuracyText', () => {
     actualProxy: 'goods-dwell', targetFromSettings: false, from: iso('00:00'), to: iso('23:59'), spanFrom: iso('00:00'), spanTo: iso('23:30'), ...over,
   });
 
-  it('서버 값을 그대로 옮기고 비교 구간 수를 함께 적는다', () => {
-    // 6 ÷ 7 = 0.857 → 86%
-    expect(summaryAccuracyText(acc())).toEqual({
-      text: '1시간 전 예측 오차 12% (도착 건수) · 정체 예고의 86% 적중 · 목표 대기를 넘은 구간의 75%를 미리 예고',
-      basis: '인도장 × 30분 구간 184개 비교',
+  // 결정 #25 · #27 · #28: 인도장 예측 화면의 정확도 한 줄과 같은 기준 — 오차 옆에 표본(nH1), 정체 기준은 목표 × 2, 실제 값은 대용값, 기간은 실제 비교 구간
+  it('서버 값을 그대로 옮기고 표본 · 실제 비교 기간 · 실제 값의 뜻을 함께 적는다', () => {
+    // 6 ÷ 7 = 0.857 → 86%. 오차 표본은 nH1 180개 (n 184와 구별). 실제 비교 00:00~23:30
+    expect(summaryAccuracyText(acc({ nH1: 180 }))).toEqual({
+      text: '1시간 전 예측 오차 12% (도착 건수 · 구간 180개) · 정체 예고의 86% 적중 · 정체(목표 대기 2배 초과) 구간의 75%를 미리 예고',
+      basis: '00:00~23:30 인도장 × 30분 구간 184개 비교 · 실제 = 물건이 인도장에 머문 시간, 대용값',
     });
+  });
+
+  it('하루 끝(다음 날 0시)에 끝나면 24:00으로 적는다', () => {
+    expect(summaryAccuracyText(acc({ spanFrom: iso('06:00'), spanTo: iso('00:00', '2026-12-14') })).basis).toMatch(/^06:00~24:00 /);
+  });
+
+  it('옛 기록을 지금 목표로 판정했으면 근거에 붙인다 (결정 #50)', () => {
+    expect(summaryAccuracyText(acc({ targetFromSettings: true })).basis).toMatch(/ · 옛 기록은 지금 목표로 판정$/);
   });
 
   it('비교한 구간이 없으면(null) 0%가 아니라 기록 없음으로 적는다', () => {
@@ -76,10 +85,17 @@ describe('summaryAccuracyText', () => {
     expect(t.basis).toBeNull();
   });
 
-  it('낼 수 없는 부분은 0%가 아니라 그 사실을 적는다', () => {
-    const t = summaryAccuracyText(acc({ n: 3, arrivalsWape: { h1: null, h2: null }, jamPrecision: null, jamRecall: null }));
-    expect(t.text).toBe('1시간 전 예측 오차를 낼 수 없음 · 정체 예고 없음 · 목표 대기를 넘은 구간 없음');
-    expect(t.basis).toBe('인도장 × 30분 구간 3개 비교');
+  it('비교 구간이 최소보다 적으면 비율 대신 "비교 구간 부족" (결정 #58)', () => {
+    // 이전 기대값은 비율마다 "낼 수 없음"을 적었다. step 3부터 서버가 n < minBuckets면 비율을 null로 보내므로 그 이유를 한 번에 적는다
+    const t = summaryAccuracyText(acc({ n: 3, nH1: 3, nH2: 0, arrivalsWape: { h1: null, h2: null }, jamPrecision: null, jamRecall: null }));
+    expect(t.text).toBe('비교 구간 부족 (구간 3개, 최소 6개) — 오차 · 적중 비율을 내지 않습니다');
+    expect(t.basis).toBe('00:00~23:30 인도장 × 30분 구간 3개 비교 · 실제 = 물건이 인도장에 머문 시간, 대용값');
+    expect(t.text).not.toContain('0%');
+  });
+
+  it('구간이 충분해도 낼 수 없는 부분은 0%가 아니라 그 사실을 적는다', () => {
+    const t = summaryAccuracyText(acc({ nH1: 0, arrivalsWape: { h1: null, h2: 0.2 }, jamPrecision: null, jamRecall: null }));
+    expect(t.text).toBe('1시간 전 예측 오차를 낼 수 없음 (구간 0개) · 정체 예고 없음 · 정체(목표 대기 2배 초과) 구간 없음');
     expect(t.text).not.toContain('0%');
   });
 });

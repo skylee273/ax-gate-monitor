@@ -29,7 +29,8 @@
     {
       "step": 4,
       "name": "forecast-web",
-      "status": "pending"
+      "status": "completed",
+      "summary": "처리: #24 #25 #26 #27 #28 #29 #30 #31 #33 #34 #36 #37 #38 (전부). 타입 · API 변경 없음(웹만, levels.ts는 주석만). 판정 · 문구는 apps/web/src/views/forecastText.ts(순수, 테스트): accuracyText(기간 = spanFrom~spanTo 길이 durationText, 오차 옆 '도착 건수 · 구간 nH1개', 정체 '예고 N건 중 M건 적중', '(실제 = 물건이 인도장에 머문 시간, 대용값)', n<minBuckets면 '비교 구간 부족 (구간 n개, 최소 6개)', targetFromSettings면 '· 옛 기록은 지금 목표로 판정') · nowQueueText('창구 앞 줄 N건 · 물건 기다리는 고객 M건 (추정)') · targetText(정수면 정수, 아니면 소수 1자리 — recommendation ok 문장) · bucketHeads(첫 칸이 부분 칸이면 'HH:MM~'(generatedAt)) · firstBucketNote · NextDayCell.none(물량 0 → '—', 강조 없음) · nextDaySummary에 maxHour · maxRequired · shortBy(물량 있는 시간 중 권고 최대, 같으면 앞 시간) · nextDayStale. ACTUAL_PROXY_TEXT · TARGET_FROM_SETTINGS_TEXT는 summaryText.ts에 두고 forecastText가 import(순환 방지). summaryAccuracyText: 오차 옆 nH1, 재현 '정체(목표 대기 2배 초과) 구간', basis 'HH:MM~HH:MM 인도장 × 30분 구간 n개 비교 · 실제 = …, 대용값', n<minBuckets면 '비교 구간 부족 … 비율을 내지 않습니다'. 화면: 인도장 카드 '창구 앞 줄 (추정)' · '물건 기다리는 고객 (추정)' 두 줄, 권고 카드에 지금 줄 한 줄, 표 머리 · 막대 축 bucketHeads, 표 라벨 '예상 대기 (분 · 구간 끝)', Notes에서 운항 변경 정보 없음 화면 추가 제거(#26, 서버 caveats만). 다음 날: 각주(#30), 하루 요약에 '권고 창구가 가장 큰 시간' · '그 권고 창구' 열 + 강조는 하루 중 최대 부족, stale이면 STALE_FORECAST_NOTE + 표 본문 흐림(.nd.stale). 설정 서랍: leadShapeText('꼭짓점 N분 전, A~B분 전 삼각 분포', 0 아래 잘라 냄) 안내 · 필드 설명 변경. levels.ts 주석(#34)은 사람 승인으로 반영(gate 값 그대로). 남은 것 · 다음 step이 알 것: horizonText('앞으로 3시간')는 경계부터 셈(첫 칸 설명으로 보완, 편차 기록). 일일 요약의 정체 적중 · 재현 비율은 AccuracySummary에 표본 수가 없어 옆에 못 붙임(step 6 · 7에서 jamForecast류 필드를 요약에 더할지 판단). h2 오차는 화면에 없음(nH2 미표시). npm test 938 통과, typecheck · build 통과. Playwright(4099/4199 실서버 + ?fixture · ?fixture=stale) 페이지 오류 0(favicon 404만), 스크린샷 /tmp/claude-0/s/462421666458/scratchpad/p6s4/*.png. 편차 8건 spec-deviation 기록, prepare.py 실행(위험 경로 levels.ts 1개)."
     },
     {
       "step": 5,

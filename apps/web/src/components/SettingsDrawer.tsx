@@ -55,6 +55,19 @@ export const toForm = (s: Settings): Form => ({
   leadSpreadMin: String(s.pickupLead.spreadMin),
 });
 
+/**
+ * 선행시간 기본 분포 설명 (결정 #34). 서버(apps/server/src/forecast/pickup.ts)는 꼭짓점 = 중앙값, 한쪽 너비 = 퍼짐 × 2인
+ * 좌우 대칭 삼각 분포를 쓰고 0분 아래는 잘라 낸다. 입력이 숫자가 아니면 null
+ */
+export function leadShapeText(median: string, spread: string): string | null {
+  const m = median.trim() === '' ? NaN : Number(median);
+  const s = spread.trim() === '' ? NaN : Number(spread);
+  if (!Number.isFinite(m) || !Number.isFinite(s)) return null;
+  const fmt = (v: number) => String(Math.round(v * 10) / 10);
+  const lo = m - 2 * s;
+  return `꼭짓점 ${fmt(m)}분 전, ${fmt(Math.max(0, lo))}~${fmt(m + 2 * s)}분 전 삼각 분포${lo < 0 ? ' (0분 아래는 잘라 냄)' : ''}`;
+}
+
 /** base: 이 화면에서 입력받지 않는 항목이 생겨도 그대로 넘기기 위한 현재 설정 (PUT은 전체 Settings를 요구한다) */
 export function fromForm(f: Form, base: Settings): Settings | string {
   const n = (v: string) => Number(v);
@@ -235,9 +248,12 @@ export function SettingsDrawer({ initial, onClose, onSaved }: Props) {
           </section>
           <section className="col">
             <span className="ttl" style={{ marginBottom: 4 }}>선행시간 기본값</span>
-            <span className="set-note">출국 몇 분 전에 찾으러 오는지. 평시 이력에서 구하지 못했을 때만 사용</span>
-            {num('중앙값(분)', '출국 전 수령 시점의 가운데 값', form.leadMedianMin, '분', (v) => set({ leadMedianMin: v }), DEFAULT_SETTINGS.pickupLead.medianMin, RANGE.leadMedianMin)}
-            {num('퍼짐(분)', '중앙값 앞뒤로 흩어지는 정도', form.leadSpreadMin, '분', (v) => set({ leadSpreadMin: v }), DEFAULT_SETTINGS.pickupLead.spreadMin, RANGE.leadSpreadMin)}
+            <span className="set-note">
+              출국 몇 분 전에 찾으러 오는지. 평시 이력에서 구하지 못했을 때만 사용
+              {leadShapeText(form.leadMedianMin, form.leadSpreadMin) && <> · 지금 입력: {leadShapeText(form.leadMedianMin, form.leadSpreadMin)}</>}
+            </span>
+            {num('중앙값(분)', '삼각 분포의 꼭짓점 (가장 많이 오는 시점)', form.leadMedianMin, '분', (v) => set({ leadMedianMin: v }), DEFAULT_SETTINGS.pickupLead.medianMin, RANGE.leadMedianMin)}
+            {num('퍼짐(분)', '꼭짓점 앞뒤로 퍼짐 × 2분까지 고객이 온다고 봄', form.leadSpreadMin, '분', (v) => set({ leadSpreadMin: v }), DEFAULT_SETTINGS.pickupLead.spreadMin, RANGE.leadSpreadMin)}
           </section>
           <section className="col">
             <span className="ttl" style={{ marginBottom: 4 }}>받는 자료</span>

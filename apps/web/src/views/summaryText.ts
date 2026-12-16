@@ -10,6 +10,14 @@ type ClusterSummary = DailySummary['clusters'][number];
 export const BAND_HOURS = { from: 6, to: 24 } as const;
 
 const HOUR_MS = 3_600_000;
+
+/** 적중 판정에 쓴 실제 값의 뜻 (결정 #25). 인도장 예측 화면의 정확도 한 줄도 같은 문구를 쓴다 */
+export const ACTUAL_PROXY_TEXT: Record<AccuracySummary['actualProxy'], string> = {
+  'goods-dwell': '실제 = 물건이 인도장에 머문 시간, 대용값',
+};
+/** 기록에 목표 대기가 없는 옛 예측을 지금 설정으로 판정했을 때 붙이는 문구 (결정 #50) */
+export const TARGET_FROM_SETTINGS_TEXT = '옛 기록은 지금 목표로 판정';
+
 const pct = (r: number) => String(Math.round(r * 100));
 
 /** 분 → '40분' · '1시간' · '3시간 20분' */
@@ -44,19 +52,38 @@ export function gapText(gapMin: number): string | null {
   return `이 날은 기록이 ${durationText(gapMin)} 비어 있습니다. 그 시간의 주의 · 정체 · VOC는 아래 수치에 들어 있지 않습니다.`;
 }
 
+/** 일일 요약 정확도의 실제 비교 기간 'HH:MM~HH:MM' (다음 날 0시에 끝나면 24:00). 없으면 null */
+function spanHm(a: AccuracySummary): string | null {
+  if (!a.spanFrom || !a.spanTo) return null;
+  const from = Date.parse(a.spanFrom);
+  const to = Date.parse(a.spanTo);
+  if (Number.isNaN(from) || Number.isNaN(to)) return null;
+  const end = kstHm(to);
+  return `${kstHm(from)}~${end === '00:00' && to > from ? '24:00' : end}`;
+}
+
 /**
- * 예측 적중 한 줄. 서버 값을 그대로 옮기고, 표본이 적어도 값이 나오므로 비교 구간 수(basis)를 항상 함께 보여 준다.
- * 비교한 구간이 없으면(null) 0%가 아니라 기록 없음으로 적는다.
+ * 예측 적중 한 줄. 서버 값을 그대로 옮기고, 인도장 예측 화면의 정확도 한 줄과 같은 기준으로 적는다 (결정 #25 · #27 · #28):
+ * 오차 옆에 그 표본(1시간 전 비교 구간 수 nH1), 정체 기준은 목표 × 2, 실제 값은 대용값, 기간은 실제 비교된 구간.
+ * 비교 구간 수(basis)는 항상 함께 보여 준다. 비교한 구간이 없으면(null) 0%가 아니라 기록 없음,
+ * 최소보다 적으면(서버가 비율을 null로 보냄, 결정 #58) "비교 구간 부족"으로 적는다.
  */
 export function summaryAccuracyText(a: AccuracySummary | null): { text: string; basis: string | null } {
   if (!a) return { text: '비교할 예측 기록이 없습니다 (집계 중이거나 기록 없음)', basis: null };
+  const span = spanHm(a);
+  const basis = [
+    `${span ? `${span} ` : ''}인도장 × 30분 구간 ${a.n}개 비교`,
+    ACTUAL_PROXY_TEXT[a.actualProxy],
+    ...(a.targetFromSettings ? [TARGET_FROM_SETTINGS_TEXT] : []),
+  ].join(' · ');
+  if (a.n < a.minBuckets) return { text: `비교 구간 부족 (구간 ${a.n}개, 최소 ${a.minBuckets}개) — 오차 · 적중 비율을 내지 않습니다`, basis };
   const h1 = a.arrivalsWape.h1;
   const parts = [
-    h1 === null ? '1시간 전 예측 오차를 낼 수 없음' : `1시간 전 예측 오차 ${pct(h1)}% (도착 건수)`,
+    h1 === null ? `1시간 전 예측 오차를 낼 수 없음 (구간 ${a.nH1}개)` : `1시간 전 예측 오차 ${pct(h1)}% (도착 건수 · 구간 ${a.nH1}개)`,
     a.jamPrecision === null ? '정체 예고 없음' : `정체 예고의 ${pct(a.jamPrecision)}% 적중`,
-    a.jamRecall === null ? '목표 대기를 넘은 구간 없음' : `목표 대기를 넘은 구간의 ${pct(a.jamRecall)}%를 미리 예고`,
+    a.jamRecall === null ? '정체(목표 대기 2배 초과) 구간 없음' : `정체(목표 대기 2배 초과) 구간의 ${pct(a.jamRecall)}%를 미리 예고`,
   ];
-  return { text: parts.join(' · '), basis: `인도장 × 30분 구간 ${a.n}개 비교` };
+  return { text: parts.join(' · '), basis };
 }
 
 export interface BandBar {
