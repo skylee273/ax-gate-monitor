@@ -266,14 +266,14 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean; warn?: bo
     ['gT1E', '콜센터', '부정', '인도장 동편 줄이 너무 길어요, 30분째 대기 중', 'none', 0],
   ];
   const feed: VocItem[] = msgs.map(([cid, channel, sentiment, text, matchedBy, confidence], i) => ({
-    id: `V${i}`, at: toIsoKst(asOfMs - i * 41_000), channel, sentiment, text, billNo: matchedBy === 'bill' ? `B2412-${4100 + i}` : null,
+    id: `V${i}`, at: toIsoKst(asOfMs - i * 41_000), channel, sentiment, text, billNo: matchedBy === 'bill' ? '****' : null,
     clusterId: matchedBy === 'none' ? null : cid, matchedBy, confidence, keywords: VOC[cid][2].slice(0, 1),
   }));
   const evMsgs: [EventItem['tag'], string][] = [
-    ['이동', 'B2412-9653 원패킹확정(13) → 면장등록(01)'], ['미인도', 'B2412-6789 미인도(05) 전환 · 탑승구 변경'],
-    ['정체', '통물→T1 상차 대기 53건 · 체류 68분'], ['이동', 'B2412-8370 면장확정 · 23 통물→인도장 T1'],
-    ['도착', 'B2412-3934 T1 인도장 동 접수·Rack (31)'], ['인도', 'B2412-1986 고객인도 완료 (04/41) · T2 인도장'],
-    ['주의', 'T1 인도장 동 체류 78분 · SLA 60분 초과'], ['도착', 'B2412-6240 T1 인도장 동 접수·Rack (31)'],
+    ['이동', '빌 **** 원패킹확정(13) → 면장등록(01)'], ['미인도', '빌 **** 미인도(05) 전환 · 탑승구 변경'],
+    ['정체', '통물→T1 상차 대기 53건 · 체류 68분'], ['이동', '빌 **** 면장확정 · 23 통물→인도장 T1'],
+    ['도착', '빌 **** T1 인도장 동 접수·Rack (31)'], ['인도', '빌 **** 고객인도 완료 (04/41) · T2 인도장'],
+    ['주의', 'T1 인도장 동 체류 78분 · SLA 60분 초과'], ['도착', '빌 **** T1 인도장 동 접수·Rack (31)'],
   ];
 
   return {

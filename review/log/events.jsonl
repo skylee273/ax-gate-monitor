@@ -286,3 +286,4 @@
 {"ts": "2026-12-16T13:55:50+09:00", "type": "knowledge", "key": "review-missing", "summary": "제안 P-012: 새 항목 `review-missing` (2번)", "proposal": "P-012"}
 {"ts": "2026-12-16T13:56:20+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 4}
 {"ts": "2026-12-16T14:05:37+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 11}
+{"ts": "2026-12-16T14:27:43+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 2}
