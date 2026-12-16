@@ -32,6 +32,7 @@ import { GatewayClient } from './gateway.js';
 import { ADMIN_TOKEN_ENV, readAdminToken, registerSettingsRoutes } from './guard.js';
 import { HistoryStore } from './history.js';
 import { InsightService } from './insight.js';
+import { registerOnePackRoutes } from './onepack/routes.js';
 import { SettingsStore } from './settings.js';
 import { hasWebDist, registerStaticRoutes } from './static.js';
 import { registerSummaryRoutes } from './summary.js';
@@ -106,6 +107,12 @@ registerSettingsRoutes(app, { settings, engine, adminToken: ADMIN_TOKEN });
 
 /** 일일 요약 (이력에서 집계): GET /api/summary?date=YYYYMMDD, GET /api/summary/days. "오늘"은 시뮬레이터 · Gateway 시각 기준 */
 registerSummaryRoutes(app, { history, now: () => engine.now(), targetWaitMin: () => settings.get().targetWaitMin });
+
+/**
+ * 원패킹 분석 (별도 분석 화면용): GET /api/onepack?date=YYYYMMDD, GET /api/onepack/days, GET /api/onepack/range?from=&to= (최대 31일).
+ * 오늘은 엔진의 현재 계산, 지난 날짜는 이력의 그날 마지막 기록. 집계만 나간다 (고객번호 · 빌번호 없음). 합치기 작업량은 추정값
+ */
+registerOnePackRoutes(app, { history, now: () => engine.now(), current: (date) => engine.onePack(date) });
 
 /** 원인 추정용 파생 신호 (디버깅·검증용) */
 app.get('/api/signals', async () => engine.signals());

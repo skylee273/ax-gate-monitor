@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { clustersSlot, HISTORY_CLUSTERS_EVERY_MIN, HistoryStore, type HistoryRecord } from './history.js';
+import { analyzeOnePack } from './onepack/analysis.js';
 
 const MIN = 60_000;
 const kst = (s: string) => Date.parse(`${s}+09:00`);
@@ -94,6 +95,16 @@ describe('HistoryStore', () => {
     expect(await store.read('20261214', '20261214', 'actual')).toEqual([recs[2]]);
     expect(await store.read('20261214', '20261214', 'insight')).toEqual([recs[3]]);
     expect(await store.read('20261214', '20261214', 'clusters')).toEqual([recs[0]]);
+  });
+
+  it('onepack 기록(원패킹 분석 집계)을 쓰고 kind로 골라 읽는다', async () => {
+    const t = kst('2026-12-14T10:00:00');
+    const analysis = analyzeOnePack('20261214', [], t, { minSample: 30, mergeMinPerBill: 4 }, 0);
+    const rec: HistoryRecord = { kind: 'onepack', t: t + MIN, analysis };
+    await store.append(clusters(t));
+    await store.append(rec);
+    expect(await store.read('20261214', '20261214', 'onepack')).toEqual([rec]);
+    expect(await store.read('20261214', '20261214')).toEqual([clusters(t), rec]);
   });
 
   it('날짜 범위 밖 파일과 이력 파일이 아닌 것은 읽지 않는다', async () => {

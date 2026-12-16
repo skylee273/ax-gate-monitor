@@ -25,6 +25,8 @@ export const DEFAULT_SETTINGS: Settings = {
   targetWaitMin: 10,
   /** 선행시간 기본값(분): 출국 약 100분 전 ± 30분 — 임시값 */
   pickupLead: { medianMin: 100, spreadMin: 30 },
+  /** 원패킹 분할 분석: 비교에 필요한 집단별 최소 고객 수 · 늦은 빌 1건을 다시 합치는 시간(분) — 임시값 (현장 확인 전) */
+  onePack: { minSample: 30, mergeMinPerBill: 4 },
 };
 
 export const LEVEL_LABEL: Record<Level, string> = { ok: '원활', warn: '주의', jam: '정체' };
@@ -44,6 +46,8 @@ export const SETTINGS_RANGE = {
   targetWaitMin: { min: 1, max: 120, int: false },
   leadMedianMin: { min: 10, max: 600, int: false },
   leadSpreadMin: { min: 1, max: 300, int: false },
+  onePackMinSample: { min: 5, max: 1000, int: true },
+  onePackMergeMinPerBill: { min: 0.5, max: 60, int: false },
 } as const satisfies Record<string, SettingRange>;
 export interface SettingRange {
   min: number;

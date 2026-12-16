@@ -20,6 +20,7 @@ apps/server/src/          # 분석 서버
 ├── agentFeed.ts          #   에이전트 파이프라인용 자료 (순수 함수), GET /api/agents/feed
 ├── agentResult.ts        #   에이전트 결과 받기: 형식 검사 · 화면용 변환 · 신선도 (순수 함수), POST /api/agents/result 라우트
 ├── summary.ts            #   일일 요약: 이력 → 하루 집계 (순수 함수), /api/summary 라우트
+├── onepack/              #   원패킹 분할 분석: split.ts(고객 묶음 · 회차) analysis.ts(비교 · 발생 현황 · 작업량 추정) — 순수 함수, routes.ts(/api/onepack 라우트)
 ├── static.ts             #   웹 빌드 결과 서빙 (배포용): 경로 탈출 차단 · Content-Type, `/api` 외에는 index.html
 └── main.ts               #   Fastify 라우트
 apps/web/src/             # 대시보드

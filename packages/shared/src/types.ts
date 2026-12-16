@@ -101,6 +101,13 @@ export interface Settings {
   targetWaitMin: number;
   /** 선행시간(출국 몇 분 전에 찾으러 오는가) 기본값. 평시 이력에서 분포를 못 구했을 때만 쓴다 */
   pickupLead: { medianMin: number; spreadMin: number };
+  /** 원패킹 분할 분석 기준 — 임시값 */
+  onePack: {
+    /** 비교에 필요한 집단별 최소 고객 수 */
+    minSample: number;
+    /** 늦은 빌 1건을 다시 합치는 데 드는 시간(분) — 현장 확인 전 임시값 */
+    mergeMinPerBill: number;
+  };
 }
 
 export interface ClusterRow {

@@ -70,6 +70,9 @@ npm start
 | POST | `/api/insight/refresh` | AI 인사이트 즉시 재생성 (토큰이 있으면 `x-admin-token` 필요) |
 | GET | `/api/summary?date=YYYYMMDD` | 일일 요약 (이력에서 집계). 날짜가 없으면 오늘 |
 | GET | `/api/summary/days` | 이력이 있는 날짜 목록 |
+| GET | `/api/onepack?date=YYYYMMDD` | 원패킹 분석 (원패킹 vs 분할 비교 · 분할 발생 현황 · 합치기 작업량 추정). 날짜가 없으면 오늘. 오늘은 현재 계산, 지난 날짜는 이력의 그날 마지막 기록. 집계만 나가고 고객번호는 없음. 자료가 없으면 404 |
+| GET | `/api/onepack/days` | 원패킹 분석 기록이 있는 날짜 목록 |
+| GET | `/api/onepack/range?from=YYYYMMDD&to=YYYYMMDD` | 날짜별 분할 비율 · 늦은 빌 수 · 미인도 비율 (추이 표용, 최대 31일) |
 | GET | `/api/signals` | 원인 추정용 파생 신호 (검증용) |
 | GET | `/api/agents/feed?windowMin=` | 에이전트 파이프라인용 자료. VOC 본문은 개인정보를 가린 것만 |
 | POST | `/api/agents/result` | 에이전트 파이프라인 결과 받기 (토큰이 있으면 `x-admin-token` 필요) |
