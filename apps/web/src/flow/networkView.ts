@@ -146,3 +146,131 @@ export function clampPoint(p: Pt, size: Size, margin: number): Pt {
 /** 누른 뒤 이만큼(px) 움직이면 끌기 */
 export const DRAG_PX = 4;
 export const isDrag = (dx: number, dy: number) => Math.hypot(dx, dy) >= DRAG_PX;
+
+/* ───────── 선 굽힘 · 라벨 자리 (9-5: 선이 다른 원 위를 지나거나 라벨끼리 겹치지 않게) ───────── */
+
+export type Circle = Pt & { r: number };
+export type Box = { x: number; y: number; w: number; h: number };
+
+/** 점 p에서 선분 ab까지의 거리 d와 가장 가까운 점의 매개변수 t(0~1) */
+export function segDistance(p: Pt, a: Pt, b: Pt): { d: number; t: number } {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  return { d: Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)), t };
+}
+
+/**
+ * 곧은 선 ab가 다른 원(obstacles, 양 끝 원 제외) 둘레 + pad 안으로 지나면, 원 반대쪽으로 휘는 2차 곡선의 제어점. 안 지나면 null.
+ * 2차 곡선은 매개변수 t에서 제어점 쪽으로 2t(1−t)·k만큼 밀리므로, 가장 깊이 파고든 원(파고든 깊이 need = r + pad − d)에서
+ * 밀어야 할 거리 need를 맞추는 k = need ÷ (2t(1−t))를 쓴다 (k는 maxK까지). 선 양 끝 10% 안은 끝 원과 붙어 있으니 보지 않는다.
+ */
+export function bendControl(a: Pt, b: Pt, obstacles: readonly Circle[], pad = 6, maxK = 140): Pt | null {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (!len) return null;
+  const nx = -dy / len, ny = dx / len; // 왼쪽 법선
+  let best: { k: number; side: number } | null = null;
+  for (const o of obstacles) {
+    const { d, t } = segDistance(o, a, b);
+    if (t <= 0.1 || t >= 0.9) continue;
+    const need = o.r + pad - d;
+    if (need <= 0) continue;
+    const k = Math.min(maxK, need / (2 * t * (1 - t)));
+    // 원이 법선 쪽(+)이면 반대(−)로 민다. 선 위에 딱 걸치면 + 쪽으로
+    const side = (o.x - a.x) * nx + (o.y - a.y) * ny > 0 ? -1 : 1;
+    if (!best || k > best.k) best = { k, side };
+  }
+  if (!best) return null;
+  return { x: r1((a.x + b.x) / 2 + best.side * best.k * nx), y: r1((a.y + b.y) / 2 + best.side * best.k * ny) };
+}
+
+/** 2차 곡선 위의 점 (t = 0 → a, 1 → b) */
+export function quadAt(a: Pt, c: Pt, b: Pt, t: number): Pt {
+  const u = 1 - t;
+  return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y };
+}
+
+/**
+ * 휜 선의 끝: 앞 원 둘레(제어점 쪽)에서 시작해 뒤 원 둘레 − 화살표 틈에서 끝난다. 두 원이 겹치면 null.
+ * 제어점이 없으면 곧은 선(edgeEnds와 같은 끝)이고 c는 두 끝의 가운데.
+ */
+export function curvedEnds(a: Pt, b: Pt, ra: number, rb: number, gap: number, ctrl: Pt | null): { x1: number; y1: number; x2: number; y2: number; c: Pt } | null {
+  const e = edgeEnds(a, b, ra, rb, gap);
+  if (!e) return null;
+  if (!ctrl) return { ...e, c: { x: (e.x1 + e.x2) / 2, y: (e.y1 + e.y2) / 2 } };
+  const u = (p: Pt, q: Pt) => {
+    const d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: (q.x - p.x) / d, y: (q.y - p.y) / d };
+  };
+  const ua = u(a, ctrl), ub = u(b, ctrl);
+  return { x1: a.x + ua.x * ra, y1: a.y + ua.y * ra, x2: b.x + ub.x * (rb + gap), y2: b.y + ub.y * (rb + gap), c: ctrl };
+}
+
+/** 선 경로 (곧은 선 또는 2차 곡선) */
+export const edgePath = (e: { x1: number; y1: number; x2: number; y2: number }, ctrl: Pt | null) =>
+  ctrl ? `M${r1(e.x1)},${r1(e.y1)}Q${ctrl.x},${ctrl.y} ${r1(e.x2)},${r1(e.y2)}` : `M${r1(e.x1)},${r1(e.y1)}L${r1(e.x2)},${r1(e.y2)}`;
+
+/** 라벨 글자 상자 크기 어림 (9.5px 고정폭: 영숫자 · 기호 5.8px, 한글은 고정폭 글꼴에 없어 대체 글꼴로 9.5px) */
+export const labelBox = (text: string) => ({
+  w: Math.ceil([...text].reduce((w, ch) => w + (/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/.test(ch) ? 9.5 : 5.8), 0)) + 4,
+  h: 12,
+});
+
+const overlap = (p: Box, q: Box) => {
+  const ox = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x);
+  const oy = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y);
+  return ox > 0 && oy > 0 ? ox * oy : 0;
+};
+const circleBox = (c: Circle): Box => ({ x: c.x - c.r, y: c.y - c.r, w: 2 * c.r, h: 2 * c.r });
+
+/** 라벨 후보 자리: 선 위 t(가운데부터 바깥으로) × 선 위(−) · 아래(+) */
+const LABEL_TS = [0.5, 0.38, 0.62, 0.28, 0.72];
+const LABEL_DY = [-8, 9];
+/** 그림 밖 후보를 안으로 민 거리 1px당 벌점 (겹침 넓이 px²와 견줌) */
+const CLAMP_COST = 5;
+const clampTo = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+
+/**
+ * 선 라벨 자리 고르기 (욕심쟁이): 강한 선(|r| 큰 것)부터, 후보 자리 중 이미 놓은 라벨 · 원 · 원 이름 상자와 겹치지 않고
+ * 그림 안(size)에 드는 첫 자리. 없으면 겹치는 넓이가 가장 작은 자리. 결과는 라벨 가운데 (key → 점).
+ */
+export function placeEdgeLabels(
+  edges: readonly { key: string; text: string; strength: number; a: Pt; c: Pt; b: Pt }[],
+  blockers: readonly Box[],
+  size: Size,
+): Map<string, Pt> {
+  const placed: Box[] = [];
+  const out = new Map<string, Pt>();
+  const order = [...edges].sort((p, q) => q.strength - p.strength || (p.key < q.key ? -1 : 1));
+  for (const e of order) {
+    const { w, h } = labelBox(e.text);
+    let best: { p: Pt; cost: number } | null = null;
+    for (const t of LABEL_TS) {
+      const m = quadAt(e.a, e.c, e.b, t);
+      for (const dy of LABEL_DY) {
+        // 그림 밖으로 나가면 안으로 밀어 넣고, 민 거리만큼 벌점(px당 CLAMP_COST) — 밀지 않아도 되는 빈 자리가 있으면 그쪽이 이긴다
+        const want = { x: m.x, y: m.y + dy };
+        const p = { x: r1(clampTo(want.x, w / 2, size.width - w / 2)), y: r1(clampTo(want.y, h / 2, size.height - h / 2)) };
+        const box = { x: p.x - w / 2, y: p.y - h / 2, w, h };
+        const pushed = Math.abs(p.x - want.x) + Math.abs(p.y - want.y);
+        const cost = (pushed > 0.05 ? pushed * CLAMP_COST : 0) + [...placed, ...blockers].reduce((s, q) => s + overlap(box, q), 0);
+        if (!best || cost < best.cost) best = { p, cost };
+        if (cost === 0) break;
+      }
+      if (best?.cost === 0) break;
+    }
+    out.set(e.key, best!.p);
+    placed.push({ x: best!.p.x - w / 2, y: best!.p.y - h / 2, w, h });
+  }
+  return out;
+}
+
+/**
+ * 원과 원 이름(원 아래 10.5px 글자, 글자당 10.5px)이 차지하는 상자 — 라벨이 피할 곳.
+ * 원 크기는 재생 중 rMin ~ c.r 사이에서 바뀌므로 이름 상자는 가장 작을 때의 자리(원 아래 rMin + 2)부터 가장 클 때의 글자 끝까지 덮는다.
+ */
+export function nodeBoxes(c: Circle, name: string, rMin = 8): Box[] {
+  const w = name.length * 10.5;
+  return [circleBox(c), { x: c.x - w / 2, y: c.y + rMin + 2, w, h: c.r - rMin + 13 }];
+}

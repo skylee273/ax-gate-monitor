@@ -8,16 +8,23 @@ import { LV } from '../theme';
 import { cx } from '../format';
 import type { TipModel } from './tooltipModel';
 
-type Anchor = { left: number; top: number; bottom: number; width: number };
+/** 툴팁을 붙일 자리 (화면 좌표) */
+export type TipAnchor = { left: number; top: number; bottom: number; width: number };
+type Anchor = TipAnchor;
 type Open = { id: string; model: TipModel; anchor: Anchor };
-type Ctx = { openId: string | null; show: (id: string, model: TipModel, el: Element) => void; update: (id: string, model: TipModel) => void; hide: (id: string) => void };
+type Ctx = { openId: string | null; show: (id: string, model: TipModel, el: Element | Anchor) => void; update: (id: string, model: TipModel) => void; hide: (id: string) => void };
 const TipCtx = createContext<Ctx>({ openId: null, show: () => undefined, update: () => undefined, hide: () => undefined });
 
 export function TooltipLayer({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<Open | null>(null);
-  const show = useCallback((id: string, model: TipModel, el: Element) => {
-    const r = el.getBoundingClientRect();
-    setOpen({ id, model, anchor: { left: r.left, top: r.top, bottom: r.bottom, width: r.width } });
+  const show = useCallback((id: string, model: TipModel, el: Element | Anchor) => {
+    const r = el instanceof Element ? el.getBoundingClientRect() : el;
+    setOpen((o) => {
+      const anchor = { left: r.left, top: r.top, bottom: r.bottom, width: r.width };
+      // 같은 대상 · 같은 자리 · 같은 내용이면 그대로 (포인터가 한 칸 안에서 움직일 때 다시 그리지 않게)
+      if (o && o.id === id && o.model === model && o.anchor.left === anchor.left && o.anchor.top === anchor.top) return o;
+      return { id, model, anchor };
+    });
   }, []);
   const update = useCallback((id: string, model: TipModel) => setOpen((o) => (o && o.id === id ? { ...o, model } : o)), []);
   const hide = useCallback((id: string) => setOpen((o) => (o && o.id === id ? null : o)), []);
@@ -103,6 +110,17 @@ export function useTip(model: TipModel | null): TipProps | Record<string, never>
     onFocus: (e) => latest.current && show(id, latest.current, e.currentTarget as Element),
     onBlur: () => hide(id),
   };
+}
+
+/**
+ * 요소 하나에 붙일 수 없는 대상(한 SVG 안의 히트맵 칸 · 타임라인 칸처럼 포인터 위치로 고르는 것)에 쓰는 툴팁.
+ * show(model, 자리)로 열고 hide()로 닫는다. 자리는 화면 좌표(getBoundingClientRect 기준) 상자.
+ */
+export function useTipAt(): { id: string; show: (model: TipModel, at: TipAnchor) => void; hide: () => void } {
+  const id = `rtip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const { show, hide } = useContext(TipCtx);
+  useEffect(() => () => hide(id), [id, hide]);
+  return useMemo(() => ({ id, show: (model: TipModel, at: TipAnchor) => show(id, model, at), hide: () => hide(id) }), [id, show, hide]);
 }
 
 type Handler = ((e: never) => void) | undefined;

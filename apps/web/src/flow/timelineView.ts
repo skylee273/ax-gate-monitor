@@ -3,8 +3,9 @@
  * 고객 단위 식별자는 다루지 않는다 (응답에도 없다).
  */
 import {
-  CLUSTERS, kstHm, LEVEL_LABEL, type ClusterId, type FlowNetwork, type FlowTimeline, type FlowTimelinePoint,
+  CLUSTERS, kstHm, LEVEL_LABEL, type ClusterId, type FlowNetwork, type FlowTimeline, type FlowTimelinePoint, type Level,
 } from '@ax/shared';
+import type { TipInput } from '../components/tooltipModel';
 import { dayWindow, STEP_MS, type Span } from './selection';
 
 export type TimelineItem = FlowTimelinePoint['items'][number];
@@ -76,10 +77,73 @@ export function sparkPath(pts: { t: number; v: number }[], w: Span, width: numbe
 /** 시각이 범위 [시작, 끝) 안인가. 범위가 없으면 언제나 안 */
 export const inSpan = (t: number, range: [number, number] | null) => !range || (t >= range[0] && t < range[1]);
 
-/** 히트맵 칸 툴팁 */
-export function heatCellText(name: string, t: number, it: TimelineItem | null): string {
-  if (!it) return `${name} ${kstHm(t)} · 기록 없음`;
-  return `${name} ${kstHm(t)} · SLA 대비 ${Math.round(it.ratio * 100)}% · ${LEVEL_LABEL[it.level]} · ${it.count.toLocaleString('ko-KR')}건`;
+const pct = (r: number) => `${Math.round(r * 100)}%`;
+const cnt = (n: number) => n.toLocaleString('ko-KR');
+const slotText = (t: number) => `${kstHm(t)}~${kstHm(t + STEP_MS)}`;
+
+/** 히트맵 칸 툴팁 (공용 E15): SLA 대비 % · 등급 점 · 기준선 막대 · 건수 */
+export function heatCellTip(name: string, t: number, it: TimelineItem | null): TipInput {
+  return {
+    title: `${name} · ${slotText(t)}`,
+    ratio: it ? it.ratio : null,
+    base: { label: 'SLA', value: null },
+    level: it?.level ?? null,
+    notes: it ? [`체류 빌 ${cnt(it.count)}건 · VOC 1시간 ${cnt(it.voc1h)}건`, '누르면 칸 근거가 펼쳐집니다'] : ['이 칸은 기록이 없습니다'],
+  };
+}
+
+export interface FlowCellDetail {
+  title: string;
+  level: Level | null;
+  /** [이름, 값] */
+  lines: [string, string][];
+  /** 추정(환산) 값이 있는가 */
+  estimate: boolean;
+}
+
+/**
+ * 히트맵 칸 근거 (E11): 구간 × 10분 칸을 누르면 펼쳐 보이는 줄. 값은 이력 기록(타임라인) 그대로.
+ * - 평균 체류는 타임라인에 없어 SLA 대비 비율 × 지금 SLA 설정(slaMin)으로 환산한다 → "약 N분", 추정.
+ * - "그날 평균 대비"는 이 구간의 그날 기록 칸 평균 건수 대비 (평시 기준선이 아니다).
+ * - "10분 전보다"는 바로 앞 칸과의 SLA 대비 차이(%p). 앞 칸 기록이 없으면 —.
+ */
+export function flowCellDetail(row: HeatRow, col: number, slots: readonly number[], slaMin: number | null): FlowCellDetail {
+  const t = slots[col];
+  const it = row.cells[col] ?? null;
+  const title = `${row.name} · ${slotText(t)}`;
+  if (!it) return { title, level: null, lines: [['기록', '이 칸은 기록이 없습니다 (수집 공백 또는 아직 오지 않은 시각)']], estimate: false };
+  const recorded = row.cells.filter((c): c is TimelineItem => c != null);
+  const mean = recorded.reduce((s, c) => s + c.count, 0) / recorded.length;
+  const prev = col > 0 ? row.cells[col - 1] : null;
+  const dwell = slaMin != null && slaMin > 0 && Number.isFinite(it.ratio) ? `약 ${r1(it.ratio * slaMin)}분 (SLA ${r1(slaMin)}분 × ${pct(it.ratio)})` : '—';
+  const diff = prev ? Math.round((it.ratio - prev.ratio) * 100) : null;
+  return {
+    title,
+    level: it.level,
+    estimate: dwell !== '—',
+    lines: [
+      ['체류 빌', `${cnt(it.count)}건`],
+      ['SLA 대비', `${pct(it.ratio)} · ${LEVEL_LABEL[it.level]}`],
+      ['평균 체류 (환산 · 추정)', dwell],
+      ['그날 평균 대비', mean > 0 ? `${pct(it.count / mean)} (평균 ${cnt(r1(mean))}건)` : '—'],
+      ['10분 전보다', diff == null ? '— (앞 칸 기록 없음)' : `SLA 대비 ${diff > 0 ? '+' : diff < 0 ? '−' : '±'}${Math.abs(diff)}%p`],
+      ['VOC 1시간', `${cnt(it.voc1h)}건`],
+    ],
+  };
+}
+
+/** 타임라인 스파크 칸 툴팁 (공용 E15): 그 10분 칸의 정체 · 주의 · 원활 구간 수 */
+export function sparkTip(t: number, p: Pick<FlowTimelinePoint, 'items'> | null): TipInput {
+  if (!p || !p.items.length) return { title: slotText(t), value: null, notes: ['이 칸은 기록이 없습니다'] };
+  const n = (lv: Level) => p.items.filter((i) => i.level === lv).length;
+  const jam = n('jam'), warn = n('warn');
+  return {
+    title: slotText(t),
+    value: jam,
+    unit: '개 구간 정체',
+    level: jam ? 'jam' : warn ? 'warn' : 'ok',
+    notes: [`주의 ${warn}개 · 원활 ${n('ok')}개 (기록 ${p.items.length}개 구간)`, '누르면 이 시각으로 옮깁니다 · 끌면 범위'],
+  };
 }
 
 /**

@@ -18,8 +18,8 @@ import { cx } from '../format';
 import { LV } from '../theme';
 import { forceLayout } from './layout';
 import {
-  clampPoint, countMax, edgeEnds, edgeLabel, edgeTip, edgeWidth, isDrag, neighborsOf, networkEmptyText, networkHead,
-  nodeRadius, nodeStateAt, nodeTip, seedPositions, timelineIndex,
+  bendControl, clampPoint, countMax, curvedEnds, edgeLabel, edgePath, edgeTip, edgeWidth, isDrag, neighborsOf, networkEmptyText, networkHead,
+  nodeBoxes, nodeRadius, nodeStateAt, nodeTip, placeEdgeLabels, seedPositions, timelineIndex,
 } from './networkView';
 import { snapDown, type FlowAction, type FlowSelection } from './selection';
 import { networkRelation, networkSummary, type TimelineItem } from './timelineView';
@@ -32,6 +32,10 @@ const SEED = 9;
 /** 화살표 틈(px) — 선 끝에서 노드 둘레까지 */
 const ARROW_GAP = 2;
 const NO_DATA = 'oklch(0.86 0.005 250)';
+/** 선 굽힘 · 라벨 자리를 셀 때 원 크기 — 가장 큰 원(nodeRadius 최대)으로 잡아 재생 중 크기가 바뀌어도 선 모양이 흔들리지 않게 */
+const R_BLOCK = nodeRadius(1, 1);
+/** 선이 다른 원 둘레에서 떨어질 거리(px) */
+const BEND_PAD = 6;
 
 type Pt = { x: number; y: number };
 type Props = {
@@ -111,6 +115,29 @@ export function FlowNetworkCard({ data, error, stale, timeline, sel, dispatch }:
   });
   const pinCount = Object.keys(pins).length;
 
+  // 선 모양: 다른 원 위를 지나면 휘고(bendControl), 라벨은 서로 · 원 · 이름과 겹치지 않는 자리(placeEdgeLabels).
+  // 배치 · 고정 · 너비가 바뀔 때만 달라진다 (재생 중 원 크기와 무관)
+  const P = Object.fromEntries(CLUSTERS.map((c) => [c.id, pos(c.id)])) as Record<ClusterId, Pt>;
+  const posKey = CLUSTERS.map((c) => `${Math.round(P[c.id].x)},${Math.round(P[c.id].y)}`).join(' ');
+  const geo = useMemo(() => {
+    const shapes = new Map(links.map((l) => {
+      const a = P[l.source], b = P[l.target];
+      const obstacles = CLUSTERS.filter((c) => c.id !== l.source && c.id !== l.target).map((c) => ({ ...P[c.id], r: R_BLOCK }));
+      const ctrl = bendControl(a, b, obstacles, BEND_PAD);
+      return [`${l.source}>${l.target}` as string, { ctrl, e: curvedEnds(a, b, R_BLOCK, R_BLOCK, ARROW_GAP, ctrl) }] as const;
+    }));
+    const blockers = CLUSTERS.flatMap((c) => nodeBoxes({ ...P[c.id], r: R_BLOCK }, c.name));
+    const labels = placeEdgeLabels(
+      links.flatMap((l) => {
+        const g = shapes.get(`${l.source}>${l.target}`);
+        return g?.e ? [{ key: `${l.source}>${l.target}`, text: edgeLabel(l), strength: Math.abs(l.r), a: { x: g.e.x1, y: g.e.y1 }, c: g.e.c, b: { x: g.e.x2, y: g.e.y2 } }] : [];
+      }),
+      blockers, size,
+    );
+    return { shapes, labels };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [posKey, linkKey, size]);
+
   const mk = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const head = data ? networkHead(data) : null;
   const sum = data ? networkSummary(data) : null;
@@ -149,9 +176,11 @@ export function FlowNetworkCard({ data, error, stale, timeline, sel, dispatch }:
               <g>
                 {links.map((l) => {
                   const on = !focus || l.source === focus || l.target === focus;
+                  const k = `${l.source}>${l.target}`;
+                  const g = geo.shapes.get(k);
                   return (
-                    <Edge key={`${l.source}>${l.target}`} link={l} a={pos(l.source)} b={pos(l.target)} ra={radius(l.source)} rb={radius(l.target)}
-                      minR={data.params.minR} dim={!on} showLabel={on} marker={`url(#${mk}-${l.r < 0 ? 'o' : 't'})`} />
+                    <Edge key={k} link={l} a={pos(l.source)} b={pos(l.target)} ra={radius(l.source)} rb={radius(l.target)} ctrl={g?.ctrl ?? null}
+                      label={geo.labels.get(k) ?? null} minR={data.params.minR} dim={!on} showLabel={on} marker={`url(#${mk}-${l.r < 0 ? 'o' : 't'})`} />
                   );
                 })}
               </g>
@@ -184,20 +213,29 @@ export function FlowNetworkCard({ data, error, stale, timeline, sel, dispatch }:
   );
 }
 
-type EdgeProps = { link: FlowNetworkLink; a: Pt; b: Pt; ra: number; rb: number; minR: number; dim: boolean; showLabel: boolean; marker: string };
+type EdgeProps = {
+  link: FlowNetworkLink; a: Pt; b: Pt; ra: number; rb: number;
+  /** 다른 원을 피해 휠 때의 제어점 (곧은 선이면 null) */
+  ctrl: Pt | null;
+  /** 라벨 가운데 (placeEdgeLabels) */
+  label: Pt | null;
+  minR: number; dim: boolean; showLabel: boolean; marker: string;
+};
 
-function Edge({ link, a, b, ra, rb, minR, dim, showLabel, marker }: EdgeProps) {
+function Edge({ link, a, b, ra, rb, ctrl, label, minR, dim, showLabel, marker }: EdgeProps) {
   const tip = useTip(tooltipModel(edgeTip(link)));
-  const e = edgeEnds(a, b, ra, rb, ARROW_GAP);
+  // 끝은 지금 원 크기로 자른다 (재생 중 원이 커지고 작아져도 화살표가 둘레에 닿게)
+  const e = curvedEnds(a, b, ra, rb, ARROW_GAP, ctrl);
   if (!e) return null;
   const rel = networkRelation(link.r);
-  const mx = (e.x1 + e.x2) / 2, my = (e.y1 + e.y2) / 2;
+  const d = edgePath(e, ctrl);
+  const lp = label ?? { x: (e.x1 + e.x2) / 2, y: (e.y1 + e.y2) / 2 - 8 };
   return (
     <g className={cx('fl-net-edge', rel.kind, dim && 'dim')} {...tip} tabIndex={0} role="img"
       aria-label={`${edgeTip(link).title} ${edgeLabel(link)} — 추정 연관, 인과 아님`}>
-      <line className="hit" x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} />
-      <line className="ln" x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} strokeWidth={edgeWidth(link.r, minR)} markerEnd={marker} />
-      {showLabel && <text className="lb" x={mx} y={my - 4} textAnchor="middle">{edgeLabel(link)}</text>}
+      <path className="hit" d={d} />
+      <path className="ln" d={d} strokeWidth={edgeWidth(link.r, minR)} markerEnd={marker} />
+      {showLabel && <text className="lb" x={lp.x} y={lp.y + 3.5} textAnchor="middle">{edgeLabel(link)}</text>}
     </g>
   );
 }

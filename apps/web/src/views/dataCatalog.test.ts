@@ -28,6 +28,15 @@ describe('받는 자료 목록이 기준 문서와 맞는가', () => {
     for (const a of SERVER_APIS) expect(src, a.path).toContain(`'${a.path}'`);
   });
 
+  it('흐름 분석 API 4개(/api/flow/*)가 있고, 연결망은 추정 · 인과 아님, 흐름도는 건수만임을 적는다', () => {
+    const flow = SERVER_APIS.filter((a) => a.path.startsWith('/api/flow/'));
+    expect(flow.map((a) => a.path)).toEqual(['/api/flow/days', '/api/flow/timeline', '/api/flow/sankey', '/api/flow/network']);
+    const net = flow.find((a) => a.path === '/api/flow/network')!.detail;
+    expect(net).toContain('추정');
+    expect(net).toContain('인과가 아님');
+    expect(flow.find((a) => a.path === '/api/flow/sankey')!.detail).toContain('빌번호 · 고객번호는 없음');
+  });
+
   it('관계와 API가 가리키는 테이블 · 컬럼이 목록에 있다', () => {
     for (const r of RELATIONS) {
       const from = tableById(r.from);

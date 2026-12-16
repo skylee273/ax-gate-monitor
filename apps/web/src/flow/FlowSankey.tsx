@@ -19,6 +19,7 @@ import { LV } from '../theme';
 import { flowApi } from './flowApi';
 import { sankeyLayout, type SankeyBand, type SankeyBox } from './layout';
 import {
+  placeNodeLabels, type LabelSpot,
   bandTone, crumbs, cumulativeSankey, cutHourCount, drillReduce, hourBars, INITIAL_DRILL, linkKey, pieces, resolveDrill,
   sankeyHighlight, splitLayout, worstLevel, type Piece, type SankeyFocus,
 } from './sankeyView';
@@ -158,6 +159,11 @@ function MainDiagram({ data, levels, sel, dispatch, rangeText, onOpen }: MainPro
   const [wrapRef, width] = useWidth<HTMLDivElement>(640);
   const layout = useMemo(() => sankeyLayout(data, { width, height: HEIGHT }, { nodeWidth: NODE_W, nodePadding: 14 }), [data, width]);
   const names = useMemo(() => new Map<string, string>(data.nodes.map((n) => [n.id, n.name])), [data]);
+  // 노드 이름 자리: 이웃 열 이름 · 다른 노드 막대와 겹치지 않게 (배치가 바뀔 때만)
+  const spots = useMemo(() => placeNodeLabels(
+    layout.nodes.map((n) => ({ id: n.id, x0: n.x0, x1: n.x1, y0: n.y0, y1: n.y1, text: `${names.get(n.id) ?? n.id} ${num(n.value)}` })),
+    { width, height: HEIGHT }, LABEL_PAD,
+  ), [layout, names, width]);
   const [local, setLocal] = useState<SankeyFocus>(null);
   // 내 호버가 먼저, 없으면 다른 카드에서 올린 구간, 그것도 없으면 고른 구간
   const shared = sel.hoverCluster ?? sel.cluster;
@@ -213,7 +219,7 @@ function MainDiagram({ data, levels, sel, dispatch, rangeText, onOpen }: MainPro
           ))}
         </g>
         {layout.nodes.map((n) => (
-          <Node key={n.id} n={n} name={names.get(n.id) ?? n.id} level={levels.get(n.id) ?? null} width={width} rangeText={rangeText}
+          <Node key={n.id} n={n} name={names.get(n.id) ?? n.id} level={levels.get(n.id) ?? null} spot={spots.get(n.id) ?? null} rangeText={rangeText}
             dim={!!hl && !hl.nodes.has(n.id)} selected={sel.cluster === n.id}
             onHover={hoverNode} onPick={(id) => isCluster(id) && dispatch({ type: 'cluster', id })} />
         ))}
@@ -260,7 +266,8 @@ type NodeProps = {
   n: SankeyBox;
   name: string;
   level: Level | null;
-  width: number;
+  /** 이름 자리 (placeNodeLabels). 없으면 노드 오른쪽 가운데 */
+  spot: LabelSpot | null;
   rangeText: string;
   dim: boolean;
   selected: boolean;
@@ -268,14 +275,13 @@ type NodeProps = {
   onPick: (id: string) => void;
 };
 
-const Node = memo(function Node({ n, name, level, width, rangeText, dim, selected, onHover, onPick }: NodeProps) {
-  const right = n.x1 + 120 < width;
+const Node = memo(function Node({ n, name, level, spot, rangeText, dim, selected, onHover, onPick }: NodeProps) {
   const tip = useTip(tooltipModel({
     title: name, value: n.value, unit: '건', level: bandTone(level),
     notes: [`범위 ${rangeText} · 들어오고 나간 이동 중 큰 쪽`, ...(level ? [`범위 안 최악 ${LEVEL_LABEL[level]}`] : []), ...(isCluster(n.id) ? ['누르면 이 구간을 고릅니다'] : [])],
     format: num,
   }));
-  const y = (n.y0 + n.y1) / 2;
+  const at = spot ?? { x: n.x1 + LABEL_PAD, y: (n.y0 + n.y1) / 2, anchor: 'start' as const };
   return (
     <g className={cx('fl-sk-node', dim && 'dim', selected && 'sel')}
       {...tip}
@@ -284,7 +290,7 @@ const Node = memo(function Node({ n, name, level, width, rangeText, dim, selecte
       onClick={() => onPick(n.id)}>
       <rect x={n.x0} y={n.y0} width={n.x1 - n.x0} height={Math.max(1, n.y1 - n.y0)} rx={2}
         style={level === 'jam' || level === 'warn' ? { fill: LV[level].c } : undefined} />
-      <text x={right ? n.x1 + LABEL_PAD : n.x0 - LABEL_PAD} y={y} dy="0.35em" textAnchor={right ? 'start' : 'end'}>
+      <text x={at.x} y={at.y} dy="0.35em" textAnchor={at.anchor}>
         {name} <tspan className="v">{num(n.value)}</tspan>
       </text>
     </g>

@@ -1,15 +1,15 @@
 /**
  * 흐름 분석 탭(`#/flow`, phase 9) — 본사 분석 · 운영용 탐색 화면. App.tsx가 React.lazy로 불러와 다른 탭의 첫 로드에 들어가지 않는다.
  *
- * 맨 위 타임라인(날짜 · 재생 · 범위 브러시) + 아래 카드 3개(흐름도 · 연결망 · 히트맵)가 같은 선택(FlowSelection)을 본다.
- * 이 step(9-2)에서는 히트맵 카드만 그린다. 흐름도 카드는 자리와 요약(건수)만 — step 3에서 그림을 붙인다. 연결망 카드는 flow/FlowNetwork.tsx(9-4).
+ * 맨 위 타임라인(날짜 · 재생 · 범위 브러시, flow/FlowTimeline.tsx) + 아래 카드 3개가 같은 선택(FlowSelection, flow/selection.ts)을 본다:
+ * 흐름도(flow/FlowSankey.tsx — 단계적 펼침, 자기 요청) · 연결망(flow/FlowNetwork.tsx — 여기서 받아 넘김) · 히트맵(flow/FlowHeatmap.tsx — 칸 근거 E11).
+ * 이 파일은 자료 받기(타임라인 · 연결망), 재생 루프(프레임당 한 번), 키보드(←/→ · Space · Esc)만 맡는다.
  * 자료는 집계(건수 · 비율)뿐이고 고객 단위 식별자는 없다. 연결망은 추정 연관이며 인과가 아니다.
  * 날짜는 해시 `#/flow?date=YYYYMMDD`, 없으면 오늘(스냅샷 today, 기록이 없으면 기록이 있는 마지막 날).
  */
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { type FlowNetwork, type FlowTimeline, type Snapshot } from '@ax/shared';
 import { flowApi } from '../flow/flowApi';
-import { cx } from '../format';
 import { FlowHeatmap } from '../flow/FlowHeatmap';
 import { FlowSankey } from '../flow/FlowSankey';
 import { FlowNetworkCard } from '../flow/FlowNetwork';
@@ -22,8 +22,7 @@ import { useReducedMotion } from '../motion/hooks';
 import { useRoute } from './route';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const num = (n: number) => n.toLocaleString('ko-KR');
-/** 흐름도 · 연결망 요약을 다시 받기 전 기다림 (브러시를 끄는 동안 요청이 쌓이지 않게) */
+/** 연결망을 다시 받기 전 기다림 (브러시를 끄는 동안 요청이 쌓이지 않게) */
 const SUMMARY_DEBOUNCE_MS = 300;
 /** 오늘 타임라인을 다시 받는 간격 (화면 갱신 주기 — 운영 기준값 아님) */
 const TIMELINE_REFRESH_MS = 60_000;
@@ -134,7 +133,7 @@ export function FlowView({ snap }: { snap: Snapshot }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [togglePlay]);
 
-  // ───── 흐름도 · 연결망 요약 (날짜 · 범위가 바뀔 때만, 재생으로는 다시 받지 않음) ─────
+  // ───── 연결망 (날짜 · 범위가 바뀔 때만, 재생으로는 다시 받지 않음. 흐름도는 카드가 직접 받는다) ─────
   const q = rangeQuery(sel);
   const qKey = `${sel.date}|${q.from}|${q.to}`;
   const [network, setNetwork] = useState<Loaded<FlowNetwork> | null>(null);
@@ -159,7 +158,7 @@ export function FlowView({ snap }: { snap: Snapshot }) {
         <FlowSankey sel={sel} dispatch={dispatch} playing={playing} timeline={timeline} />
         <FlowNetworkCard data={network?.data ?? null} error={network?.error ?? null} stale={network?.key !== qKey} timeline={timeline} sel={sel} dispatch={dispatch} />
       </div>
-      <FlowHeatmap timeline={timeline} sel={sel} dispatch={dispatch} thresholds={snap.settings.thresholds} loading={tl?.key !== date} error={tl?.key === date ? tl.error : null} />
+      <FlowHeatmap timeline={timeline} sel={sel} dispatch={dispatch} thresholds={snap.settings.thresholds} sla={snap.settings.sla} loading={tl?.key !== date} error={tl?.key === date ? tl.error : null} />
       <Notices />
     </div>
   );

@@ -4,6 +4,7 @@ import type { FlowNetwork, FlowNetworkLink, FlowTimeline } from '@ax/shared';
 import {
   clampPoint, countMax, edgeEnds, edgeLabel, edgeTip, edgeWidth, isDrag, neighborsOf, networkEmptyText, networkHead,
   nodeRadius, nodeStateAt, nodeTip, seedPositions, timelineIndex,
+  bendControl, curvedEnds, edgePath, labelBox, nodeBoxes, placeEdgeLabels, quadAt, segDistance,
 } from './networkView';
 
 const at = (hm: string) => Date.parse(`2026-12-14T${hm}:00+09:00`);
@@ -164,5 +165,77 @@ describe('clampPoint · isDrag', () => {
   it('4px 이상 움직여야 끌기 (그보다 적으면 누르기)', () => {
     expect(isDrag(3, 0)).toBe(false);
     expect(isDrag(3, 3)).toBe(true); // √18 ≈ 4.24
+  });
+});
+
+describe('segDistance — 점과 선분 거리', () => {
+  it('손계산: (5,5)와 (0,0)–(10,0) → d 5 · t 0.5, (−3,4) → 끝점까지 5 · t 0', () => {
+    expect(segDistance({ x: 5, y: 5 }, { x: 0, y: 0 }, { x: 10, y: 0 })).toEqual({ d: 5, t: 0.5 });
+    expect(segDistance({ x: -3, y: 4 }, { x: 0, y: 0 }, { x: 10, y: 0 })).toEqual({ d: 5, t: 0 });
+  });
+});
+
+describe('bendControl — 다른 원을 피해 휘기', () => {
+  const a = { x: 0, y: 0 }, b = { x: 100, y: 0 };
+  it('손계산: (50,4) r10 · pad 4 → 파고든 깊이 10 + 4 − 4 = 10, t 0.5 → k = 10 ÷ (2·0.25) = 20, 원 반대쪽(위) → (50, −20)', () => {
+    expect(bendControl(a, b, [{ x: 50, y: 4, r: 10 }], 4)).toEqual({ x: 50, y: -20 });
+  });
+  it('곡선 가운데(t 0.5)는 제어점 쪽으로 k/2 = 10 밀려 원 둘레 + pad(14)에 닿는다', () => {
+    const m = quadAt(a, { x: 50, y: -20 }, b, 0.5);
+    expect(m).toEqual({ x: 50, y: -10 });
+    expect(Math.hypot(m.x - 50, m.y - 4)).toBe(14);
+  });
+  it('멀리 있으면 · 선 양 끝 10% 안이면 null', () => {
+    expect(bendControl(a, b, [{ x: 50, y: 30, r: 10 }], 4)).toBeNull();
+    expect(bendControl(a, b, [{ x: 5, y: 0, r: 10 }], 4)).toBeNull();
+  });
+  it('선 위에 딱 걸치면 아래(+법선)로, k는 maxK까지: (50,0) r100 → need 100, k 200 → 140', () => {
+    expect(bendControl(a, b, [{ x: 50, y: 0, r: 100 }], 0)).toEqual({ x: 50, y: 140 });
+  });
+});
+
+describe('curvedEnds · edgePath — 휜 선의 끝', () => {
+  it('손계산: 제어점 (50,−50) → 시작 = (0,0) + r10 × (0.7071, −0.7071), 끝 = (100,0) + 12 × (−0.7071, −0.7071)', () => {
+    const e = curvedEnds({ x: 0, y: 0 }, { x: 100, y: 0 }, 10, 10, 2, { x: 50, y: -50 })!;
+    expect(e.x1).toBeCloseTo(7.071, 3);
+    expect(e.y1).toBeCloseTo(-7.071, 3);
+    expect(e.x2).toBeCloseTo(91.515, 3);
+    expect(e.y2).toBeCloseTo(-8.485, 3);
+    expect(edgePath(e, e.c)).toBe('M7.1,-7.1Q50,-50 91.5,-8.5');
+  });
+  it('제어점이 없으면 곧은 선(edgeEnds와 같음), 원이 겹치면 null', () => {
+    const e = curvedEnds({ x: 0, y: 0 }, { x: 100, y: 0 }, 10, 10, 2, null)!;
+    expect(e).toMatchObject(edgeEnds({ x: 0, y: 0 }, { x: 100, y: 0 }, 10, 10, 2)!);
+    expect(edgePath(e, null)).toBe('M10,0L88,0');
+    expect(curvedEnds({ x: 0, y: 0 }, { x: 15, y: 0 }, 10, 10, 2, null)).toBeNull();
+  });
+});
+
+describe('placeEdgeLabels — 라벨끼리 · 원과 겹치지 않게', () => {
+  const size = { width: 400, height: 200 };
+  const line = (key: string, y: number, strength: number) => ({ key, text: 'r 0.90 · 같은 때', strength, a: { x: 0, y }, c: { x: 100, y }, b: { x: 200, y } });
+  it('라벨 상자: 영숫자 · 기호 10자 × 5.8 + 한글 3자 × 9.5 = 86.5 → 87 + 4 = 91 × 12', () => {
+    expect(labelBox('r 0.90 · 같은 때')).toEqual({ w: 91, h: 12 });
+  });
+  it('같은 선 둘: 강한 선이 가운데 위(100, 42), 약한 선은 같은 자리 대신 가운데 아래(100, 59)', () => {
+    const m = placeEdgeLabels([line('약', 50, 0.6), line('강', 50, 0.9)], [], size);
+    expect(m.get('강')).toEqual({ x: 100, y: 42 });
+    expect(m.get('약')).toEqual({ x: 100, y: 59 });
+  });
+  it('그림 위로 넘치면 아래 자리(y 4 → 13), 원 상자를 피한다', () => {
+    expect(placeEdgeLabels([line('a', 4, 0.8)], [], size).get('a')).toEqual({ x: 100, y: 13 });
+    // 상자(x 60~140)가 t 0.5 · 0.38 · 0.62 자리를 다 덮으면 겹침이 가장 작은 자리: t 0.28(x 56, 상자 10.5~101.5 → 겹침 41.5 × 12) — t 0.72(x 144)와 같으면 먼저 본 것
+    const block = { x: 60, y: 30, w: 80, h: 40 };
+    expect(placeEdgeLabels([line('a', 50, 0.8)], [block], size).get('a')).toEqual({ x: 56, y: 42 });
+  });
+  it('모든 후보가 그림 밖이면 안으로 밀어 넣는다: 오른쪽 끝(x 390) 세로선 → 라벨 너비 91의 절반만큼 안(x 354.5)', () => {
+    const v = { key: 'v', text: 'r 0.90 · 같은 때', strength: 0.9, a: { x: 390, y: 20 }, c: { x: 390, y: 100 }, b: { x: 390, y: 180 } };
+    expect(placeEdgeLabels([v], [], size).get('v')).toEqual({ x: 354.5, y: 92 });
+  });
+  it('원 + 이름 상자: 이름은 가장 작은 원(rMin 8) 아래 2px부터 가장 큰 원(r 22) 아래 글자 끝까지 — 6자 × 10.5 = 63, 높이 22 − 8 + 13 = 27', () => {
+    expect(nodeBoxes({ x: 100, y: 100, r: 22 }, 'T2 인도장')).toEqual([
+      { x: 78, y: 78, w: 44, h: 44 },
+      { x: 100 - 31.5, y: 110, w: 63, h: 27 },
+    ]);
   });
 });

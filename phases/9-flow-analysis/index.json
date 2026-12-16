@@ -35,7 +35,8 @@
     {
       "step": 5,
       "name": "flow-polish-docs",
-      "status": "pending"
+      "status": "completed",
+      "summary": "마무리 · 문서. E11 히트맵 칸 상세(.fl-pop: 체류 빌 · SLA 대비 · 평균 체류 환산(추정) · 그날 평균 대비 · 10분 전보다 · VOC 1시간; 누르면 열고 그 구간 선택, 다시 누르거나 Esc(캡처 단계)로 닫기), 히트맵 · 타임라인 띠 툴팁을 공용 E15(RichTooltip useTipAt + timelineView heatCellTip · sparkTip)로 — 옛 .fl-tip · heatCellText 제거. 연결망: 선이 다른 노드를 지나면 2차 곡선으로 휨(networkView bendControl · edgePath), 선 라벨 겹침 피하기(placeEdgeLabels, 영역 안 고정), 흐름도 노드 이름 겹침 피하기(sankeyView placeNodeLabels). FlowView 머리 주석 정리 · 안 쓰는 import 제거. dataCatalog SERVER_APIS에 /api/flow/days · timeline · sankey · network(추정 · 인과 아님 · 빌번호/고객번호 없음). 문서: screens.html 그림 9장 새로 찍음(번호표 재배치) + 9 흐름 분석(그림 · 읽는 법 · 추정 표시 · 계산식) + 10 움직임 규칙(phase 8 미뤄둔 것), 2.83 MB; plan.md 9단계(phase 8) · 10단계(phase 9) 결과; 목업 다시 생성(610 KB). 검증: typecheck · npm test 1403(72 파일) · build · check_steps 통과, backtest 도착 24.5% · 수령 19.4%(기존 초과 그대로). 번들 index 445.54 → 447.02 kB(gzip 138.44), FlowView 65.66 → 73.38 kB(gzip 28.02). Playwright 1440× 실제 서버(12/16, 60×) · 목업 각각 일반 · 움직임 줄이기(OS · 토글): 브러시 → 카드 3개, 히트맵 호버 → 흐름도 · 연결망 강조, 연결망 누르기 → 흐름도 필터, 펼침 2단계 → 빵부스러기 복귀, 칸 상세 · Esc, 페이지 오류 0, 줄이기 전환 0s. 성능(헤드리스): 60× 하루 재생 1085프레임 평균 16.7ms · 긴 작업 0. API(무압축 중앙값): timeline 88 KB 14.6ms, sankey 26.7 KB 9.7ms, network 4.1 KB 9.1ms, 식별자 없음. 편차 5 + note 4(phase 8 step 7 note 1). 남은 것: 선 화살표가 노드 이름에 닿는 경우, 데모 연결망 고정, 응답 압축 없음, 성능은 헤드리스만 측정, 그림은 18:40~19:10 시각."
     }
   ]
 }

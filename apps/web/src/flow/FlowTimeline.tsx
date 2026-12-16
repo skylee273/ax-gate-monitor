@@ -2,11 +2,13 @@
  * 흐름 탭 맨 위 타임라인: 날짜 고르기 · 정체 구간 수 스파크 · 재생 헤드(끌기) · ▶ 재생(1× · 10× · 60×) · 범위 브러시(끌기).
  * 상태는 FlowView의 flowSelect 리듀서에 있고, 여기는 그리기와 포인터 입력만 맡는다.
  */
-import { memo, useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { CLUSTER_BY_ID, kstHm, type FlowTimeline as Timeline } from '@ax/shared';
+import { useTipAt } from '../components/RichTooltip';
+import { tooltipModel } from '../components/tooltipModel';
 import { cx } from '../format';
 import { dayWindow, PLAY_SPEEDS, snapDown, type FlowAction, type FlowSelection, type PlaySpeed, type Span } from './selection';
-import { sparkOf, sparkPath, tOf, xOf } from './timelineView';
+import { sparkOf, sparkPath, sparkTip, tOf, xOf } from './timelineView';
 import { useWidth } from './useWidth';
 
 const PAD = 10;
@@ -37,6 +39,21 @@ export function FlowTimeline({ sel, dispatch, timeline, days, today, onDate, pla
   const iw = Math.max(1, width - PAD * 2);
   const x = (t: number) => PAD + xOf(t, w, iw);
   const drag = useRef<{ mode: 'pending' | 'brush' | 'time'; x0: number; t0: number } | null>(null);
+  const tip = useTipAt();
+  const bySlot = useMemo(() => new Map((timeline?.points ?? []).map((p) => [p.t, p])), [timeline]);
+  /** 칸 툴팁 (E15): 포인터가 든 10분 칸의 정체 · 주의 · 원활 구간 수. 칸이 바뀔 때만 다시 연다 */
+  const tipSlot = useRef<number | null>(null);
+  const showSlotTip = (svg: SVGSVGElement, t: number) => {
+    if (tipSlot.current === t) return;
+    tipSlot.current = t;
+    const r = svg.getBoundingClientRect();
+    const left = r.left + x(t);
+    tip.show(tooltipModel(sparkTip(t, bySlot.get(t) ?? null)), { left, top: r.top, bottom: r.top + SPARK_H, width: Math.max(1, x(t + 600_000) - x(t)) });
+  };
+  const hideTip = () => {
+    tipSlot.current = null;
+    tip.hide();
+  };
 
   const localX = (e: React.PointerEvent) => e.clientX - (e.currentTarget as SVGSVGElement).getBoundingClientRect().left - PAD;
 
@@ -44,6 +61,7 @@ export function FlowTimeline({ sel, dispatch, timeline, days, today, onDate, pla
     if (e.button !== 0) return;
     const lx = localX(e);
     (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
+    hideTip();
     const onKnob = Math.abs(lx + PAD - x(sel.time)) <= 8;
     drag.current = { mode: onKnob ? 'time' : 'pending', x0: lx, t0: tOf(lx, w, iw) };
   };
@@ -51,7 +69,9 @@ export function FlowTimeline({ sel, dispatch, timeline, days, today, onDate, pla
     const d = drag.current;
     const lx = localX(e);
     if (!d) {
-      dispatch({ type: 'hover', cluster: sel.hoverCluster, t: snapDown(tOf(lx, w, iw)) });
+      const t = snapDown(tOf(lx, w, iw));
+      dispatch({ type: 'hover', cluster: sel.hoverCluster, t });
+      if (t < w.to) showSlotTip(e.currentTarget, t);
       return;
     }
     if (d.mode === 'time') dispatch({ type: 'seek', t: tOf(lx, w, iw) });
@@ -115,7 +135,10 @@ export function FlowTimeline({ sel, dispatch, timeline, days, today, onDate, pla
       <div ref={wrapRef} className="fl-track">
         <svg width={width} height={H} role="slider" aria-label="재생 헤드 시각" aria-valuemin={w.from} aria-valuemax={w.to} aria-valuenow={sel.time}
           aria-valuetext={kstHm(sel.time)} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
-          onPointerLeave={() => !drag.current && dispatch({ type: 'hover', cluster: sel.hoverCluster, t: null })}
+          onPointerLeave={() => {
+            hideTip();
+            if (!drag.current) dispatch({ type: 'hover', cluster: sel.hoverCluster, t: null });
+          }}
           onPointerCancel={() => (drag.current = null)}>
           <defs>
             <clipPath id="fl-past-clip"><rect x={0} y={0} width={Math.max(0, x(sel.time))} height={H} /></clipPath>

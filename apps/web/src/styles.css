@@ -1040,8 +1040,9 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .fl-heat-head text { font: 500 9.5px var(--mono); fill: var(--text3); }
 .fl-heat-now { stroke: var(--dark); stroke-width: 1.5; pointer-events: none; }
 .fl-heat-hovercol { fill: none; stroke: var(--accent); stroke-width: 1; pointer-events: none; }
-.fl-tip { position: absolute; z-index: 5; pointer-events: none; padding: 6px 9px; border-radius: 8px; background: oklch(0.25 0.015 250 / 0.94); color: #fff;
-  font-size: 11px; line-height: 1.4; box-shadow: 0 4px 14px oklch(0 0 0 / 0.18); white-space: nowrap; }
+.fl-heat-open { fill: none; stroke: var(--dark); stroke-width: 1.5; pointer-events: none; }
+/* E11 칸 근거 — 관제 히트맵의 .heat-pop 모양 그대로 (등장 xp-pop-in, 움직임 줄이기면 공통 규칙이 끔) */
+.fl-pop { cursor: default; }
 .fl-notice { font-size: 11px; color: var(--text2); padding: 0 2px; }
 .fl-notice summary { cursor: pointer; color: var(--text3); }
 .fl-notice ul { margin: 6px 0; padding-left: 18px; }
@@ -1158,7 +1159,7 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .fl-net-wrap svg { display: block; touch-action: none; user-select: none; }
 .fl-net-edge { transition: opacity var(--dur-base) var(--ease-out); outline: none; }
 .fl-net-edge.dim { opacity: 0.15; }
-.fl-net-edge .hit { stroke: transparent; stroke-width: 12; }
+.fl-net-edge .hit { fill: none; stroke: transparent; stroke-width: 12; }
 .fl-net-edge .ln { fill: none; stroke-linecap: round; pointer-events: none; }
 .fl-net-edge.together .ln { stroke: oklch(0.66 0.14 60 / 0.85); }
 .fl-net-edge.opposite .ln { stroke: oklch(0.52 0.13 245 / 0.85); stroke-dasharray: 5 4; stroke-linecap: butt; }

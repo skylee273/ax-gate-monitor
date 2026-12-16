@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseDbTime, type FlowSankey, type FlowTimeline } from '@ax/shared';
 import {
+  placeNodeLabels, textWidth,
   bandTone, crumbs, cumulativeSankey, cutHourCount, drillReduce, hourBars, INITIAL_DRILL, pieceLabel, pieces, resolveDrill,
   sankeyHighlight, splitLayout, worstLevel, type Drill,
 } from './sankeyView';
@@ -180,5 +181,31 @@ describe('hourBars — 고른 조각의 시간대별 건수', () => {
   });
   it('조각을 안 고르면 띠 전체 시별', () => {
     expect(hourBars(S.links[0], null, S.hours)).toEqual([{ hour: 9, count: 2 }, { hour: 10, count: 3 }]);
+  });
+});
+
+describe('placeNodeLabels — 노드 이름이 이웃 열 이름과 겹치지 않게 (9-5)', () => {
+  const size = { width: 300, height: 200 };
+  it('글자 폭 어림: "T2 인도장 473" = 한글 3 × 10.5 + 그 밖 7 × 6.2 = 74.9', () => {
+    expect(textWidth('T2 인도장 473')).toBeCloseTo(74.9, 5);
+  });
+  it('자리가 넉넉하면 오른쪽 가운데', () => {
+    const m = placeNodeLabels([{ id: 'a', x0: 10, x1: 20, y0: 40, y1: 60, text: 'AB' }], size, 5);
+    expect(m.get('a')).toEqual({ x: 25, y: 50, anchor: 'start' });
+  });
+  it('오른쪽이 그림 밖이면 왼쪽(끝 맞춤)', () => {
+    const m = placeNodeLabels([{ id: 'z', x0: 280, x1: 290, y0: 40, y1: 60, text: 'ABCD' }], size, 5);
+    expect(m.get('z')).toEqual({ x: 275, y: 50, anchor: 'end' });
+  });
+  it('왼쪽 열 이름(오른쪽으로 뻗음)과 오른쪽 열 이름(왼쪽으로 뻗음)이 같은 높이면, 뒤 노드는 오른쪽 · 위 · 아래 중 빈 자리로', () => {
+    // a: x1 100 → 이름 105~167(10자 × 6.2 = 62), 막대 y 95~105. b: x0 180, 오른쪽은 그림 밖(195 + 124 > 300)
+    const nodes = [
+      { id: 'a', x0: 90, x1: 100, y0: 95, y1: 105, text: 'AAAAAAAAAA' },
+      { id: 'b', x0: 180, x1: 190, y0: 90, y1: 110, text: 'BBBBBBBBBBBBBBBBBBBB' }, // 20자 × 6.2 = 124 → 오른쪽 195~319는 밖
+    ];
+    const m = placeNodeLabels(nodes, size, 5);
+    expect(m.get('a')).toEqual({ x: 105, y: 100, anchor: 'start' });
+    // 왼쪽 가운데(51~175, y 93.5~106.5)는 a 이름(105~167)과 겹침 → 오른쪽 위 · 아래는 밖 → 왼쪽 위 y 86(79.5~92.5, a 막대 95~ 위)
+    expect(m.get('b')).toEqual({ x: 175, y: 86, anchor: 'end' });
   });
 });

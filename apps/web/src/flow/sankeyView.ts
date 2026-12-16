@@ -175,3 +175,46 @@ export function hourBars(link: Pick<FlowSankeyLink, 'byHour'>, part: string | nu
     return { hour, count: !h ? 0 : part === null ? h.count : h.breakdown?.[part] ?? 0 };
   });
 }
+
+/* ───── 노드 이름 자리 (9-5: 이웃 열의 이름끼리 겹치지 않게) ───── */
+
+/** 글자 폭 어림 (11px 글꼴): 한글 10.5px, 그 밖 6.2px */
+export const textWidth = (text: string) => [...text].reduce((w, ch) => w + (/[ᄀ-ᇿ㄰-㆏가-힣]/.test(ch) ? 10.5 : 6.2), 0);
+
+export type LabelSpot = { x: number; y: number; anchor: 'start' | 'end' };
+type NodeRect = { id: string; x0: number; x1: number; y0: number; y1: number; text: string };
+
+const LABEL_H = 13;
+/** 후보: [쪽, 세로 밀기] — 오른쪽 가운데 → 왼쪽 가운데 → 오른쪽 위/아래 → 왼쪽 위/아래 → 두 칸 */
+const NODE_LABEL_CANDIDATES: [1 | -1, number][] = [[1, 0], [-1, 0], [1, -14], [1, 14], [-1, -14], [-1, 14], [1, -28], [1, 28], [-1, -28], [-1, 28]];
+
+/**
+ * 노드 이름 자리 고르기 (욕심쟁이): 왼쪽 열부터, 후보 중 그림 안에 들고 이미 놓은 이름 · 다른 노드 막대와 겹치지 않는 첫 자리.
+ * 없으면 겹치는 넓이가 가장 작은 자리. y는 글자 가운데. pad = 노드와 글자 사이.
+ */
+export function placeNodeLabels(nodes: readonly NodeRect[], size: { width: number; height: number }, pad: number): Map<string, LabelSpot> {
+  const placed: { x: number; y: number; w: number; h: number }[] = [];
+  const rects = nodes.map((n) => ({ x: n.x0, y: n.y0, w: n.x1 - n.x0, h: Math.max(1, n.y1 - n.y0) }));
+  const area = (p: { x: number; y: number; w: number; h: number }, q: { x: number; y: number; w: number; h: number }) => {
+    const ox = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x), oy = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y);
+    return ox > 0 && oy > 0 ? ox * oy : 0;
+  };
+  const out = new Map<string, LabelSpot>();
+  const order = [...nodes].sort((a, b) => a.x0 - b.x0 || a.y0 - b.y0);
+  for (const n of order) {
+    const w = textWidth(n.text);
+    const cy = (n.y0 + n.y1) / 2;
+    let best: { s: LabelSpot; box: typeof placed[number]; cost: number } | null = null;
+    for (const [side, dy] of NODE_LABEL_CANDIDATES) {
+      const y = cy + dy;
+      const box = { x: side > 0 ? n.x1 + pad : n.x0 - pad - w, y: y - LABEL_H / 2, w, h: LABEL_H };
+      const outside = box.x < 0 || box.x + w > size.width || box.y < 0 || box.y + LABEL_H > size.height;
+      const cost = (outside ? 1e6 : 0) + placed.reduce((s, q) => s + area(box, q), 0) + rects.reduce((s, q) => s + area(box, q), 0) + Math.abs(dy) * 0.01;
+      if (!best || cost < best.cost) best = { s: { x: side > 0 ? n.x1 + pad : n.x0 - pad, y, anchor: side > 0 ? 'start' : 'end' }, box, cost };
+      if (cost < 1) break;
+    }
+    out.set(n.id, best!.s);
+    placed.push(best!.box);
+  }
+  return out;
+}

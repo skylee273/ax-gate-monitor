@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { type FlowNetwork, type FlowTimeline } from '@ax/shared';
+import { tooltipModel } from '../components/tooltipModel';
 import {
-  axisSlots, heatCellText, heatRows, inSpan, networkRelation, networkSummary, sparkOf, sparkPath, tOf, xOf,
+  axisSlots, flowCellDetail, heatCellTip, heatRows, inSpan, networkRelation, networkSummary, sparkOf, sparkPath, sparkTip, tOf, xOf,
+  type HeatRow,
 } from './timelineView';
 
 const at = (hm: string, d = '14') => Date.parse(`2026-12-${d}T${hm}:00+09:00`);
@@ -93,16 +95,6 @@ describe('inSpan', () => {
   });
 });
 
-describe('heatCellText', () => {
-  it('구간 · 시각 · SLA 대비 · 등급 · 건수', () => {
-    expect(heatCellText('통합물류센터', at('06:20'), { id: 'tcenter', count: 44, ratio: 1.6, level: 'jam', voc1h: 2 }))
-      .toBe('통합물류센터 06:20 · SLA 대비 160% · 정체 · 44건');
-  });
-  it('기록이 없으면 그렇게 적는다', () => {
-    expect(heatCellText('T1 면세매장', at('06:10'), null)).toBe('T1 면세매장 06:10 · 기록 없음');
-  });
-});
-
 describe('networkRelation · networkSummary', () => {
   it('양의 상관은 함께 막힘, 음의 상관은 반대로 움직임 (둘 다 추정 연관)', () => {
     expect(networkRelation(0.82)).toEqual({ kind: 'together', label: '함께 막힘' });
@@ -119,5 +111,72 @@ describe('networkRelation · networkSummary', () => {
       ],
     } as Pick<FlowNetwork, 'samples' | 'links'>;
     expect(networkSummary(net)).toEqual({ together: 2, opposite: 1, samples: 42 });
+  });
+});
+
+describe('heatCellTip — 히트맵 칸 공용 툴팁(E15)', () => {
+  it('SLA 대비 % · 등급 · 막대(눈금 = 1.2 × 1.25 = 1.5 → 채움 80%, 기준선 66.7%) · 건수', () => {
+    const m = tooltipModel(heatCellTip('T1 면세매장', at('06:20'), { id: 'shop', count: 12, ratio: 1.2, level: 'warn', voc1h: 3 }));
+    expect(m.title).toBe('T1 면세매장 · 06:20~06:30');
+    expect(m.value).toBe('SLA 대비 120%');
+    expect(m.level).toBe('warn');
+    expect(m.bar).toEqual({ fill: 80, base: 66.7 });
+    expect(m.notes[0]).toBe('체류 빌 12건 · VOC 1시간 3건');
+  });
+  it('기록 없는 칸은 자료 없음 · 막대 없음', () => {
+    const m = tooltipModel(heatCellTip('매장', at('06:10'), null));
+    expect(m.value).toBe('자료 없음');
+    expect(m.bar).toBeNull();
+    expect(m.notes).toEqual(['이 칸은 기록이 없습니다']);
+  });
+});
+
+describe('flowCellDetail — 히트맵 칸 근거(E11)', () => {
+  const h = heatRows(tl);
+  const shop = h.rows.find((r) => r.id === 'shop')!;
+  it('손계산: 매장 06:20 — 12건, 120% 주의, 1.2 × SLA 15 = 약 18분(추정), 그날 평균 (10+12)/2 = 11건 → 109%, 앞 칸 없음', () => {
+    const d = flowCellDetail(shop, 2, h.slots, 15);
+    expect(d.title).toBe('T1 면세매장 · 06:20~06:30');
+    expect(d.level).toBe('warn');
+    expect(d.estimate).toBe(true);
+    expect(Object.fromEntries(d.lines)).toEqual({
+      '체류 빌': '12건',
+      'SLA 대비': '120% · 주의',
+      '평균 체류 (환산 · 추정)': '약 18분 (SLA 15분 × 120%)',
+      '그날 평균 대비': '109% (평균 11건)',
+      '10분 전보다': '— (앞 칸 기록 없음)',
+      'VOC 1시간': '0건',
+    });
+  });
+  it('앞 칸과의 차이(%p): 1.5 → 1.62 = +12%p, 1.62 → 1.5 = −12%p, 같으면 ±0%p', () => {
+    const it = (ratio: number) => ({ id: 'tcenter' as const, count: 40, ratio, level: 'jam' as const, voc1h: 0 });
+    const row = (a: number, b: number): HeatRow => ({ id: 'tcenter', name: '통합물류센터', cells: [it(a), it(b)] });
+    const slots = [at('06:00'), at('06:10')];
+    expect(Object.fromEntries(flowCellDetail(row(1.5, 1.62), 1, slots, 22).lines)['10분 전보다']).toBe('SLA 대비 +12%p');
+    expect(Object.fromEntries(flowCellDetail(row(1.62, 1.5), 1, slots, 22).lines)['10분 전보다']).toBe('SLA 대비 −12%p');
+    expect(Object.fromEntries(flowCellDetail(row(1.5, 1.5), 1, slots, 22).lines)['10분 전보다']).toBe('SLA 대비 ±0%p');
+    // 1.62 × 22 = 35.64 → 약 35.6분
+    expect(Object.fromEntries(flowCellDetail(row(1.5, 1.62), 1, slots, 22).lines)['평균 체류 (환산 · 추정)']).toBe('약 35.6분 (SLA 22분 × 162%)');
+  });
+  it('SLA를 모르면 평균 체류 — (추정 표시 없음), 기록 없는 칸은 한 줄', () => {
+    const d = flowCellDetail(shop, 0, h.slots, null);
+    expect(Object.fromEntries(d.lines)['평균 체류 (환산 · 추정)']).toBe('—');
+    expect(d.estimate).toBe(false);
+    const e = flowCellDetail(shop, 1, h.slots, 15);
+    expect(e.level).toBeNull();
+    expect(e.lines).toHaveLength(1);
+  });
+});
+
+describe('sparkTip — 타임라인 칸 툴팁', () => {
+  it('06:20 칸: 정체 2 · 주의 1 · 원활 0 (기록 3개 구간)', () => {
+    const m = tooltipModel(sparkTip(at('06:20'), tl.points[2]));
+    expect(m.title).toBe('06:20~06:30');
+    expect(m.value).toBe('2개 구간 정체');
+    expect(m.level).toBe('jam');
+    expect(m.notes[0]).toBe('주의 1개 · 원활 0개 (기록 3개 구간)');
+  });
+  it('기록 없는 칸', () => {
+    expect(tooltipModel(sparkTip(at('06:10'), null)).value).toBe('자료 없음');
   });
 });
