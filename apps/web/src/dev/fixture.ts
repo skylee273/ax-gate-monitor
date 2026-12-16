@@ -280,7 +280,8 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
       feed,
       mapping: { bill: 31, inferred: 42, none: 12 },
     },
-    delay: { stageCompare: [{ stage: 0, name: '주문', currentMin: 8, baselineMin: 7 }, { stage: 1, name: '창고작업', currentMin: Math.round(stages[1].avgDwellMin), baselineMin: 26 }, { stage: 2, name: '보세운송신고', currentMin: Math.round(stages[2].avgDwellMin), baselineMin: 33 }, { stage: 3, name: '인도장 대기', currentMin: Math.round(stages[3].avgDwellMin), baselineMin: 58 }] },
+    // 주문 단계는 평시 값이 없는 경우의 표시("— (평시 없음)", 결정 #7)를 보려고 null로 둔다
+    delay: { stageCompare: [{ stage: 0, name: '주문', currentMin: 8, baselineMin: null }, { stage: 1, name: '창고작업', currentMin: Math.round(stages[1].avgDwellMin), baselineMin: 26 }, { stage: 2, name: '보세운송신고', currentMin: Math.round(stages[2].avgDwellMin), baselineMin: 33 }, { stage: 3, name: '인도장 대기', currentMin: Math.round(stages[3].avgDwellMin), baselineMin: 58 }] },
     saleTypes: [{ saleType: '대면', inProcess: 212, avgLeadMin: 52 }, { saleType: '전시점', inProcess: 168, avgLeadMin: 64 }, { saleType: '전시통물', inProcess: 241, avgLeadMin: 118 }],
     undelivered: { total: 17, byGate: (['gT1E', 'gT1W', 'gCon', 'gT2'] as ClusterId[]).map((id) => ({ clusterId: id, name: byId[id].name, count: byId[id].rows.find((r) => r.bill === '05')?.count ?? 0 })), returnRegistered: 13, returnConfirmed: 7 },
     departureRisk: {

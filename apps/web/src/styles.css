@@ -220,6 +220,8 @@ button { font-family: var(--sans); }
 .marker .body span { font: 700 11px var(--mono); }
 .marker .vocb { position: absolute; left: 10px; top: -26px; padding: 1px 5px; border-radius: 9px; color: #fff; font: 700 9.5px var(--mono); white-space: nowrap; box-shadow: 0 1px 3px oklch(0.3 0.02 250 / 0.25); pointer-events: none; }
 .marker .fcb { position: absolute; left: 21px; top: 3px; padding: 0 5px; border-radius: 4px; background: oklch(1 0 0 / 0.94); border: 1.2px dashed currentColor; font: 700 9.5px/14px var(--mono); white-space: nowrap; pointer-events: none; }
+/* 수집 지연 중 오래된 자료로 낸 예고 (결정 #12) */
+.marker .fcb.stale { opacity: 0.45; }
 .marker .lbl { position: absolute; left: -75px; width: 150px; display: flex; justify-content: center; pointer-events: none; }
 .marker .lbl > div { display: flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 5px; background: oklch(1 0 0 / 0.92); border: 1px solid oklch(0.9 0.005 250); white-space: nowrap; }
 .map-ov { position: absolute; right: 14px; top: 14px; align-items: flex-end; display: flex; flex-direction: column; gap: 8px; z-index: 2; }

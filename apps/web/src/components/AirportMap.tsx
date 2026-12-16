@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ClusterId, ClusterSnapshot, Forecast, GateCode, Level, Settings } from '@ax/shared';
-import { timeHm } from '../format';
+import { kstHm, type ClusterId, type ClusterSnapshot, type Forecast, type GateCode, type Level, type Settings } from '@ax/shared';
 import { LV } from '../theme';
 
 const W = 960;
@@ -13,8 +12,14 @@ const clampView = (v: View): View => ({ z: v.z, tx: Math.min(0, Math.max(W - W *
 /** 이 배율보다 작게 축소되면(모바일) 마커를 읽을 수 있는 크기로 보정하고 라벨은 선택 시에만 */
 const MIN_MARKER = 0.7;
 
-/** 도면 예고 칩 한 개. text는 '16:00 대기 24분' (추정값) */
-export type GateNotice = { gate: GateCode; level: Level; text: string };
+/**
+ * 도면 예고 칩 한 개. text는 '16:30 기준 대기 24분' (추정값). 대기는 구간 끝 값이라 칸 끝 시각을 쓴다 (결정 #13).
+ * stale: 수집 지연 중 오래된 자료로 낸 예측 (결정 #12 — 칩을 흐리게)
+ */
+export type GateNotice = { gate: GateCode; level: Level; text: string; stale: boolean };
+
+/** 예측이 오래됐을 때 칩 툴팁 */
+export const STALE_NOTICE_TIP = '수집 지연 — 예측이 오래됨';
 
 /**
  * 인도장 구간별 정체 예고: 예측 범위 안에서 대기가 가장 긴 구간(`peak`)이 주의 이상인 인도장만 고른다.
@@ -27,7 +32,8 @@ export function gateNotices(clusters: Pick<ClusterSnapshot, 'id' | 'level'>[], f
     if (!p || p.level === 'ok') continue;
     const c = clusters.find((x) => x.id === g.clusterId);
     if (!c || c.level === 'jam') continue;
-    out[g.clusterId] = { gate: g.gate, level: p.level, text: `${timeHm(p.start)} 대기 ${Math.round(p.waitMin)}분` };
+    const end = Date.parse(p.start) + forecast!.bucketMin * 60_000;
+    out[g.clusterId] = { gate: g.gate, level: p.level, text: `${kstHm(end)} 기준 대기 ${Math.round(p.waitMin)}분`, stale: !!g.stale };
   }
   return out;
 }
@@ -172,13 +178,14 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
                   )}
                   {notice && (showLabels || isSel) && (
                     // 마커 오른쪽 아래. 라벨이 아래에 있는 구간은 라벨 밑으로 내려 옆 구간 마커 · 라벨과 겹치지 않게 한다
-                    <div className="fcb" style={{ color: LV[notice.level].tc, ...(c.labelOffset > 0 ? { left: -30, top: c.labelOffset + 21 } : null) }}>{notice.text}</div>
+                    <div className={notice.stale ? 'fcb stale' : 'fcb'} title={notice.stale ? STALE_NOTICE_TIP : undefined}
+                      style={{ color: LV[notice.level].tc, ...(c.labelOffset > 0 ? { left: -30, top: c.labelOffset + 21 } : null) }}>{notice.text}</div>
                   )}
                   <button
                     className="hit"
                     onClick={() => onSelect(c.id)}
-                    title={notice ? `${horizon} 예고 (추정): ${notice.text}` : undefined}
-                    aria-label={`${c.name} ${L.t} · 체류 ${c.count}건 · 평균 ${Math.round(c.avgDwellMin)}분${notice ? ` · ${horizon} 예고(추정) ${notice.text}` : ''}`}
+                    title={notice ? `${horizon} 예고 (추정): ${notice.text}${notice.stale ? ` · ${STALE_NOTICE_TIP}` : ''}` : undefined}
+                    aria-label={`${c.name} ${L.t} · 체류 ${c.count}건 · 평균 ${Math.round(c.avgDwellMin)}분${notice ? ` · ${horizon} 예고(추정) ${notice.text}${notice.stale ? ` · ${STALE_NOTICE_TIP}` : ''}` : ''}`}
                   />
                 </div>
               </div>

@@ -1,6 +1,7 @@
 import type { Snapshot } from '@ax/shared';
 import type { Conn } from '../api';
 import { num } from '../format';
+import { headerTip, leadText } from './monitorText';
 import { tabsFor, toHash, type ViewId } from '../views/route';
 import { headerClockText, simBadgeText } from '../views/simForm';
 
@@ -13,13 +14,7 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
   /** mock 빨리 감기 배지: "×1440 · 3/7일째(수)" · "기간 끝" */
   const fast = col?.mode === 'mock' && snap ? simBadgeText(col.sim, snap.today) : null;
   const ended = !!col?.sim?.ended;
-  const tip = col?.error
-    ? `수집 오류: ${col.error}`
-    : stale
-      ? `마지막 수집 ${col?.lastPollAt ?? '-'} · 지연 ${col?.lagSec}초`
-      : disconnected
-        ? '서버 스트림 재연결 중'
-        : `마지막 수집 ${col?.lastPollAt ?? '-'} · 추적 빌 ${num(col?.billsTracked ?? 0)}건`;
+  const tip = headerTip(col, disconnected);
 
   return (
     <header className="header">
@@ -47,7 +42,7 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
       </div>
       <div className="kpis">
         <div className="kpi"><span>처리 중 빌</span><span>{snap ? num(snap.kpi.inProcess) : '—'}</span></div>
-        <div className="kpi"><span>평균 리드타임</span><span>{snap ? `${num(snap.kpi.avgLeadMin)}분` : '—'}</span></div>
+        <div className="kpi"><span>주문→인도 리드타임</span><span>{snap ? leadText(snap.kpi.avgLeadMin) : '—'}</span></div>
         <div className="kpi"><span>1시간 인도</span><span>{snap ? num(snap.kpi.delivered1h) : '—'}</span></div>
         <div className="live" title={tip}>
           <span className="led" style={{ background: live ? 'var(--jam)' : 'oklch(0.7 0.01 250)', animation: live ? 'blink 1.4s infinite' : 'none' }} />

@@ -1,11 +1,14 @@
 import { CLUSTER_BY_ID, type ClusterId, type Insight, type Snapshot, type VocItem } from '@ax/shared';
-import { pct, signed, timeHm, timeHms } from '../format';
+import type { Conn } from '../api';
+import { pct, timeHm, timeHms } from '../format';
 import { C, CARD_TONE, LV } from '../theme';
+import { LiveDot } from './BottomPanels';
+import { vocBaselineTitle, vsBaselineText } from './monitorText';
 import { SourceTag } from './SidePanel';
 
-type Props = { snap: Snapshot; insight: Insight | null; onSelect: (id: ClusterId) => void };
+type Props = { snap: Snapshot; insight: Insight | null; conn: Conn; onSelect: (id: ClusterId) => void };
 
-export function VocInsight({ snap, insight, onSelect }: Props) {
+export function VocInsight({ snap, insight, conn, onSelect }: Props) {
   const v = snap.voc;
   const s = snap.settings;
   const lvById = Object.fromEntries(snap.clusters.map((c) => [c.id, c.level]));
@@ -26,8 +29,9 @@ export function VocInsight({ snap, insight, onSelect }: Props) {
         </div>
         <div className="voc-kpis">
           <span>VOC <b>{v.total1h}</b>건</span>
-          <span>평시 대비 <b style={{ color: (v.vsBaselinePct ?? 0) > 0 ? LV.jam.tc : LV.ok.tc }}>{signed(v.vsBaselinePct ?? 0, '%')}</b></span>
-          <span>정체 구간 연관 <b>{v.congestedSharePct}%</b></span>
+          {/* 평시 기준선이 없으면 "+0%"가 아니라 평시 없음 (결정 #7) */}
+          <span>평시 대비 <b style={{ color: v.vsBaselinePct == null ? C.muted : v.vsBaselinePct > 0 ? LV.jam.tc : LV.ok.tc }}>{vsBaselineText(v.vsBaselinePct)}</b></span>
+          <span>주의 · 정체 구간 연관 (현재 등급 기준) <b>{v.congestedSharePct}%</b></span>
           <span title="구간별 (체류/SLA) 와 (VOC/평시) 의 Pearson 상관계수">체류–VOC 상관 r <b>{v.correlationR == null ? '—' : v.correlationR.toFixed(2)}</b></span>
           <span style={{ fontSize: 10.5 }} title="VOC → 구간 매핑 방식별 건수">
             매핑 · 빌 {v.mapping.bill} · 추정 {v.mapping.inferred} · 미매핑 {v.mapping.none}
@@ -48,10 +52,10 @@ export function VocInsight({ snap, insight, onSelect }: Props) {
               <div key={r.clusterId} className="voc-row clickable" role="button" tabIndex={0} onClick={() => onSelect(r.clusterId)} onKeyDown={(e) => e.key === 'Enter' && onSelect(r.clusterId)}>
                 <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{CLUSTER_BY_ID[r.clusterId]?.name}</span>
                 <span style={{ fontSize: 10.5, fontWeight: 700, color: L.tc }}>{L.t}</span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }} title={`최근 1시간 ${r.count}건 · ${vocBaselineTitle(r.baseline)}`}>
                   <span className="track" style={{ flex: 1 }}>
                     <span className="fill" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${(r.count / vmax) * 100}%`, background: spike ? LV.jam.c : 'oklch(0.55 0.015 250)' }} />
-                    <span className="mark" style={{ left: `${((r.baseline ?? 0) / vmax) * 100}%` }} title={`평시 ${r.baseline}건`} />
+                    {r.baseline != null && <span className="mark" style={{ left: `${(r.baseline / vmax) * 100}%` }} title={vocBaselineTitle(r.baseline)} />}
                   </span>
                   <span className="mono" style={{ fontWeight: 700, fontSize: 11, minWidth: 18, textAlign: 'right' }}>{r.count}</span>
                 </span>
@@ -99,7 +103,11 @@ export function VocInsight({ snap, insight, onSelect }: Props) {
                 return (
                   <div key={i} className="icard" style={{ background: T.bg }}>
                     <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, fontWeight: 700, color: T.tc }}>
-                      <span>{card.title}</span>
+                      <span>
+                        {card.title}
+                        {/* 규칙 기반 카드는 추정 문장이다 (결정 #15) */}
+                        {card.estimated && <span className="chip" style={{ marginLeft: 6, fontWeight: 600 }} title="규칙으로 만든 추정 문장입니다">추정</span>}
+                      </span>
                       <span className="mono" style={{ fontSize: 11, whiteSpace: 'nowrap' }}>{card.metric}</span>
                     </span>
                     <span style={{ fontSize: 11.5, lineHeight: 1.5, color: 'oklch(0.32 0.015 250)', textWrap: 'pretty' }}>{card.body}</span>
@@ -119,7 +127,7 @@ export function VocInsight({ snap, insight, onSelect }: Props) {
         <div className="col">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingBottom: 6, borderBottom: '1px solid oklch(0.92 0.004 250)' }}>
             <span style={{ fontSize: 11, fontWeight: 700 }}>실시간 VOC 피드</span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: C.muted }}><span className="dot-live" />수신 중</span>
+            <LiveDot conn={conn} collector={snap.collector} />
           </div>
           {v.feed.length === 0 && <div className="empty">수신된 VOC가 없습니다.</div>}
           {v.feed.slice(0, 6).map((f) => (

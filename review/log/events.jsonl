@@ -213,3 +213,8 @@
 {"ts": "2026-12-16T11:35:46+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 21}
 {"ts": "2026-12-16T11:35:48+09:00", "type": "knowledge", "key": "mock-memory-retention", "summary": "제안 P-010: 새 항목 `mock-memory-retention` (2번)", "proposal": "P-010"}
 {"ts": "2026-12-16T11:35:53+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 3}
+{"ts": "2026-12-16T11:41:56+09:00", "type": "deviation", "key": "spec-deviation", "summary": "#10 #9: 서버가 리드타임 표본 수를 보내지 않아 화면은 avgLeadMin 0(서버가 0건일 때 보내는 값)을 0건으로 보고 '—'로 표시. 서버를 null로 바꾸지 않음(step 1은 화면 범위)"}
+{"ts": "2026-12-16T11:41:56+09:00", "type": "deviation", "key": "spec-deviation", "summary": "#14: pickInsight — 스냅샷이 에이전트 출처면 항상 그것을 씀(서버도 신선한 에이전트 결과가 있는 동안 수동 결과를 스냅샷에 싣지 않음). 그 밖에는 generatedAt(서버가 만든 시각=받은 시각)으로 비교. 수동 결과가 에이전트일 수 없어 receivedAt 비교 분기는 따로 두지 않음"}
+{"ts": "2026-12-16T11:41:56+09:00", "type": "deviation", "key": "spec-deviation", "summary": "#11: llm 원인의 sharePct도 화면에서 숨김(결정 '% 없애고 순위 + 근거'를 출처 구분 없이 적용). 근거(evidence)가 없으면 detail만 보임. #8: 평시 0분이면 비율이 없어 판정 없이 중립색. #4: heatBin은 levelOf와 같게 주의 · 정체 판정을 100%보다 우선(주의 경계 < 100%인 설정에서도 색이 등급과 일치). #20: 수신 중이 아닐 때 '수집 지연 · 연결 중 · 연결 끊김 · 데모 데이터' 글자를 씀"}
+{"ts": "2026-12-16T11:41:56+09:00", "type": "note", "key": "spec-deviation", "summary": "#2 확인 중 관찰: collector.lastPollAt은 서버 벽시계(설계대로)라 mock 모드에서 툴팁의 마지막 수집 시각(KST)이 시뮬레이터 시계(머리 시각)와 다르게 보인다. 이 step에서 바꾸지 않음"}
+{"ts": "2026-12-16T11:43:30+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 14}

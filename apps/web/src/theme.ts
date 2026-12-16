@@ -26,16 +26,16 @@ export const C = {
   dark: 'oklch(0.3 0.015 250)',
 };
 
-/** 히트맵 6단계 팔레트, 경계 <0.5, <0.75, <1, <1.15, <1.4, ≥1.4 */
+/**
+ * 히트맵 4단계 팔레트 (결정 #4): 100% 미만 · 100%~주의 경계 · 주의~정체 경계 · 정체 경계 초과.
+ * 경계는 설정(`settings.thresholds`)을 따른다 — 칸 고르기는 components/monitorText.ts heatBin
+ */
 export const HEAT_PAL = [
-  'oklch(0.965 0.008 240)',
   'oklch(0.9 0.04 205)',
   'oklch(0.82 0.08 170)',
   'oklch(0.86 0.12 95)',
-  'oklch(0.76 0.15 55)',
   'oklch(0.62 0.2 25)',
 ];
-export const heatIdx = (r: number) => (r < 0.5 ? 0 : r < 0.75 ? 1 : r < 1 ? 2 : r < 1.15 ? 3 : r < 1.4 ? 4 : 5);
 
 export const CARD_TONE: Record<'jam' | 'warn' | 'info', { bg: string; tc: string }> = {
   jam: { bg: 'oklch(0.965 0.025 25)', tc: 'oklch(0.48 0.19 25)' },

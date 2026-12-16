@@ -11,7 +11,8 @@
     {
       "step": 1,
       "name": "monitor-web",
-      "status": "pending"
+      "status": "completed",
+      "summary": "처리: #2 #4 #5 #7 #8 #9 #10 #11 #12 #13 #14 #15 #16 #18 #20 (전부) + dev fixture. 판정 · 문구는 apps/web/src/components/monitorText.ts(순수 함수, 테스트 monitorText.test.ts): headerTip(마지막 수집 KST HH:MM:SS) · leadText(0이면 '—') · heatBin/heatLegend(설정 thresholds 4단계: 100% 미만 · 100%~주의 · 주의~정체 · 정체 초과, 경계는 levelOf와 같이 아래 칸) · heatCellTitle(P15·P16·P17 '평시 대비 N%') · vsBaselineText/vocBaselineTitle/NO_BASELINE('— (평시 없음)') · stageCompareView(levelOf(현재÷평시), 1.05·3분 강조 제거, 평시 null이면 판정 없음) · causeRows(순위+근거, % 없음 — llm sharePct도 숨김) · pickInsight(스냅샷이 agents면 우선, 그 밖에는 generatedAt 비교) · liveStatus(conn open이고 수집 지연·오류 아닐 때만 '수신 중' 점). AirportMap.gateNotices: GateNotice에 stale 추가, 문구 '{peak.start+bucketMin KST HH:MM} 기준 대기 N분', stale이면 .fcb.stale(흐리게)+툴팁 '수집 지연 — 예측이 오래됨' (AirportMap.test 기대값 갱신, 이유 주석). theme.HEAT_PAL 4색으로, heatIdx 삭제. Heatmap props에 thresholds, EventLog props에 conn·collector, VocInsight props에 conn 추가, LiveDot은 BottomPanels에서 export. 라벨: 머리 '주문→인도 리드타임', 판매형태 '주문→인도장 도착'(색 없이 숫자만), VOC '주의 · 정체 구간 연관 (현재 등급 기준)', 매트릭스 '처리 중 + 최근 1시간 인도 빌 건수', 히트맵 범례 '미인도 · 반입 행은 평시 대비 건수', 규칙 카드(estimated) '추정' 칩. fixture: stageCompare 주문 baselineMin null(평시 없음 표시 확인용). Playwright(4099/4199, 실서버 rule + ?fixture · stale · agents) 페이지 오류 0, 라벨 확인. 다음 step이 알 것: 서버는 리드타임 표본 수를 안 보내 0을 0건으로 읽음; lastPollAt은 서버 벽시계라 mock에서 툴팁 시각이 시뮬레이터 시계와 다름(관찰, 미변경); fixture 예고 칩 시각이 :02처럼 30분 경계가 아닌 건 #33(step 2) 몫. 편차 3건 spec-deviation + 관찰 1건 note 기록. 위험 경로 변경 없음."
     },
     {
       "step": 2,

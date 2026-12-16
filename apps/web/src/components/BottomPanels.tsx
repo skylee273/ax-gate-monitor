@@ -1,8 +1,24 @@
 import { useState } from 'react';
 import type { EventItem, Insight, Snapshot } from '@ax/shared';
-import { lvl, num, signed, timeHm, timeHms } from '../format';
+import type { Conn } from '../api';
+import { num, timeHm, timeHms } from '../format';
 import { C, LV } from '../theme';
+import { causeRows, leadText, liveStatus, stageCompareView } from './monitorText';
 import { SourceTag } from './SidePanel';
+
+/** 이벤트 로그 · VOC 피드 머리의 수신 상태 (결정 #20): 스트림이 열려 있고 수집 지연이 아닐 때만 깜박이는 점 */
+export function LiveDot({ conn, collector }: { conn: Conn; collector: Snapshot['collector'] | undefined }) {
+  const st = liveStatus(conn, collector);
+  return (
+    <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: C.muted }}>
+      {st.live && <span className="dot-live" />}
+      {st.text}
+    </span>
+  );
+}
+
+/** 평시가 없거나 판정하지 않는 막대 색 */
+const NEUTRAL = 'oklch(0.55 0.015 250)';
 
 export function DelayCause({ snap, insight, onRefresh }: { snap: Snapshot; insight: Insight | null; onRefresh: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -52,30 +68,36 @@ export function DelayCause({ snap, insight, onRefresh }: { snap: Snapshot; insig
           </span>
         </div>
         {cmp.map((c) => {
-          const L = LV[lvl(c.baselineMin ? c.currentMin / c.baselineMin / 1.05 : 1, snap.settings)];
-          const d = c.currentMin - (c.baselineMin ?? 0);
+          // 색 = levelOf(현재 ÷ 평시, 설정 경계) — 보정 배수 · 3분 강조 없음 (결정 #8). 평시가 없으면 판정하지 않는다 (결정 #7)
+          const v = stageCompareView(c, snap.settings.thresholds);
+          const L = v.level ? LV[v.level] : null;
           return (
-            <div key={c.stage} style={{ display: 'grid', gridTemplateColumns: '78px 1fr 64px', gap: 8, alignItems: 'center' }}>
+            <div key={c.stage} style={{ display: 'grid', gridTemplateColumns: '78px 1fr 84px', gap: 8, alignItems: 'center' }}>
               <span style={{ fontSize: 11.5 }}>{c.name}</span>
               <div className="col" style={{ gap: 2 }}>
-                <div style={{ height: 6, borderRadius: 2, width: `${(c.currentMin / cmax) * 100}%`, background: L.c }} title={`현재 ${Math.round(c.currentMin)}분`} />
-                <div style={{ height: 6, borderRadius: 2, width: `${((c.baselineMin ?? 0) / cmax) * 100}%`, background: 'oklch(0.88 0.005 250)' }} title={`평시 ${Math.round(c.baselineMin ?? 0)}분`} />
+                <div style={{ height: 6, borderRadius: 2, width: `${(c.currentMin / cmax) * 100}%`, background: L ? L.c : NEUTRAL }} title={`현재 ${Math.round(c.currentMin)}분`} />
+                {c.baselineMin != null && (
+                  <div style={{ height: 6, borderRadius: 2, width: `${(c.baselineMin / cmax) * 100}%`, background: 'oklch(0.88 0.005 250)' }} title={`평시 ${Math.round(c.baselineMin)}분`} />
+                )}
               </div>
-              <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right', color: d > 3 ? L.tc : C.muted }}>{signed(d, '분')}</span>
+              <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right', color: L ? L.tc : C.muted, whiteSpace: 'nowrap' }}>{v.diffText}</span>
             </div>
           );
         })}
       </div>
       {insight && insight.causes.length > 0 && (
         <div className="col" style={{ gap: 6 }}>
-          {/* 에이전트 분석은 기여 비율을 내지 않는다: 비율 칸을 비우고 확신 정도는 설명 문구에 있다 */}
+          {/* 순위와 근거 문장 (결정 #11). 비율(%)은 단위가 다른 무게를 섞은 값이라 보이지 않는다. 에이전트 분석의 확신 정도는 설명 문구에 있다 */}
           <span className="sub">{insight.source === 'agents' ? '추정 원인' : '기여 요인'}</span>
-          {insight.causes.map((f, i) => (
-            <div key={f.title + i} style={{ display: 'grid', gridTemplateColumns: insight.source === 'agents' ? '1fr' : '1fr 34px', gap: 8, alignItems: 'baseline', fontSize: 11.5 }}>
-              <span>
-                <b style={{ fontWeight: 600 }}>{f.title}</b> <span style={{ color: C.muted }}>· {f.detail}</span>
+          {causeRows(insight.causes).map((f, i) => (
+            <div key={f.title + i} style={{ display: 'grid', gridTemplateColumns: '16px 1fr', gap: 6, alignItems: 'baseline', fontSize: 11.5 }}>
+              <span className="mono" style={{ fontWeight: 700, fontSize: 11, color: C.text3 }}>{f.rank}</span>
+              <span className="col" style={{ gap: 1 }}>
+                <span>
+                  <b style={{ fontWeight: 600 }}>{f.title}</b> <span style={{ color: C.muted }}>· {f.detail}</span>
+                </span>
+                {f.evidence && <span style={{ fontSize: 10.5, color: 'oklch(0.42 0.012 250)' }}>근거: {f.evidence}</span>}
               </span>
-              {insight.source !== 'agents' && f.sharePct != null && <span className="mono" style={{ fontWeight: 700, fontSize: 11.5, textAlign: 'right' }}>{Math.round(f.sharePct)}%</span>}
             </div>
           ))}
         </div>
@@ -97,7 +119,6 @@ export function DelayCause({ snap, insight, onRefresh }: { snap: Snapshot; insig
 
 export function SaleTypesUndelivered({ snap }: { snap: Snapshot }) {
   const st = snap.saleTypes;
-  const fastest = Math.min(...st.map((s) => s.avgLeadMin).filter((v) => v > 0), Infinity);
   const smax = Math.max(130, ...st.map((s) => s.avgLeadMin * 1.1));
   const u = snap.undelivered;
   const umax = Math.max(1, ...u.byGate.map((g) => g.count));
@@ -106,22 +127,20 @@ export function SaleTypesUndelivered({ snap }: { snap: Snapshot }) {
       <div className="card col" style={{ gap: 9 }}>
         <div className="hd">
           <span className="ttl">판매형태별 비교</span>
-          <span className="sub">주문→인도장 리드타임</span>
+          <span className="sub">주문→인도장 도착</span>
         </div>
-        {st.map((s) => {
-          const L = LV[lvl(Number.isFinite(fastest) && s.avgLeadMin ? s.avgLeadMin / fastest : 1, snap.settings)];
-          return (
-            <div key={s.saleType} className="col" style={{ gap: 4 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
-                <span style={{ fontWeight: 600 }}>{s.saleType}</span>
-                <span style={{ color: 'oklch(0.5 0.012 250)' }}>
-                  처리 중 <b className="mono" style={{ color: 'oklch(0.25 0.015 250)' }}>{num(s.inProcess)}</b> · <b className="mono" style={{ color: L.tc }}>{num(s.avgLeadMin)}분</b>
-                </span>
-              </div>
-              <div className="track"><div className="fill" style={{ width: `${(s.avgLeadMin / smax) * 100}%`, background: L.c }} /></div>
+        {/* 판매형태끼리의 상대 비교라 등급 색을 쓰지 않고 숫자만 (결정 #9). 리드타임 0건은 "—" (결정 #10) */}
+        {st.map((s) => (
+          <div key={s.saleType} className="col" style={{ gap: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+              <span style={{ fontWeight: 600 }}>{s.saleType}</span>
+              <span style={{ color: 'oklch(0.5 0.012 250)' }}>
+                처리 중 <b className="mono" style={{ color: 'oklch(0.25 0.015 250)' }}>{num(s.inProcess)}</b> · <b className="mono" style={{ color: 'oklch(0.25 0.015 250)' }}>{leadText(s.avgLeadMin)}</b>
+              </span>
             </div>
-          );
-        })}
+            <div className="track"><div className="fill" style={{ width: `${(s.avgLeadMin / smax) * 100}%`, background: NEUTRAL }} /></div>
+          </div>
+        ))}
       </div>
       <div className="card col" style={{ gap: 9, flex: 1 }}>
         <div className="hd">
@@ -181,12 +200,12 @@ const TAG_C: Record<EventItem['tag'], string> = {
   미인도: LV.jam.tc,
 };
 
-export function EventLog({ events }: { events: EventItem[] }) {
+export function EventLog({ events, conn, collector }: { events: EventItem[]; conn: Conn; collector: Snapshot['collector'] }) {
   return (
     <div className="card col" style={{ gap: 6 }}>
       <div className="hd">
         <span className="ttl">실시간 이벤트 로그</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: C.muted }}><span className="dot-live" />수신 중</span>
+        <LiveDot conn={conn} collector={collector} />
       </div>
       {events.length === 0 && <div className="empty">이벤트 대기 중</div>}
       {events.slice(0, 8).map((e, i) => (

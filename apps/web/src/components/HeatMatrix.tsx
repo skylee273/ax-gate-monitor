@@ -1,20 +1,26 @@
-import { STAGE_SHORT, STAGES, type Snapshot, type Stage } from '@ax/shared';
+import { STAGE_SHORT, STAGES, type Settings, type Snapshot, type Stage } from '@ax/shared';
 import { num } from '../format';
-import { C, HEAT_PAL, LV, STAGE_C, heatIdx } from '../theme';
+import { C, HEAT_PAL, LV, STAGE_C } from '../theme';
+import { heatBin, heatCellTitle, heatLegend } from './monitorText';
 
-export function Heatmap({ heat }: { heat: Snapshot['heatmap'] }) {
+export function Heatmap({ heat, thresholds }: { heat: Snapshot['heatmap']; thresholds: Settings['thresholds'] }) {
   const cols = heat.hours.length;
   const futureFrom = heat.hours.findIndex((h) => h > heat.currentHour);
+  const legend = heatLegend(thresholds);
   return (
     <div className="card col" style={{ gap: 6 }}>
       <div className="hd" style={{ marginBottom: 4 }}>
         <span className="ttl">처리상태 × 시간대 체류 히트맵</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, color: C.muted }}>
-          <span style={{ marginRight: 2 }}>SLA 대비 낮음</span>
-          {HEAT_PAL.map((p) => (
-            <span key={p} style={{ width: 14, height: 8, borderRadius: 2, background: p }} />
+        {/* 색 경계 = 설정의 정체 기준 (결정 #4). 미인도 · 반입 행은 SLA가 아니라 평시 대비 건수 (결정 #5) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px 8px', fontSize: 10, color: C.muted, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <span>SLA 대비</span>
+          {HEAT_PAL.map((p, i) => (
+            <span key={p} style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+              <span style={{ width: 14, height: 8, borderRadius: 2, background: p }} />
+              {legend[i]}
+            </span>
           ))}
-          <span style={{ marginLeft: 2 }}>높음{futureFrom >= 0 ? ` · ${heat.hours[futureFrom]}시 이후 예측` : ''}</span>
+          <span>· 미인도 · 반입 행은 평시 대비 건수{futureFrom >= 0 ? ` · ${heat.hours[futureFrom]}시 이후 예측` : ''}</span>
         </div>
       </div>
       <div className="scroll-x">
@@ -43,9 +49,9 @@ export function Heatmap({ heat }: { heat: Snapshot['heatmap'] }) {
                   <div
                     key={h}
                     className="cell"
-                    title={`${r.processState} ${h}시 · ${v == null ? '데이터 없음' : `SLA ${Math.round(v * 100)}%`}${h > heat.currentHour ? ' (예측)' : ''}`}
+                    title={heatCellTitle(r.processStateId, r.processState, h, v, h > heat.currentHour)}
                     style={{
-                      background: v == null ? 'oklch(0.985 0.002 250)' : HEAT_PAL[heatIdx(v)],
+                      background: v == null ? 'oklch(0.985 0.002 250)' : HEAT_PAL[heatBin(v, thresholds)],
                       opacity: h > heat.currentHour ? 0.5 : 1,
                       outline: h === heat.currentHour ? '1.5px solid oklch(0.25 0.015 250)' : 'none',
                     }}
@@ -81,7 +87,7 @@ export function Matrix({ mx }: { mx: Snapshot['matrix'] }) {
     <div className="card col" style={{ gap: 6 }}>
       <div className="hd" style={{ marginBottom: 4 }}>
         <span className="ttl">빌상태 × 상품위치</span>
-        <span className="sub">체류 빌 건수 · 테두리 = 체류 상태 · 하단 = 구분</span>
+        <span className="sub">처리 중 + 최근 1시간 인도 빌 건수 · 테두리 = 체류 상태 · 하단 = 구분</span>
       </div>
       <div className="scroll-x">
         <div className="col" style={{ gap: 2, ['--cols' as string]: cols }}>
