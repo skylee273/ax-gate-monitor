@@ -11,7 +11,8 @@
     {
       "step": 1,
       "name": "gateway-config",
-      "status": "pending"
+      "status": "completed",
+      "summary": "apps/mock-gateway/src/app.ts: createApp({config, configFile, clock, safetyLagMs?, warn?, log?}) → Fastify(listen 안 함), loadSimConfig({file, env, warn?}) → {config, source:'file'|'default'}(파일 있으면 검사 통과 시 그 설정, 없거나 깨지면 경고 1줄 + DEFAULT_SIM_CONFIG에 SIM_DATE(YYYY-MM-DD|YYYYMMDD) · SIM_START · SIM_SPEED를 덮은 값, env도 validateSimConfig로 검사 — 실패면 경고 + 기본값), configFromEnv(env, warn?). main.ts는 env · 파일을 읽고 listen만 (SIM_CONFIG_FILE 기본 apps/mock-gateway/data/sim-config.json — main.ts 기준 경로, .gitignore 등록). 상태는 한 객체(config · generation(1부터, 적용마다 +1) · appliedAt · day0(config.date ?? 띄운 날 KST) · live · normal · 시계 기준점)로 한 번에 바꿔 끼움. 시뮬레이터 시각 = day0 + config.start + (clock() − appliedAt) × config.speed. 라우트(시뮬레이터 전용, 인증 없음, docs/api/gateway-spec.md '시뮬레이터 전용 라우트' 절): GET /_sim/config → {config, defaults, generation, appliedAt(ISO KST), day(YYYYMMDD), simNow(ISO KST), totals:{bills, events, voc}}; PUT /_sim/config(본문 SimConfig 전체) → 실패 400 {code:'BAD_REQUEST', message, errors:string[]}(상태 · 파일 그대로), 성공 200 GET과 같은 모양(하루 다시 만들기 · 시계 config.start로 · generation+1 · 파일 저장, 쓰기 실패는 warn만). /_sim/info = 기존 {simNow, day, speed, scenarios(=config.scenarios), totals} + generation · appliedAt · config. /v1/... 응답 모양 그대로, 적용 뒤에는 새 하루 자료(예전 커서는 새 자료 기준으로 이어짐 — 서버가 step 2에서 커서를 처음부터 다시 잡아야 함). 당일이 아닌 /v1/flights는 seedFor(설정 시드 ?? 날짜 시드) · 설정 flightDelayRate. 기본 설정 하루 totals = 2768/24987/903(app.test.ts 고정), backtest 도착 24.1% · 수령 18.7% 그대로. scripts/smoke.sh는 SIM_CONFIG_FILE=$TMP/sim-config.json로 띄움. 미해결: scripts/agents/smoke_live.sh(위험 경로)는 SIM_CONFIG_FILE을 안 줘서 저장된 설정 파일이 있으면 그 설정으로 뜸."
     },
     {
       "step": 2,

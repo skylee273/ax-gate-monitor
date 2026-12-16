@@ -78,7 +78,8 @@ for p in "$PORT" "$GW_PORT"; do
 done
 
 echo "[smoke] Mock Gateway :$GW_PORT · 분석 서버 :$PORT 기동"
-env -u SIM_DATE -u SAFETY_LAG_SEC PORT="$GW_PORT" SIM_START=15:20 SIM_SPEED=1 \
+# 화면에서 저장한 시뮬레이터 설정 파일이 섞이지 않게 임시 폴더의 (없는) 파일을 쓴다
+env -u SIM_DATE -u SAFETY_LAG_SEC PORT="$GW_PORT" SIM_START=15:20 SIM_SPEED=1 SIM_CONFIG_FILE="$TMP/sim-config.json" \
   node --import tsx apps/mock-gateway/src/main.ts >"$TMP/gateway.log" 2>&1 &
 GW_PID=$!
 

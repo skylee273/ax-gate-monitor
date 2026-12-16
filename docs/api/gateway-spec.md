@@ -96,5 +96,23 @@
 - `FLGT_STAT_CD`는 시뮬레이터 현재 시각 기준: 출발시각(변경이 있으면 변경 시각)이 지났으면 `DEP`, 아니면 `DLY`/`SCH`.
 - `profile=normal`이면 지연 없는 스케줄 (`ESTM_DPTR_DTTM`은 모두 `null`).
 
+## 시뮬레이터 전용 라우트 (Mock Gateway, 실제 Gateway에는 없음)
+Mock Gateway(`apps/mock-gateway/src/app.ts`)에만 있다. 인증 없음 — 서버만 부르는 내부 시뮬레이터이고, 변경 보호는 분석 서버가 관리 토큰으로 한다.
+시각은 ISO 8601 KST(`2026-12-14T15:20:00+09:00`), 날짜는 `YYYYMMDD`. 설정 형식(`SimConfig`) · 기본값 · 범위는 `packages/shared/src/sim.ts`.
+
+| 메서드 · 경로 | 설명 |
+|---|---|
+| `GET /_sim/info` | `{ simNow, day, speed, scenarios, totals: { bills, events, voc }, generation, appliedAt, config }` |
+| `GET /_sim/config` | `{ config, defaults, generation, appliedAt, day, simNow, totals: { bills, events, voc } }` — `defaults`는 `DEFAULT_SIM_CONFIG` |
+| `PUT /_sim/config` | 본문 = `SimConfig` 전체(부분 병합 없음). 검사(`validateSimConfig`) 실패 → 400 `{ code: 'BAD_REQUEST', message, errors: string[] }`(상태 · 파일 그대로). 통과 → 실황 · 평시 하루를 다시 만들고, 시뮬레이터 시계를 `config.start`로 되돌리고, `generation` +1, 설정 파일에 저장(쓰기 실패는 경고만, 적용은 유지) 뒤 GET과 같은 모양으로 200 |
+
+- `generation`: 기동 시 1, 적용할 때마다 +1. `appliedAt`: 적용(또는 기동) 실제 시각.
+- 날짜: `config.date`, `null`이면 Mock Gateway를 띄운 날(KST).
+- 시뮬레이터 시각 = `날짜 + config.start + (지금 − appliedAt) × config.speed`.
+- 다시 만든 뒤에는 `/v1/...`가 새 하루의 자료를 준다 (응답 모양은 같다). 예전 커서로 오면 새 자료 기준으로 이어 준다 — 받는 쪽이 커서를 처음부터 다시 잡아야 한다.
+- 다시 만드는 동안 들어온 요청은 예전 하루나 새 하루 중 하나만 받는다 (상태를 한 번에 바꿔 끼운다).
+- 기동 설정: `SIM_CONFIG_FILE`(기본 `apps/mock-gateway/data/sim-config.json`, git에 올리지 않음)이 있으면 그 파일, 없으면 `DEFAULT_SIM_CONFIG`에 `SIM_DATE` · `SIM_START` · `SIM_SPEED`를 덮은 값. 파일이나 환경변수가 잘못되었으면 경고 1줄과 기본값으로 뜬다.
+- `date`가 당일이 아닌 `/v1/flights`는 설정 시드(없으면 날짜 시드)와 설정의 운항 지연 비율로 만든 스케줄이다.
+
 ## 타입 정의
 `packages/shared/src/types.ts` — `B00101HRow`, `SaleBillHeader`, `VocRow`, `FlightRow`, `Page<T>`

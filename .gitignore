@@ -4,6 +4,7 @@ dist/
 .env.*
 !.env.example
 apps/server/data/
+apps/mock-gateway/data/
 *.log
 
 # harness 실행 출력
