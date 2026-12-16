@@ -1,0 +1,51 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "6-calc-fixes",
+  "steps": [
+    {
+      "step": 0,
+      "name": "monitor-server",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "monitor-web",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "forecast-model",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "forecast-accuracy",
+      "status": "pending"
+    },
+    {
+      "step": 4,
+      "name": "forecast-web",
+      "status": "pending"
+    },
+    {
+      "step": 5,
+      "name": "onepack-server",
+      "status": "pending"
+    },
+    {
+      "step": 6,
+      "name": "summary-settings-server",
+      "status": "pending"
+    },
+    {
+      "step": 7,
+      "name": "onepack-summary-settings-web",
+      "status": "pending"
+    },
+    {
+      "step": 8,
+      "name": "docs-refresh",
+      "status": "pending"
+    }
+  ]
+}

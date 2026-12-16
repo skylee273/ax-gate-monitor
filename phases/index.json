@@ -23,6 +23,10 @@
     {
       "dir": "5-sim-settings",
       "status": "completed"
+    },
+    {
+      "dir": "6-calc-fixes",
+      "status": "pending"
     }
   ]
 }

@@ -241,6 +241,24 @@
 | 6-2 | 서버 **설정 전달 · 수집 초기화** (`GET/PUT /api/sim/config`), 첫 수집 날짜 수정 | 가짜 Gateway 테스트: 적용 뒤 스토어가 비고 새 하루를 받음, 실제 Gateway 모드는 404 | |
 | 6-3 | **더미 데이터 화면** (`#/sim`) | 폼 함수 테스트, 실제로 띄워 적용 → 화면 값이 바뀌는지 확인 | |
 
+## 7단계 · 계산식 점검 58건 반영 (`phases/6-calc-fixes`)
+
+2026-12-16 화면별 계산식 점검(`docs/explain/onepack-analysis.html` 2부)에서 나온 58건의 사용자 결정(`docs/explain/decisions-58.md`)을 구현한다. #1(그대로) · #39(Gateway 연결 때) · #57(완료)은 제외.
+
+| step | 이름 | 결정 번호 |
+|---|---|---|
+| 0 | monitor-server | 3, 6, 7, 11, 15, 17, 19, 21, 22, 23, 56 |
+| 1 | monitor-web | 2, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20 |
+| 2 | forecast-model (위험 경로, backtest 전후 기록) | 24, 32, 33, 35 |
+| 3 | forecast-accuracy | 25, 27, 28, 50, 58 |
+| 4 | forecast-web | 24, 25~31, 33, 34, 36, 37, 38 |
+| 5 | onepack-server | 40~47 |
+| 6 | summary-settings-server | 48, 49, 51, 53 |
+| 7 | onepack-summary-settings-web | 40~49, 51~56 |
+| 8 | docs-refresh | 설명 HTML · 결정표에 구현 결과 |
+
+주의: #34는 `packages/shared/src/levels.ts` 주석을 고쳐 gate(default-settings) 승인이 필요하다. 거절되면 서랍 문구만 고친다. backtest 수치가 나빠져도 합격선은 그대로 두고 결과만 적는다.
+
 ## 확인이 필요한 값
 
 예측 계산에 들어가는 값으로, 모르는 동안은 임시값으로 진행하고 설정에서 바꿀 수 있게 합니다.
