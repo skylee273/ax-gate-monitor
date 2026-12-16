@@ -25,7 +25,7 @@
 
 ## 제안 (승인 대기)
 
-- 없음
+- [P-010](proposals/P-010-mock-memory-retention.md) 반복되는 문제 `mock-memory-retention`를 지식 항목으로 만들기
 
 ## 제안 (결정됨)
 
