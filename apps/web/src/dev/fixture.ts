@@ -167,6 +167,9 @@ function agentInsight(asOfMs: number): Insight {
   };
 }
 
+/** 데모 스냅샷의 기준 시각 (KST 2026-12-14 14:32:07) */
+export const FIXTURE_AS_OF_MS = Date.parse('2026-12-14T14:32:07+09:00');
+
 /**
  * stale: 수집이 7분째 멈춘 상태의 화면을 본다 (?fixture=stale)
  * agents: 원인 분석이 에이전트 파이프라인 결과인 화면을 본다 (?fixture=agents)
@@ -175,7 +178,7 @@ function agentInsight(asOfMs: number): Insight {
 export function makeFixture(opts: { stale?: boolean; agents?: boolean; warn?: boolean } = {}): Snapshot {
   const s = DEFAULT_SETTINGS;
   const lv = (r: number): Level => levelOf(r, s.thresholds);
-  const asOfMs = Date.parse('2026-12-14T14:32:07+09:00');
+  const asOfMs = FIXTURE_AS_OF_MS;
   const pid = (name: string) => PROCESS_STATES.find((p) => p.name === name)!;
 
   const clusters: ClusterSnapshot[] = CLUSTERS.map((def) => {

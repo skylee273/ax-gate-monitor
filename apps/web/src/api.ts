@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type OnePackAnalysis, type OnePackRangeRow, type Settings, type SettingsResponse, type SimConfig, type SimConfigState, type Snapshot } from '@ax/shared';
+import { ADMIN_TOKEN_REQUIRED, toIsoKst, type DailySummary, type Insight, type OnePackAnalysis, type OnePackRangeRow, type Settings, type SettingsResponse, type SimConfig, type SimConfigState, type Snapshot } from '@ax/shared';
 import { adminHeaders, readAdminToken } from './adminToken';
 import { clockAnchorOf, clockNow, type ClockAnchor } from './clock';
 
-export const isFixture = () => new URLSearchParams(location.search).has('fixture');
+/** 목업 빌드(`vite build --mode mockup`, scripts/mockup.mjs): 주소와 상관없이 데모 모드로 돌고 서버를 부르지 않는다 */
+export const isMockup = () => import.meta.env.MODE === 'mockup';
+
+export const isFixture = () => isMockup() || new URLSearchParams(location.search).has('fixture');
 
 export type Conn = 'connecting' | 'open' | 'error' | 'fixture';
 
@@ -34,16 +37,32 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 export const api = {
-  snapshot: () => fetch('/api/snapshot').then((r) => json<Snapshot>(r)),
-  /** 설정 + 설정 파일 경고(settingsWarnings, 결정 #53) */
-  getSettings: () => fetch('/api/settings').then((r) => json<SettingsResponse>(r)),
-  /** token: 관리 비밀번호 (서버가 설정 변경을 보호할 때만 필요). 틀리거나 없으면 ApiError(status 401) */
-  putSettings: (s: Settings, token: string | null = null) =>
-    fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json', ...adminHeaders(token) }, body: JSON.stringify(s) }).then((r) =>
+  /** 데모 모드에서는 표본 스냅샷 */
+  snapshot: async (): Promise<Snapshot> => {
+    if (isFixture()) return (await import('./dev/fixture')).makeFixture();
+    return fetch('/api/snapshot').then((r) => json<Snapshot>(r));
+  },
+  /** 설정 + 설정 파일 경고(settingsWarnings, 결정 #53). 데모 모드에서는 이 탭의 메모리에 둔 설정 */
+  getSettings: async (): Promise<SettingsResponse> => {
+    if (isFixture()) return (await import('./dev/fixtureServer')).fixtureGetSettings();
+    return fetch('/api/settings').then((r) => json<SettingsResponse>(r));
+  },
+  /** token: 관리 비밀번호 (서버가 설정 변경을 보호할 때만 필요). 틀리거나 없으면 ApiError(status 401). 데모 모드는 메모리에만 저장 */
+  putSettings: async (s: Settings, token: string | null = null): Promise<SettingsResponse> => {
+    if (isFixture()) return (await import('./dev/fixtureServer')).fixturePutSettings(s);
+    return fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json', ...adminHeaders(token) }, body: JSON.stringify(s) }).then((r) =>
       json<SettingsResponse>(r),
-    ),
-  /** 이 탭에서 설정을 저장하며 입력한 관리 비밀번호가 있으면 함께 보낸다 */
-  refreshInsight: () => fetch('/api/insight/refresh', { method: 'POST', headers: adminHeaders(readAdminToken()) }).then((r) => json<Insight>(r)),
+    );
+  },
+  /** 이 탭에서 설정을 저장하며 입력한 관리 비밀번호가 있으면 함께 보낸다. 데모 모드에서는 표본 인사이트(생성 시각만 지금) */
+  refreshInsight: async (): Promise<Insight> => {
+    if (isFixture()) {
+      const { makeFixture, FIXTURE_AS_OF_MS } = await import('./dev/fixture');
+      const i = makeFixture().insight!;
+      return { ...i, generatedAt: toIsoKst(FIXTURE_AS_OF_MS) };
+    }
+    return fetch('/api/insight/refresh', { method: 'POST', headers: adminHeaders(readAdminToken()) }).then((r) => json<Insight>(r));
+  },
   /**
    * 일일 요약. date(YYYYMMDD)가 없으면 서버의 오늘. 그날 기록이 없으면 ApiError(status 404), 날짜가 잘못됐으면 400.
    * 데모 모드(?fixture)에서는 서버를 부르지 않고 표본 요약을 돌려준다
@@ -63,36 +82,47 @@ export const api = {
   },
   /**
    * 원패킹 분석 (하루, 출국일 기준). date(YYYYMMDD)가 없으면 서버의 오늘. 자료가 없으면 ApiError(status 404).
-   * 집계만 온다 (고객번호 없음). 데모 모드(?fixture)에는 표본이 없다
+   * 집계만 온다 (고객번호 없음). 데모 모드(?fixture)에서는 표본 집계(12월 1일~14일)를 돌려준다
    */
   onePack: async (date?: string): Promise<OnePackAnalysis> => {
-    if (isFixture()) throw new ApiError('데모 모드에는 원패킹 분석 표본이 없습니다', 404);
+    if (isFixture()) {
+      const { fixtureOnePack, fixtureOnePackDays } = await import('./dev/onePackFixture');
+      const a = fixtureOnePack(date ?? fixtureOnePackDays().at(-1)!);
+      if (!a) throw new ApiError(`${date} 원패킹 분석 기록이 없습니다`, 404);
+      return a;
+    }
     return fetch(`/api/onepack${date ? `?date=${encodeURIComponent(date)}` : ''}`).then((r) => json<OnePackAnalysis>(r));
   },
   /** 원패킹 분석 기록이 있는 날짜(YYYYMMDD) 목록, 오래된 것부터. 기록 기준이라 오늘 첫 기록 전에는 오늘이 없다 */
   onePackDays: async (): Promise<string[]> => {
-    if (isFixture()) return [];
+    if (isFixture()) return (await import('./dev/onePackFixture')).fixtureOnePackDays();
     return fetch('/api/onepack/days').then((r) => json<string[]>(r));
   },
   /**
    * 더미 데이터(시뮬레이터) 설정 상태. 실제 Gateway 연결이면 ApiError(status 404), Mock Gateway에 닿지 않으면 502.
-   * 데모 모드(?fixture)에는 시뮬레이터가 없다
+   * 데모 모드(?fixture)에서는 이 탭의 메모리에 둔 표본 시뮬레이터 상태
    */
   simConfig: async (): Promise<SimConfigState> => {
-    if (isFixture()) throw new ApiError('데모 모드에는 더미 데이터 설정이 없습니다', 404);
+    if (isFixture()) return (await import('./dev/fixtureServer')).fixtureSimState();
     return fetch('/api/sim/config').then((r) => json<SimConfigState>(r));
   },
   /**
    * 더미 데이터 설정 적용 (본문은 SimConfig 전체). 시뮬레이터가 하루를 다시 만들고 서버가 받은 자료를 비운다.
    * 401 관리 비밀번호 필요 · 틀림, 400 검사 실패(ApiError.errors), 404 실제 Gateway, 502 Mock Gateway에 닿지 않음
    */
-  putSimConfig: (c: SimConfig, token: string | null = null) =>
-    fetch('/api/sim/config', { method: 'PUT', headers: { 'content-type': 'application/json', ...adminHeaders(token) }, body: JSON.stringify(c) }).then((r) =>
+  putSimConfig: async (c: SimConfig, token: string | null = null): Promise<SimConfigState> => {
+    if (isFixture()) {
+      const r = (await import('./dev/fixtureServer')).fixturePutSimConfig(c);
+      if (!r.ok) throw new ApiError('더미 데이터 설정 검사 실패', 400, r.errors);
+      return r.state;
+    }
+    return fetch('/api/sim/config', { method: 'PUT', headers: { 'content-type': 'application/json', ...adminHeaders(token) }, body: JSON.stringify(c) }).then((r) =>
       json<SimConfigState>(r),
-    ),
+    );
+  },
   /** 날짜별 추이 행 (양끝 포함 최대 31일). 자료가 없는 날짜는 행이 없다 */
   onePackRange: async (from: string, to: string): Promise<OnePackRangeRow[]> => {
-    if (isFixture()) return [];
+    if (isFixture()) return (await import('./dev/onePackFixture')).fixtureOnePackRange(from, to);
     return fetch(`/api/onepack/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`).then((r) => json<OnePackRangeRow[]>(r));
   },
 };

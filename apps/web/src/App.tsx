@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { toIsoKst, type ClusterId, type Insight } from '@ax/shared';
-import { api, isFixture, useServerClock, useSnapshot } from './api';
+import { api, isFixture, isMockup, useServerClock, useSnapshot } from './api';
 import { AirportMap, useEscape } from './components/AirportMap';
 import { DelayCause, DepartureRisk, EventLog, SaleTypesUndelivered } from './components/BottomPanels';
 import { Header } from './components/Header';
@@ -53,7 +53,12 @@ export function App() {
     <div className="app" style={{ ['--map-h' as string]: `${mapH}px` }}>
       <Header snap={snap} now={now} conn={conn} view={view} onSettings={() => setSettingsOpen(true)} />
       {staleText && <div className="banner stale" role="alert" style={{ background: LV.jam.bg, color: LV.jam.tc }}>{staleText}</div>}
-      {demo && <div className="banner">백엔드에 연결되지 않아 데모 데이터(디자인 시안 목업)를 표시합니다. 실제 집계가 아닙니다.</div>}
+      {demo && (
+        <div className="banner">
+          {isMockup() ? '서버 없이 여는 목업 파일입니다. 데모 데이터(디자인 시안 목업)를 표시하며 실제 집계가 아닙니다. 설정 · 더미 데이터 저장은 이 창에서만 유지됩니다.' : '백엔드에 연결되지 않아 데모 데이터(디자인 시안 목업)를 표시합니다. 실제 집계가 아닙니다.'}
+        </div>
+      )}
+      {isMockup() && <div className="mockup-tag" role="note">목업 · 데모 데이터 (실제 운영 값 아님)</div>}
       {view === 'data' ? (
         <DataCatalogView />
       ) : view === 'sim' ? (
