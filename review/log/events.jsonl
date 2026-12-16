@@ -390,3 +390,11 @@
 {"ts": "2026-12-16T18:44:18+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 21}
 {"ts": "2026-12-16T18:44:18+09:00", "type": "knowledge", "key": "estimate-wording", "summary": "제안 P-013: 새 항목 `estimate-wording` (2번)", "proposal": "P-013"}
 {"ts": "2026-12-16T18:44:23+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 3}
+{"ts": "2026-12-16T22:17:27+09:00", "type": "knowledge", "key": "mock-memory-retention", "summary": "P-010 approved — 사용자", "proposal": "P-010"}
+{"ts": "2026-12-16T22:17:27+09:00", "type": "knowledge", "key": "gate-change", "summary": "P-011 rejected — 사용자", "proposal": "P-011"}
+{"ts": "2026-12-16T22:17:27+09:00", "type": "knowledge", "key": "review-missing", "summary": "P-012 approved — 사용자", "proposal": "P-012"}
+{"ts": "2026-12-16T22:17:27+09:00", "type": "knowledge", "key": "estimate-wording", "summary": "P-013 approved — 사용자", "proposal": "P-013"}
+{"ts": "2026-12-16T22:17:47+09:00", "type": "knowledge", "key": "mock-memory-retention", "summary": "P-010 반영: K 항목 추가", "proposal": "P-010"}
+{"ts": "2026-12-16T22:17:47+09:00", "type": "knowledge", "key": "review-missing", "summary": "P-012 반영: K 항목 추가", "proposal": "P-012"}
+{"ts": "2026-12-16T22:17:47+09:00", "type": "knowledge", "key": "estimate-wording", "summary": "P-013 반영: K 항목 추가", "proposal": "P-013"}
+{"ts": "2026-12-16T22:17:54+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 9}

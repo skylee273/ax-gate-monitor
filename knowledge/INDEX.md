@@ -18,6 +18,9 @@
 | [K-011](items/K-011-usage-limit.md) | 사용량 한도로 끊긴 작업은 새로 시작하지 말고 이어서 한다 | 작업, 장치 설계 | 설정, hook | usage-limit |
 | [K-012](items/K-012-danger-rm.md) | 임시 파일은 scratchpad에 두고 통째로 지우지 않는다 | 작업 | hook (scripts/review/hooks.py pre-bash), 문서 | danger-rm |
 | [K-013](items/K-013-spec-deviation.md) | 문서와 다르게 했거나 문서에 없어 정한 것은 spec-deviation으로 남긴다 | step 작성, 작업, 검토 | 문서, 검토 에이전트 | spec-deviation |
+| [K-014](items/K-014-mock-memory-retention.md) | 시뮬레이터가 만든 날은 어제·오늘·내일만 메모리에 둔다 | step 작성, 작업, 검토 | 테스트 (apps/mock-gateway), 문서 | mock-memory-retention |
+| [K-015](items/K-015-review-missing.md) | 하위 에이전트가 위험 경로를 건드리면 조정자가 검토를 대신 끝낸다 | step 작성, 작업, 검토 | 커밋 검사 (review-missing 경고), 문서 | review-missing |
+| [K-016](items/K-016-estimate-wording.md) | 상관 · 연관을 보여 줄 때는 방향을 나누고 추정 · 인과 아님을 붙인다 | step 작성, 작업, 검토 | 검토 에이전트, 문서 | estimate-wording |
 
 ## 관찰 중 · 폐기
 
@@ -25,10 +28,7 @@
 
 ## 제안 (승인 대기)
 
-- [P-010](proposals/P-010-mock-memory-retention.md) 반복되는 문제 `mock-memory-retention`를 지식 항목으로 만들기
-- [P-011](proposals/P-011-gate-change.md) K-005 `gate-change`가 항목을 만든 뒤에도 반복 — 장치로 강화
-- [P-012](proposals/P-012-review-missing.md) 반복되는 문제 `review-missing`를 지식 항목으로 만들기
-- [P-013](proposals/P-013-estimate-wording.md) 반복되는 문제 `estimate-wording`를 지식 항목으로 만들기
+- 없음
 
 ## 제안 (결정됨)
 
@@ -41,3 +41,7 @@
 - [P-007](proposals/P-007-hollow-pass.md) K-002 `hollow-pass`가 항목을 만든 뒤에도 반복 — 장치로 강화 — applied
 - [P-008](proposals/P-008-spec-gap.md) K-001 `spec-gap`가 항목을 만든 뒤에도 반복 — 장치로 강화 — applied
 - [P-009](proposals/P-009-threshold-lowered.md) K-005 `threshold-lowered`가 항목을 만든 뒤에도 반복 — 장치로 강화 — rejected
+- [P-010](proposals/P-010-mock-memory-retention.md) 반복되는 문제 `mock-memory-retention`를 지식 항목으로 만들기 — applied
+- [P-011](proposals/P-011-gate-change.md) K-005 `gate-change`가 항목을 만든 뒤에도 반복 — 장치로 강화 — rejected
+- [P-012](proposals/P-012-review-missing.md) 반복되는 문제 `review-missing`를 지식 항목으로 만들기 — applied
+- [P-013](proposals/P-013-estimate-wording.md) 반복되는 문제 `estimate-wording`를 지식 항목으로 만들기 — applied

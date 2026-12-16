@@ -1,12 +1,12 @@
 ---
 id: P-011
 title: K-005 `gate-change`가 항목을 만든 뒤에도 반복 — 장치로 강화
-status: proposed
+status: rejected
 kind: 강화
 key: gate-change
 item: K-005
 created: 2026-12-16
-decided_by:
+decided_by: 사용자 (2026-12-16)
 ---
 
 ## 근거 (로그에서 3번)
