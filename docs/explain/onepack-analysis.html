@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>그림으로 보는 원패킹 분석</title>
+<style>
+  :root {
+    --ink: #1f2633; --sub: #5d6676; --line: #e4e7ee; --bg: #f5f6f9; --card: #fff;
+    --blue: #2f6fb5; --blue-l: #e3eefa; --orange: #e0832b; --orange-l: #fdeedd;
+    --red: #d2473c; --red-l: #fbe6e4; --green: #3a8a5b; --green-l: #e2f2e8; --gray: #a3abb8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 18px/1.7 "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 36px 18px 80px; }
+  h1 { font-size: 32px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  .lead { color: var(--sub); margin: 0 0 26px; font-size: 17px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 26px 26px 22px; margin: 0 0 20px; }
+  h2 { font-size: 23px; margin: 0 0 14px; display: flex; align-items: center; gap: 10px; letter-spacing: -0.01em; }
+  h2 .n { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 17px; display: grid; place-items: center; }
+  p { margin: 0 0 12px; }
+  .big { font-size: 20px; font-weight: 700; }
+  .center { text-align: center; }
+  .bubble { background: var(--bg); border-radius: 14px; padding: 14px 18px; margin: 12px 0; font-size: 17px; }
+  .bubble.blue { background: var(--blue-l); }
+  .bubble.orange { background: var(--orange-l); }
+  .bubble.red { background: var(--red-l); }
+  .bubble.green { background: var(--green-l); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .panel { border: 2px solid var(--line); border-radius: 14px; padding: 14px; }
+  .panel.blue { border-color: var(--blue); }
+  .panel.orange { border-color: var(--orange); }
+  .panel h3 { margin: 0 0 6px; font-size: 19px; }
+  .blue-t { color: var(--blue); } .orange-t { color: #b8661a; } .red-t { color: var(--red); } .green-t { color: var(--green); }
+  svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+  .cap { font-size: 15px; color: var(--sub); text-align: center; margin: 6px 0 0; }
+  .grid-people { display: block; margin: 4px auto 6px; }
+  .tally { font-size: 26px; font-weight: 800; text-align: center; margin: 4px 0 0; }
+  .rule { display: grid; grid-template-columns: 70px 1fr; gap: 12px; align-items: center; border-top: 1px dashed var(--line); padding: 12px 0; }
+  .rule:first-of-type { border-top: 0; }
+  .rule .emoji { font-size: 44px; text-align: center; }
+  .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .sum div { border-radius: 14px; padding: 16px; text-align: center; font-size: 17px; }
+  .sum .e { font-size: 40px; display: block; }
+  footer { color: var(--gray); font-size: 13px; margin-top: 20px; text-align: center; }
+  @media (max-width: 680px) { .two, .sum { grid-template-columns: 1fr; } body { font-size: 17px; } }
+  @media print { body { background: #fff; } section { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute">
+    <defs>
+      <!-- 사람 -->
+      <symbol id="person" viewBox="0 0 20 28">
+        <circle cx="10" cy="6" r="5"/>
+        <path d="M2 27 C2 16, 18 16, 18 27 Z"/>
+      </symbol>
+      <!-- 상자 -->
+      <symbol id="box" viewBox="0 0 30 26">
+        <rect x="1" y="5" width="28" height="20" rx="2" fill="#d9a066" stroke="#8a5a2b" stroke-width="1.5"/>
+        <rect x="1" y="1" width="28" height="6" rx="2" fill="#e8b980" stroke="#8a5a2b" stroke-width="1.5"/>
+        <rect x="12" y="1" width="6" height="24" fill="#c8874a" opacity=".6"/>
+      </symbol>
+      <!-- 트럭 -->
+      <symbol id="truck" viewBox="0 0 120 60">
+        <rect x="2" y="8" width="78" height="38" rx="4" fill="#ffffff" stroke="#5d6676" stroke-width="2.5"/>
+        <path d="M80 20 H102 L116 34 V46 H80 Z" fill="#cfd6e2" stroke="#5d6676" stroke-width="2.5"/>
+        <rect x="88" y="24" width="12" height="10" rx="1" fill="#fff" stroke="#5d6676" stroke-width="1.5"/>
+        <circle cx="24" cy="50" r="8" fill="#3a4250"/><circle cx="24" cy="50" r="3" fill="#ddd"/>
+        <circle cx="98" cy="50" r="8" fill="#3a4250"/><circle cx="98" cy="50" r="3" fill="#ddd"/>
+      </symbol>
+      <!-- 비행기 -->
+      <symbol id="plane" viewBox="0 0 64 40">
+        <path d="M2 22 L54 18 C62 18, 62 24, 54 24 L2 22 Z" fill="#7aa7d9"/>
+        <path d="M24 20 L36 2 L42 2 L34 20 Z" fill="#5a8cc4"/>
+        <path d="M24 23 L36 38 L42 38 L34 23 Z" fill="#5a8cc4"/>
+        <path d="M2 21 L8 10 L12 10 L10 21 Z" fill="#5a8cc4"/>
+      </symbol>
+      <!-- 창구 -->
+      <symbol id="counter" viewBox="0 0 90 70">
+        <rect x="2" y="2" width="86" height="16" rx="3" fill="#2f6fb5"/>
+        <text x="45" y="14" font-size="10" text-anchor="middle" fill="#fff" font-weight="700">인도장</text>
+        <rect x="6" y="18" width="78" height="30" fill="#eef3fa" stroke="#2f6fb5" stroke-width="2"/>
+        <rect x="2" y="48" width="86" height="20" rx="2" fill="#c9d6e8" stroke="#2f6fb5" stroke-width="2"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <h1>그림으로 보는 원패킹 분석</h1>
+  <p class="lead">면세점에서 산 물건이 "한 번에 오면" 더 잘 받아 갈까? — 지금 이걸 어떻게 살펴보고 있는지 그림으로 설명합니다.</p>
+
+  <!-- 1 -->
+  <section>
+    <h2><span class="n">1</span>면세점 물건은 이렇게 손님에게 가요</h2>
+    <svg viewBox="0 0 860 190" role="img" aria-label="가게에서 비행기까지의 흐름">
+      <!-- 가게 -->
+      <g transform="translate(10,40)">
+        <rect x="0" y="30" width="110" height="80" rx="6" fill="#fff4e0" stroke="#e0832b" stroke-width="2.5"/>
+        <path d="M-6 34 L55 0 L116 34 Z" fill="#e0832b"/>
+        <rect x="40" y="66" width="30" height="44" fill="#e0832b" opacity=".35"/>
+        <text x="55" y="140" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">① 물건 사기</text>
+      </g>
+      <text x="140" y="110" font-size="30" fill="#a3abb8">→</text>
+      <!-- 창고 -->
+      <g transform="translate(175,50)">
+        <rect x="0" y="20" width="130" height="80" fill="#eef1f6" stroke="#5d6676" stroke-width="2.5"/>
+        <path d="M-6 24 L65 -6 L136 24 Z" fill="#9aa5b6"/>
+        <use href="#box" x="16" y="60" width="30" height="26"/>
+        <use href="#box" x="50" y="60" width="30" height="26"/>
+        <use href="#box" x="84" y="60" width="30" height="26"/>
+        <text x="65" y="130" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">② 창고에서 손님별로 모으기</text>
+      </g>
+      <text x="320" y="110" font-size="30" fill="#a3abb8">→</text>
+      <!-- 트럭 -->
+      <g transform="translate(355,70)">
+        <use href="#truck" x="0" y="0" width="140" height="70"/>
+        <text x="70" y="110" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">③ 트럭으로 공항에</text>
+      </g>
+      <text x="505" y="110" font-size="30" fill="#a3abb8">→</text>
+      <!-- 인도장 -->
+      <g transform="translate(540,56)">
+        <use href="#counter" x="0" y="0" width="120" height="94"/>
+        <use href="#person" x="44" y="18" width="22" height="30" fill="#2f6fb5"/>
+        <text x="60" y="124" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">④ 인도장 창구에서 받기</text>
+      </g>
+      <text x="675" y="110" font-size="30" fill="#a3abb8">→</text>
+      <g transform="translate(710,70)">
+        <use href="#plane" x="0" y="0" width="130" height="80"/>
+        <text x="65" y="110" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">⑤ 비행기 타기</text>
+      </g>
+    </svg>
+    <div class="bubble">창고에서 <b>손님 한 명의 물건을 한데 모으는 일</b>을 <b>원패킹</b>이라고 불러요. 모은 물건은 트럭을 타고 공항 <b>인도장</b>에 도착해요.</div>
+  </section>
+
+  <!-- 2 -->
+  <section>
+    <h2><span class="n">2</span>"한 번에 도착" vs "나뉘어 도착"</h2>
+    <div class="two">
+      <div class="panel blue">
+        <h3 class="blue-t">한 번에 도착 (원패킹)</h3>
+        <svg viewBox="0 0 360 170" role="img" aria-label="트럭 한 대에 상자 3개">
+          <use href="#truck" x="20" y="60" width="200" height="100"/>
+          <use href="#box" x="40" y="40" width="40" height="34"/>
+          <use href="#box" x="84" y="40" width="40" height="34"/>
+          <use href="#box" x="128" y="40" width="40" height="34"/>
+          <text x="104" y="28" font-size="15" text-anchor="middle" fill="#2f6fb5" font-weight="700">오후 8:54 · 상자 3개</text>
+          <text x="290" y="110" font-size="44" text-anchor="middle">😊</text>
+          <text x="290" y="150" font-size="14" text-anchor="middle" fill="#1f2633">바로 다 받아요</text>
+        </svg>
+      </div>
+      <div class="panel orange">
+        <h3 class="orange-t">나뉘어 도착 (분할)</h3>
+        <svg viewBox="0 0 360 170" role="img" aria-label="트럭 두 대에 상자가 나뉘어 옴">
+          <use href="#truck" x="0" y="40" width="130" height="65"/>
+          <use href="#box" x="14" y="22" width="30" height="26"/>
+          <use href="#box" x="48" y="22" width="30" height="26"/>
+          <text x="60" y="14" font-size="13" text-anchor="middle" fill="#b8661a" font-weight="700">오후 8:54 · 2개</text>
+          <use href="#truck" x="0" y="122" width="96" height="48" opacity=".9"/>
+          <use href="#box" x="14" y="106" width="26" height="22"/>
+          <text x="140" y="140" font-size="13" fill="#b8661a" font-weight="700">밤 12:23 · 1개 (늦게 옴)</text>
+          <text x="300" y="80" font-size="44" text-anchor="middle">😟</text>
+          <text x="300" y="118" font-size="14" text-anchor="middle" fill="#1f2633">다 모일 때까지</text>
+          <text x="300" y="136" font-size="14" text-anchor="middle" fill="#1f2633">기다려야 해요</text>
+        </svg>
+      </div>
+    </div>
+    <div class="bubble">컴퓨터는 손님 물건이 인도장에 <b>몇 번에 나눠 들어왔는지</b> 세요. <b>1번이면 원패킹</b>, <b>2번 이상이면 분할</b>이에요. 늦게 온 상자는 인도장이 다시 모아서 합쳐야 해서 일이 늘어나요.</div>
+  </section>
+
+  <!-- 3 -->
+  <section>
+    <h2><span class="n">3</span>우리가 궁금한 것</h2>
+    <svg viewBox="0 0 800 150" role="img" aria-label="가설">
+      <rect x="20" y="20" width="250" height="110" rx="16" fill="#e3eefa"/>
+      <text x="145" y="62" font-size="20" text-anchor="middle" fill="#2f6fb5" font-weight="800">한 번에 온 손님은</text>
+      <text x="145" y="98" font-size="40" text-anchor="middle">📦✅</text>
+      <text x="320" y="84" font-size="34" fill="#a3abb8" text-anchor="middle">→</text>
+      <rect x="370" y="20" width="190" height="110" rx="16" fill="#e2f2e8"/>
+      <text x="465" y="62" font-size="18" text-anchor="middle" fill="#3a8a5b" font-weight="800">못 받고 떠나는</text>
+      <text x="465" y="88" font-size="18" text-anchor="middle" fill="#3a8a5b" font-weight="800">사람이 적을까?</text>
+      <text x="465" y="118" font-size="26" text-anchor="middle">✈️🙅</text>
+      <rect x="580" y="20" width="200" height="110" rx="16" fill="#e2f2e8"/>
+      <text x="680" y="62" font-size="18" text-anchor="middle" fill="#3a8a5b" font-weight="800">더 빨리</text>
+      <text x="680" y="88" font-size="18" text-anchor="middle" fill="#3a8a5b" font-weight="800">받아 갈까?</text>
+      <text x="680" y="118" font-size="26" text-anchor="middle">⏱️</text>
+    </svg>
+    <p class="cap">물건을 못 받고 비행기를 타는 것을 <b>미인도</b>라고 해요.</p>
+  </section>
+
+  <!-- 4 -->
+  <section>
+    <h2><span class="n">4</span>"못 받은 사람"은 이렇게 비교해요</h2>
+    <p>손님을 두 반으로 나눠요. 그리고 각 반에서 <b>물건을 못 받고 떠난 사람(빨강)</b>이 몇 명인지 세요.</p>
+    <div class="two">
+      <div class="panel blue">
+        <h3 class="blue-t center">원패킹 반</h3>
+        <svg id="gridA" class="grid-people" viewBox="0 0 300 300"></svg>
+        <p class="tally blue-t">100명 중 <span class="red-t">9명</span></p>
+      </div>
+      <div class="panel orange">
+        <h3 class="orange-t center">분할 반</h3>
+        <svg id="gridB" class="grid-people" viewBox="0 0 300 300"></svg>
+        <p class="tally orange-t">100명 중 <span class="red-t">14명</span></p>
+      </div>
+    </div>
+    <p class="cap">연습용 가짜 공항(시뮬레이터) 하루치를 100명 기준으로 바꾼 그림이에요. 실제로는 원패킹 488명 중 46명(9.4%), 분할 42명 중 6명(14.3%)이었어요.</p>
+    <div class="bubble orange">분할 반이 <b>5명쯤 더 많아요.</b> 그런데 이게 정말 차이일까요, 아니면 <b>우연</b>일까요? 🎲<br>동전을 10번 던지면 앞면이 꼭 5번 나오진 않죠. 사람이 적으면 숫자가 우연히 크게 흔들려요.</div>
+
+    <h3 style="margin:18px 0 8px;font-size:20px">그래서 "흔들릴 수 있는 범위"를 막대로 그려요</h3>
+    <svg viewBox="0 0 820 300" role="img" aria-label="차이의 범위 막대">
+      <!-- 축 -10..+20 : x = 60 + (v+10)*18 -->
+      <line x1="60" y1="250" x2="600" y2="250" stroke="#c5ccd8" stroke-width="2"/>
+      <g font-size="14" fill="#5d6676" text-anchor="middle">
+        <text x="60" y="274">원패킹이 더 못 받음</text>
+        <text x="240" y="274" font-weight="700" fill="#1f2633">0 (같아요)</text>
+        <text x="600" y="274">분할이 더 못 받음</text>
+      </g>
+      <line x1="240" y1="30" x2="240" y2="250" stroke="#1f2633" stroke-width="2" stroke-dasharray="6 5"/>
+
+      <!-- 예 1 -->
+      <text x="60" y="62" font-size="16" font-weight="700" fill="#1f2633">우리 하루치 결과</text>
+      <line x1="132" y1="92" x2="524" y2="92" stroke="#a3abb8" stroke-width="14" stroke-linecap="round"/>
+      <circle cx="328" cy="92" r="10" fill="#1f2633"/>
+      <text x="620" y="86" font-size="16" fill="#3a8a5b" font-weight="800">막대가 0을 걸쳐요</text>
+      <text x="620" y="108" font-size="15" fill="#1f2633">→ "아직 잘 모르겠어요" 🤷</text>
+
+      <!-- 예 2 -->
+      <text x="60" y="160" font-size="16" font-weight="700" fill="#1f2633">이런 결과가 나온다면 (연습 문제)</text>
+      <line x1="276" y1="190" x2="456" y2="190" stroke="#d2473c" stroke-width="14" stroke-linecap="round"/>
+      <circle cx="366" cy="190" r="10" fill="#d2473c"/>
+      <text x="620" y="184" font-size="16" fill="#d2473c" font-weight="800">막대가 0 오른쪽에만</text>
+      <text x="620" y="206" font-size="15" fill="#1f2633">→ "분할이 더 못 받아요" ❗</text>
+    </svg>
+    <div class="bubble"><b>점</b>은 두 반의 차이, <b>막대</b>는 "다시 세어 봐도 차이가 대체로 여기 있을 거야"라는 범위(95% 구간)예요.<br>
+      막대가 <b>0 선을 걸치면</b> "같을 수도 있다"는 뜻이라 판정하지 않아요. 막대가 <b>한쪽에만</b> 있어야 "차이가 있다"고 말해요.</div>
+
+    <div class="two" style="margin-top:12px">
+      <div class="bubble red" style="margin:0">
+        <b>👥 사람이 너무 적으면 판정 안 해요</b><br>한 반이라도 <b>30명보다 적으면</b> "표본 부족"이라고만 써요. 숫자가 너무 흔들리니까요.
+      </div>
+      <div class="bubble blue" style="margin:0">
+        <b>📦 물건 개수가 비슷한 손님끼리도 봐요</b><br>물건이 많은 손님은 원래 나뉘기 쉽고 못 받기도 쉬워요. 그래서 2~3개 · 4~8개 · 9개 이상끼리 따로 비교해요.
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section>
+    <h2><span class="n">5</span>"기다린 시간"은 아직 바로 못 재요</h2>
+    <svg viewBox="0 0 820 230" role="img" aria-label="기다린 시간과 대신 재는 시간">
+      <line x1="40" y1="110" x2="780" y2="110" stroke="#c5ccd8" stroke-width="3"/>
+      <!-- 손님 도착 -->
+      <g transform="translate(130,40)">
+        <use href="#person" x="-14" y="0" width="28" height="40" fill="#c5ccd8"/>
+        <text x="0" y="-8" font-size="26" text-anchor="middle">❓</text>
+      </g>
+      <circle cx="130" cy="110" r="9" fill="#fff" stroke="#a3abb8" stroke-width="3" stroke-dasharray="4 3"/>
+      <text x="130" y="140" font-size="15" text-anchor="middle" fill="#a3abb8" font-weight="700">손님이 온 시각</text>
+      <text x="130" y="160" font-size="13" text-anchor="middle" fill="#a3abb8">(기록이 없어요)</text>
+      <!-- 마지막 상자 -->
+      <use href="#box" x="372" y="56" width="36" height="31"/>
+      <circle cx="390" cy="110" r="9" fill="#e0832b"/>
+      <text x="390" y="140" font-size="15" text-anchor="middle" fill="#b8661a" font-weight="700">마지막 상자 도착</text>
+      <!-- 인도 -->
+      <text x="640" y="84" font-size="34" text-anchor="middle">🛍️</text>
+      <circle cx="640" cy="110" r="9" fill="#2f6fb5"/>
+      <text x="640" y="140" font-size="15" text-anchor="middle" fill="#2f6fb5" font-weight="700">손님이 다 받음</text>
+      <!-- 진짜 기다린 시간 -->
+      <line x1="130" y1="186" x2="640" y2="186" stroke="#c5ccd8" stroke-width="6" stroke-dasharray="10 8"/>
+      <text x="385" y="178" font-size="15" text-anchor="middle" fill="#a3abb8">진짜 기다린 시간 — 잴 수 없음</text>
+      <!-- 대신 재는 시간 -->
+      <line x1="390" y1="216" x2="640" y2="216" stroke="#1f2633" stroke-width="8" stroke-linecap="round"/>
+      <text x="700" y="222" font-size="15" fill="#1f2633" font-weight="800">⏱️ 대신 재는 시간</text>
+    </svg>
+    <div class="bubble">손님이 인도장에 <b>언제 왔는지</b>는 기록에 없어요. 그래서 대신 <b>"마지막 상자가 도착한 뒤 → 손님이 다 받을 때까지"</b> 걸린 시간을 재요.</div>
+    <svg viewBox="0 0 700 140" role="img" aria-label="대신 재는 시간의 가운데 값">
+      <text x="20" y="40" font-size="17" fill="#2f6fb5" font-weight="800">원패킹</text>
+      <rect x="110" y="20" width="162" height="30" rx="8" fill="#2f6fb5"/>
+      <text x="282" y="42" font-size="17" fill="#1f2633" font-weight="700">8분</text>
+      <text x="20" y="100" font-size="17" fill="#b8661a" font-weight="800">분할</text>
+      <rect x="110" y="80" width="288" height="30" rx="8" fill="#e0832b"/>
+      <text x="408" y="102" font-size="17" fill="#1f2633" font-weight="700">14분</text>
+      <text x="470" y="70" font-size="14" fill="#5d6676">가운데 값 (하루치 연습 자료)</text>
+    </svg>
+    <div class="bubble red">⚠️ 이건 <b>"기다린 시간"이 아니에요.</b> 그리고 이 두 막대는 <b>나란히 보여 주기만</b> 하고, 4번처럼 "정말 차이인지" 판정은 아직 안 해요.</div>
+  </section>
+
+  <!-- 6 -->
+  <section>
+    <h2><span class="n">6</span>지금 숫자는 "연습용 가짜 공항"에서 나왔어요</h2>
+    <p>진짜 공항 자료는 아직 연결하지 않았어요. 대신 컴퓨터 안에 <b>연습용 가짜 공항(시뮬레이터)</b>을 만들고, 거기에 이런 <b>규칙</b>을 넣었어요.</p>
+    <div class="rule"><div class="emoji">🎲</div><div><b>규칙 1.</b> 손님 물건 중 일부는 확률로 <b>다음 트럭으로 밀려요</b> (창고가 바쁜 시간 30%, 평소 5%).</div></div>
+    <div class="rule"><div class="emoji">🚶‍♂️📦</div><div><b>규칙 2.</b> 손님은 <b>자기 상자가 전부 와야</b> 창구 줄에 설 수 있어요. 그래서 나뉘어 온 손님은 더 기다려요.</div></div>
+    <div class="rule"><div class="emoji">✈️</div><div><b>규칙 3.</b> 마지막 상자가 <b>비행기 출발 25분 전</b>보다 늦게 오면, 손님은 못 받고 비행기를 타요.</div></div>
+    <div class="bubble blue">우리가 규칙을 이렇게 넣었으니, 가짜 공항에서는 분할 손님이 더 기다리고 더 못 받는 게 <b>당연해요.</b><br>
+      그래서 가짜 공항으로는 <b>"계산이 맞게 되는지"</b>만 확인할 수 있어요. <b>진짜로 그런지</b>는 진짜 공항 자료가 들어와야 알 수 있어요. 🔍</div>
+  </section>
+
+  <!-- 7 -->
+  <section>
+    <h2><span class="n">7</span>한 줄씩 정리</h2>
+    <div class="sum">
+      <div style="background:var(--blue-l)"><span class="e">🧮</span><b>못 받은 사람</b><br>두 반의 비율을 비교하고, 막대가 0을 걸치는지 봐요.</div>
+      <div style="background:var(--orange-l)"><span class="e">⏱️</span><b>기다린 시간</b><br>직접 못 재요. 대신 "다 모인 뒤 받을 때까지"를 나란히 보여 줘요.</div>
+      <div style="background:var(--green-l)"><span class="e">🔍</span><b>아직 모르는 것</b><br>진짜 자료로 확인해야 해요. 하루치는 사람이 적어 여러 날을 모아야 해요.</div>
+    </div>
+    <div class="bubble" style="margin-top:14px">💡 이 분석은 <b>"같이 움직이는지"</b>만 봐요. "나뉘어 와서 못 받았다"처럼 <b>원인</b>이라고 말하지는 않아요. 물건을 많이 산 손님, 늦게 산 손님처럼 다른 이유가 섞여 있을 수 있거든요.</div>
+  </section>
+
+  <footer>계산: apps/server/src/onepack/analysis.ts · 분할 판정: apps/server/src/onepack/split.ts · 연습용 가짜 공항: apps/mock-gateway/src/sim.ts · 2026-12-16 기준</footer>
+</main>
+<script>
+  // 사람 아이콘 100개(10 × 10)를 그리고 앞쪽 n명을 빨강으로 칠한다
+  function drawGrid(id, red, color) {
+    const svg = document.getElementById(id);
+    const ns = 'http://www.w3.org/2000/svg';
+    for (let i = 0; i < 100; i++) {
+      const u = document.createElementNS(ns, 'use');
+      u.setAttribute('href', '#person');
+      u.setAttribute('x', (i % 10) * 30 + 6);
+      u.setAttribute('y', Math.floor(i / 10) * 30 + 2);
+      u.setAttribute('width', 18);
+      u.setAttribute('height', 26);
+      u.setAttribute('fill', i >= 100 - red ? '#d2473c' : color);
+      svg.appendChild(u);
+    }
+  }
+  drawGrid('gridA', 9, '#9cc0e6');
+  drawGrid('gridB', 14, '#f2bf8c');
+</script>
+</body>
+</html>
