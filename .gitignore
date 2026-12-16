@@ -4,6 +4,7 @@ dist/
 .env.*
 !.env.example
 apps/server/data/
+apps/mock-gateway/data/
 *.log
 
 # harness 실행 출력
@@ -18,3 +19,4 @@ runs/
 # 검토 체계의 세션 상태 · 검토 자료 (로그와 지식 DB는 올린다)
 review/.state.json
 review/.work/
+.claude/worktrees/

@@ -43,8 +43,12 @@ export interface PickupDriver { flightNo: string; depTime: number; delayed: bool
 export interface PickupForecast {
   /** buckets[gate][i] = i번째 구간에 찾으러 올 것으로 보는 건수 (기댓값, 소수 첫째 자리) */
   buckets: Record<GateCode, number[]>;
-  /** 이미 올 시각이 지났는데 아직 인도되지 않은 건수 (지금 줄에 있거나 물건을 기다리는 고객) */
+  /** 지금 기다리는 건수 = counterQueue + waitingGoods (각각 반올림한 값의 합) */
   backlog: Record<GateCode, number>;
+  /** 창구 앞 줄: 물건이 인도장에 접수(P13)됐고 아직 인도 · 미인도가 아니며, 고객이 왔다고 볼 몫 (결정 #24) */
+  counterQueue: Record<GateCode, number>;
+  /** 물건 기다리는 고객: 물건이 아직 접수되지 않았는데 고객이 왔다고 볼 몫 (결정 #24) */
+  waitingGoods: Record<GateCode, number>;
   /** 인도장별로 수요가 큰 편 상위 5개. count = 그 편의 backlog + 예측 범위 안 수요 */
   drivers: Record<GateCode, PickupDriver[]>;
 }
@@ -85,8 +89,13 @@ interface LeadSample { min: number; observed: boolean }
 /** 창구에서 한 건을 처리하는 시간(분). 창구 설정을 모르면 0 */
 const serviceMinOf = (gates: Settings['gates'] | undefined, gate: GateCode | null) =>
   gates && gate ? 60 / Math.max(gates[gate].perCounterPerHour, 1e-9) : 0;
-/** 물건 도착 뒤 이 시간(창구 처리시간의 배수) 안에 인도됐으면 고객이 먼저 와 있던 것으로 본다. ⚠ 가정값 */
+/**
+ * 물건 도착 뒤 이 시간(창구 처리시간의 배수) 안에 인도됐으면 고객이 먼저 와 있던 것으로 본다. ⚠ 가정값.
+ * 수령 예측의 창구 앞 줄 판정 창에도 여유로 더한다 (줄 대기 + 이 시간).
+ */
 const WAITING_SERVICE_TIMES = 2;
+/** 창구 앞 줄 대기를 되풀이해 구할 때 최대 횟수 (건수가 유한해 보통 몇 번 안에 멈춘다) */
+const LINE_ITERATIONS = 100;
 
 /**
  * 절단 표본을 반영한 분포 (Kaplan–Meier): 작은 값부터 보면서, 관측 표본은 "그때까지 남은 표본 중 1건"만큼 몫을 받는다.
@@ -184,26 +193,38 @@ function departureOf(bill: BillState, byNo: Map<string, FlightRow[]>): Departure
 }
 
 /**
- * 인도장별 · bucketMin 구간별 수령 수요(기댓값). 구간 규칙은 forecastArrivals와 같다:
- * 구간 수 = ceil(horizonMin / bucketMin), 구간 i = [now + i·bucketMin, now + (i+1)·bucketMin),
- * 오는 시각이 now + horizonMin과 같으면 마지막 구간, 넘으면 버린다.
+ * 인도장별 · bucketMin 구간별 수령 수요(기댓값).
+ * 구간 수 = ceil(horizonMin / bucketMin), 구간 i = [startAt + i·bucketMin, startAt + (i+1)·bucketMin).
+ * `startAt`(첫 구간 시작, now 이하)을 주지 않으면 now다. 30분 경계에 맞출 때는 now가 속한 경계를 준다 (결정 #33):
+ * 첫 구간에는 now 뒤 남은 부분의 수요만 들어간다. 오는 시각이 startAt + horizonMin과 같으면 마지막 구간, 넘으면 버린다.
  *
  * - 대상: now까지의 이력으로 보아 인도 · 미인도 · 취소로 끝나지 않았고, 인도장과 출국 시각을 알며, 아직 출국 전인 빌.
  * - 분포의 bins[i] 몫은 선행시간 i·10 + 5분(구간의 가운데)으로 보고 `출국 − (i·10 + 5)분`에 넣는다.
  *   단 판매 + 15분보다 이르면 판매 + 15분으로 올린다.
- * - 오는 시각이 now보다 이전인 몫은 backlog에 더한다.
- * - `opts.gates`(창구 설정)를 주면: 물건이 인도장에 도착한 지 `2 × 창구 처리시간`이 넘었는데 인도되지 않은 빌은
- *   고객이 아직 오지 않은 것으로 보고, 이미 지난 몫을 버린 뒤 남은 몫을 1로 맞춘다 (남은 몫이 없으면 세지 않는다).
- *   줄이 길어 그보다 오래 기다리는 고객은 "아직 안 온 것"으로 잘못 볼 수 있다 (backlog가 작게 나온다).
+ * - 오는 시각이 now보다 이전인 몫은 "지금 기다리는 고객"이다 (결정 #24로 둘로 나눈다):
+ *   - 물건이 아직 접수(P13)되지 않은 빌 → `waitingGoods` (물건 기다리는 고객)
+ *   - 물건이 접수된 빌 → `counterQueue` (창구 앞 줄). 단 `opts.gates`(창구 설정)를 주면 줄에 있다고 볼 수 있는 몫만 센다:
+ *     고객이 c에 왔다면 max(c, 물건 접수) + 줄 대기 무렵 인도됐어야 하므로, 아직 인도되지 않았다면
+ *     max(c, 물건 접수) ≥ now − 창 이어야 한다. 창 = 줄 대기 W + 2 × 창구 처리시간.
+ *     창 밖의 지난 몫은 "그때 오지 않았다"로 보고 버린 뒤, 남은 몫(창 안의 지난 몫 + 앞으로의 몫)을 1로 맞춘다
+ *     (남은 몫이 없으면 세지 않는다 — 미방문 가능성).
+ *     W는 인도장별로 `W = 창구 앞 줄 ÷ 분당 처리량(창구 수 × 시간당 처리 ÷ 60)`을 W = 0부터 되풀이해 멈출 때까지 구한다
+ *     (창이 넓어지면 줄이 늘고, 줄이 늘면 창이 넓어진다. 건수가 유한해 몇 번 안에 멈춘다).
+ *     예전 규칙(물건 도착 뒤 2 × 처리시간이 넘으면 지난 몫을 모두 버림)은 줄 대기를 보지 않아
+ *     줄이 있을 때 창구 앞 줄이 거의 잡히지 않았다. ⚠ 가정: 고객은 줄을 떠나지 않고, 인도는 도착 순서대로다.
+ *   `opts.gates`를 주지 않으면 접수된 빌의 지난 몫을 모두 창구 앞 줄로 센다.
  */
 export function forecastPickups(
   store: BillStore, flights: FlightRow[], lead: LeadModel, now: number,
-  opts: { horizonMin: number; bucketMin: number; gates?: Settings['gates'] },
+  opts: { horizonMin: number; bucketMin: number; gates?: Settings['gates']; startAt?: number },
 ): PickupForecast {
   const n = Math.max(0, Math.ceil(opts.horizonMin / opts.bucketMin));
   const buckets = perGate(() => new Array<number>(n).fill(0));
-  const backlog = perGate(() => 0);
+  const counterQueue = perGate(() => 0);
+  const waitingGoods = perGate(() => 0);
   const demand = perGate(() => new Map<string, PickupDriver>());
+  /** now가 첫 구간 시작에서 몇 분 뒤인가 (0 이상) */
+  const offsetMin = Math.max(0, (now - (opts.startAt ?? now)) / MIN);
 
   const byNo = new Map<string, FlightRow[]>();
   for (const f of flights) {
@@ -211,6 +232,37 @@ export function forecastPickups(
     if (a) a.push(f);
     else byNo.set(f.FLGT_NO, [f]);
   }
+
+  /** 빌 하나의 오는 몫: aheadMin(지금부터 몇 분 뒤, 음수면 지남) · 몫 */
+  interface Share { aheadMin: number; share: number }
+  /** 몫을 넣는다. 지난 몫은 past(창구 앞 줄 · 물건 기다림)에, 앞으로의 몫은 구간에. 넣은 양을 돌려준다 */
+  const place = (gate: GateCode, shares: Share[], scale: number, past: Record<GateCode, number>, inLine: (aheadMin: number) => boolean): number => {
+    let counted = 0;
+    for (const { aheadMin, share } of shares) {
+      const v = share * scale;
+      if (aheadMin < 0) {
+        if (!inLine(aheadMin)) continue;
+        past[gate] += v;
+      } else {
+        const fromStart = aheadMin + offsetMin;
+        if (n === 0 || fromStart > opts.horizonMin) continue;
+        buckets[gate][Math.min(n - 1, Math.floor(fromStart / opts.bucketMin))] += v;
+      }
+      counted += v;
+    }
+    return counted;
+  };
+  const addDriver = (gate: GateCode, bill: BillState, dep: Departure, counted: number) => {
+    if (!bill.flightNo || counted <= 0) return;
+    const key = `${bill.flightNo}|${dep.at}`;
+    const d = demand[gate].get(key);
+    if (d) d.count += counted;
+    else demand[gate].set(key, { flightNo: bill.flightNo, depTime: dep.at, delayed: dep.delayed, count: counted });
+  };
+
+  /** 물건이 접수된 빌: 창구 앞 줄 판정에 줄 대기가 필요해 인도장별로 모아 두었다가 나중에 넣는다 */
+  interface Arrived { bill: BillState; dep: Departure; shares: Share[]; arrivedAheadMin: number }
+  const arrivedBills = perGate<Arrived[]>(() => []);
 
   for (const bill of store.bills.values()) {
     if (!bill.gate) continue;
@@ -222,44 +274,65 @@ export function forecastPickups(
     if (!dep || dep === 'cancelled' || dep.at <= now) continue;
 
     const earliest = (bill.saleAt ?? passed[0].start) + MIN_AFTER_SALE_MIN * MIN;
-    const aheadOf = (i: number) => (Math.max(dep.at - leadMinOfBin(i) * MIN, earliest) - now) / MIN;
-    // 물건이 와 있는데 인도되지 않았으면 고객이 아직 안 온 것: 지난 몫을 버리고 남은 몫을 1로 맞춘다
-    let scale = 1;
-    const arrived = opts.gates ? passed.find((s) => s.stateId === ARRIVED) : undefined;
-    if (arrived && (now - arrived.start) / MIN > WAITING_SERVICE_TIMES * serviceMinOf(opts.gates, bill.gate)) {
-      let future = 0;
-      for (let i = 0; i < lead.bins.length; i++) if (lead.bins[i] && aheadOf(i) >= 0) future += lead.bins[i];
-      if (future <= 0) continue; // 올 수 있는 시각이 모두 지남 (미방문 가능성)
-      scale = 1 / future;
-    }
-    let counted = 0;
+    const shares: Share[] = [];
     for (let i = 0; i < lead.bins.length; i++) {
-      if (!lead.bins[i]) continue;
-      const aheadMin = aheadOf(i);
-      if (aheadMin < 0 && scale !== 1) continue;
-      const share = lead.bins[i] * scale;
-      if (aheadMin < 0) backlog[bill.gate] += share;
-      else if (n === 0 || aheadMin > opts.horizonMin) continue;
-      else buckets[bill.gate][Math.min(n - 1, Math.floor(aheadMin / opts.bucketMin))] += share;
-      counted += share;
+      if (lead.bins[i]) shares.push({ aheadMin: (Math.max(dep.at - leadMinOfBin(i) * MIN, earliest) - now) / MIN, share: lead.bins[i] });
     }
-    if (bill.flightNo && counted > 0) {
-      const key = `${bill.flightNo}|${dep.at}`;
-      const d = demand[bill.gate].get(key);
-      if (d) d.count += counted;
-      else demand[bill.gate].set(key, { flightNo: bill.flightNo, depTime: dep.at, delayed: dep.delayed, count: counted });
+    const arrived = passed.find((s) => s.stateId === ARRIVED);
+    if (arrived) {
+      arrivedBills[bill.gate].push({ bill, dep, shares, arrivedAheadMin: (arrived.start - now) / MIN });
+      continue;
     }
+    addDriver(bill.gate, bill, dep, place(bill.gate, shares, 1, waitingGoods, () => true));
   }
 
+  for (const g of gateCodes()) {
+    const list = arrivedBills[g];
+    if (!list.length) continue;
+    if (!opts.gates) {
+      for (const a of list) addDriver(g, a.bill, a.dep, place(g, a.shares, 1, counterQueue, () => true));
+      continue;
+    }
+    const slackMin = WAITING_SERVICE_TIMES * serviceMinOf(opts.gates, g);
+    const ratePerMin = (Math.max(opts.gates[g].counters, 0) * Math.max(opts.gates[g].perCounterPerHour, 0)) / 60;
+    /** 창 windowMin일 때 빌마다 줄에 있다고 볼 지난 몫의 판정과 맞춤 배율 */
+    const judge = (windowMin: number) => list.map((a) => {
+      // max(c, 물건 접수) ≥ now − 창: 물건이 창 안에 접수됐으면 지난 몫 모두, 아니면 창 안에 온 몫만
+      const inLine = (aheadMin: number) => Math.max(aheadMin, a.arrivedAheadMin) >= -windowMin;
+      let kept = 0;
+      for (const sh of a.shares) if (sh.aheadMin >= 0 || inLine(sh.aheadMin)) kept += sh.share;
+      return { inLine, scale: kept > 0 ? 1 / kept : 0 };
+    });
+    const lineOf = (j: ReturnType<typeof judge>) => list.reduce((sum, a, k) => {
+      let v = 0;
+      for (const sh of a.shares) if (sh.aheadMin < 0 && j[k].inLine(sh.aheadMin)) v += sh.share * j[k].scale;
+      return sum + v;
+    }, 0);
+    let waitMin = 0;
+    let j = judge(slackMin);
+    for (let it = 0; it < LINE_ITERATIONS && ratePerMin > 0; it++) {
+      const next = lineOf(j) / ratePerMin;
+      if (Math.abs(next - waitMin) < 1e-9) break;
+      waitMin = next;
+      j = judge(waitMin + slackMin);
+    }
+    list.forEach((a, k) => {
+      if (j[k].scale > 0) addDriver(g, a.bill, a.dep, place(g, a.shares, j[k].scale, counterQueue, j[k].inLine));
+    });
+  }
+
+  const backlog = perGate(() => 0);
   const drivers = perGate<PickupDriver[]>(() => []);
   for (const g of gateCodes()) {
     buckets[g] = buckets[g].map(round1);
-    backlog[g] = round1(backlog[g]);
+    counterQueue[g] = round1(counterQueue[g]);
+    waitingGoods[g] = round1(waitingGoods[g]);
+    backlog[g] = round1(counterQueue[g] + waitingGoods[g]);
     drivers[g] = [...demand[g].values()]
       .map((d) => ({ ...d, count: round1(d.count) }))
       .filter((d) => d.count > 0)
       .sort((a, b) => b.count - a.count || a.depTime - b.depTime || a.flightNo.localeCompare(b.flightNo))
       .slice(0, TOP_DRIVERS);
   }
-  return { buckets, backlog, drivers };
+  return { buckets, backlog, counterQueue, waitingGoods, drivers };
 }

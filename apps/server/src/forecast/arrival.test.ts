@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatDbTime, STANDARD_PATHS, type B00101HRow, type GateCode, type SaleBillHeader, type SaleType } from '@ax/shared';
+import { DEFAULT_SETTINGS, formatDbTime, STANDARD_PATHS, type B00101HRow, type GateCode, type SaleBillHeader, type SaleType } from '@ax/shared';
 import { BillStore } from '../store.js';
 import { buildRemainingModel, expectedArrival, forecastArrivals, transitBursts, type DispatchModel, type RemainingModel } from './arrival.js';
 
 const T0 = Date.parse('2026-12-14T09:00:00+09:00');
 const MIN = 60_000;
+const SLA_DEFAULT = DEFAULT_SETTINGS.sla;
 
 const row = (bill: string, t: number, b: string, l: string): B00101HRow => ({
   COMP_CD: '01', STOR_CD: '11', BILL_NO: bill, CHG_HIST_TM: formatDbTime(t), REG_PGM_ID: null, FINA_REGR_ID: null,
@@ -252,6 +253,33 @@ describe('forecastArrivals', () => {
     // B: P03 SLA 22 − 18 = 4, P09 22, P10 20, P11 15, P12 30 → 91분 뒤 → 구간 1
     expect(f.buckets.T1E).toEqual([1, 1, 0, 0]);
     expect(f.fallbackUsed).toBe(1);
+  });
+
+  it('평시 표본이 없을 때 대체값은 설정 SLA(opts.sla)를 쓴다 (결정 #35)', () => {
+    const s = new BillStore();
+    walk(s, 'B', PATHS.통물, T0, [5, 5]); // T0+10분에 P03(통합물류센터) 진입, 18분째. P03 · P09는 모델에 없음
+    s.applyHeader(header('B', '3', 'T1E'));
+    // 통합물류센터 SLA를 50분으로 바꾸면: P03 50 − 18 = 32, P09 50, P10 20, P11 15, P12 30 → 147분 뒤 → 구간 2
+    const sla = { ...SLA_DEFAULT, tcenter: 50 };
+    const f = forecastArrivals(s, model, now, { horizonMin: 240, bucketMin: 60, sla });
+    expect(f.buckets.T1E).toEqual([0, 0, 1, 0]);
+    expect(f.fallbackUsed).toBe(1);
+    // 기본 설정 SLA면 상수(defaultSla)와 값이 같아 결과가 같다: 91분 뒤 → 구간 1
+    expect(forecastArrivals(s, model, now, { horizonMin: 240, bucketMin: 60, sla: SLA_DEFAULT }).buckets.T1E).toEqual([0, 1, 0, 0]);
+  });
+
+  it('30분 경계에 맞춘 구간 (startAt, 결정 #33): 구간 i = [startAt + i·30, …), 범위 끝 = startAt + horizonMin', () => {
+    const s = new BillStore();
+    walk(s, 'A', PATHS.통물, T0, [5, 5, 5, 5]); // now(09:28)에서 57분 뒤 = 10:25
+    s.applyHeader(header('A', '3', 'T1E'));
+    walk(s, 'C', PATHS.통물, T0, [5, 5, 5, 5, 5, 1]); // 28분 뒤 = 09:56
+    s.applyHeader(header('C', '3', 'T1E'));
+    walk(s, 'D', PATHS.통물, T0 - 60 * MIN, [5, 5, 5, 5, 5, 5]); // 곧 도착 = 09:28
+    s.applyHeader(header('D', '3', 'T1E'));
+    // 첫 구간 09:00~09:30: D, 09:30~10:00: C, 10:00~10:30: A
+    expect(forecastArrivals(s, model, now, { horizonMin: 120, bucketMin: 30, startAt: T0 }).buckets.T1E).toEqual([1, 1, 1, 0]);
+    // 범위 끝 = 09:00 + 60분 = 10:00 → A(10:25)는 버린다
+    expect(forecastArrivals(s, model, now, { horizonMin: 60, bucketMin: 30, startAt: T0 }).buckets.T1E).toEqual([1, 1]);
   });
 });
 

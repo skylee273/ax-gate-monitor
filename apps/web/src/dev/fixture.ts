@@ -55,27 +55,30 @@ const HOT: Record<string, [number, number]> = { '원패킹(통물)': [14, 1.1], 
  * 구간: [도착, 수령 수요, 구간 끝 대기 건수, 대기(분), 필요 창구]. T1 인도장 동에 주의 · 정체 구간이 하나씩 있다.
  */
 type FB = [number, number, number, number, number];
-const FORECAST_DEMO: Record<GateCode, { backlogNow: number; today: FB[]; drivers: [string, number, boolean, number][]; dayScale: number }> = {
+const FORECAST_DEMO: Record<GateCode, {
+  /** 지금 대기 = 창구 앞 줄 + 물건 기다리는 고객 (결정 #24) */
+  counterQueueNow: number; waitingGoodsNow: number; today: FB[]; drivers: [string, number, boolean, number][]; dayScale: number;
+}> = {
   T1E: {
-    backlogNow: 64,
+    counterQueueNow: 40, waitingGoodsNow: 24,
     today: [[96, 90, 34, 8.5, 6], [132, 150, 64, 16, 7], [88, 170, 114, 28.5, 9], [61, 40, 34, 8.5, 6], [47, 70, 0, 0, 4], [39, 50, 0, 0, 2]],
     drivers: [['OZ102', 113, false, 58], ['7C1301', 123, true, 44], ['KE623', 148, false, 37], ['LJ201', 158, false, 29]],
     dayScale: 1,
   },
   T1W: {
-    backlogNow: 12,
+    counterQueueNow: 5, waitingGoodsNow: 7,
     today: [[38, 40, 0, 0, 2], [44, 55, 0, 0, 3], [41, 60, 0, 0, 3], [36, 45, 0, 0, 2], [28, 30, 0, 0, 2], [22, 25, 0, 0, 1]],
     drivers: [['TW213', 98, false, 26], ['CX411', 141, false, 21], ['JL954', 167, false, 15]],
     dayScale: 0.55,
   },
   CON: {
-    backlogNow: 8,
+    counterQueueNow: 3, waitingGoodsNow: 5,
     today: [[21, 25, 0, 0, 2], [26, 30, 0, 0, 2], [24, 35, 0, 0, 2], [19, 28, 0, 0, 2], [15, 20, 0, 0, 1], [12, 15, 0, 0, 1]],
     drivers: [['VN417', 108, false, 17], ['5J189', 152, true, 12]],
     dayScale: 0.35,
   },
   T2: {
-    backlogNow: 20,
+    counterQueueNow: 8, waitingGoodsNow: 12,
     today: [[52, 50, 0, 0, 3], [63, 70, 0, 0, 3], [58, 85, 0, 0, 4], [49, 60, 0, 0, 3], [37, 45, 0, 0, 2], [30, 30, 0, 0, 2]],
     drivers: [['KE081', 68, false, 41], ['KE657', 113, false, 33], ['DL158', 174, false, 22]],
     dayScale: 0.7,
@@ -103,13 +106,17 @@ function makeForecast(asOfMs: number, s: Snapshot['settings']): Forecast {
     gates: (Object.keys(FORECAST_DEMO) as GateCode[]).map((gate) => {
       const d = FORECAST_DEMO[gate];
       const ops = s.gates[gate];
+      // 구간은 30분 경계에 맞춘다 (결정 #33): 첫 구간 = 지금 시각이 속한 경계
+      const boundary = Math.floor(asOfMs / (30 * 60_000)) * 30 * 60_000;
       const today: ForecastBucket[] = d.today.map(([arrivals, pickups, backlog, waitMin, requiredCounters], i) => ({
-        start: toIsoKst(asOfMs + i * 30 * 60_000), arrivals, pickups, backlog, waitMin, requiredCounters, level: waitLevel(waitMin),
+        start: toIsoKst(boundary + i * 30 * 60_000), arrivals, pickups, backlog, waitMin, requiredCounters, level: waitLevel(waitMin),
       }));
       const top = today.reduce((a, b) => (b.waitMin > a.waitMin ? b : a));
       return {
         gate, clusterId: GATE_CLUSTER[gate], counters: ops.counters, perCounterPerHour: ops.perCounterPerHour,
-        backlogNow: d.backlogNow,
+        backlogNow: d.counterQueueNow + d.waitingGoodsNow,
+        counterQueueNow: d.counterQueueNow,
+        waitingGoodsNow: d.waitingGoodsNow,
         today,
         peak: top.level === 'ok' ? null : { start: top.start, waitMin: top.waitMin, requiredCounters: top.requiredCounters, level: top.level },
         drivers: d.drivers.map(([flightNo, afterMin, delayed, count]) => ({ flightNo, depTime: toIsoKst(asOfMs + afterMin * 60_000), delayed, count })),
@@ -122,8 +129,11 @@ function makeForecast(asOfMs: number, s: Snapshot['settings']): Forecast {
     }),
     // 데모 값: 최근 24시간 비교 결과 (서버에서는 이력 파일에서 계산한다)
     accuracy: {
-      n: 184, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75, jamForecast: 7, jamHit: 6,
+      n: 184, nH1: 180, nH2: 176, minBuckets: 6, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75, jamForecast: 7, jamHit: 6,
+      actualProxy: 'goods-dwell', targetFromSettings: false,
       from: toIsoKst(asOfMs - 24 * 3600_000), to: toIsoKst(asOfMs),
+      // 실제 비교된 기간: 데모라 조회 범위 안 30분 경계로 맞춰 넣는다 (서버는 비교된 첫 구간 시작 ~ 마지막 구간 끝)
+      spanFrom: toIsoKst(Math.ceil((asOfMs - 23 * 3600_000) / 1_800_000) * 1_800_000), spanTo: toIsoKst(Math.floor(asOfMs / 1_800_000) * 1_800_000),
     },
   };
 }
@@ -139,8 +149,8 @@ function agentInsight(asOfMs: number): Insight {
     headline: { title: '통물→T1 정체, T1 인도장 동 대기 예고(추정)', clusterId: 't2g1' },
     summary: 'T1 인도장 동 16:00 대기 24분 예상(추정). 15:30~16:30 창구 6개 운영을 권합니다.',
     causes: [
-      { title: '보세운송 배차 간격 확대(추정)', detail: '통물→T1 · 현재 · 확신 0.7 · 배차 간격 평시 21분 → 최근 47분', sharePct: 0 },
-      { title: '출발편 집중으로 수령 수요 증가 예상', detail: 'T1 인도장 동 · 예고 · 확신 0.5 · 16:00 예상 대기 24분', sharePct: 0 },
+      { title: '보세운송 배차 간격 확대(추정)', detail: '통물→T1 · 현재 · 확신 0.7 · 배차 간격 평시 21분 → 최근 47분', rank: 1, sharePct: 0 },
+      { title: '출발편 집중으로 수령 수요 증가 예상', detail: 'T1 인도장 동 · 예고 · 확신 0.5 · 16:00 예상 대기 24분', rank: 2, sharePct: 0 },
     ],
     actions: [{ title: '15:30~16:30 창구 6개 운영', expectedEffect: '' }],
     cards: [
@@ -157,14 +167,18 @@ function agentInsight(asOfMs: number): Insight {
   };
 }
 
+/** 데모 스냅샷의 기준 시각 (KST 2026-12-14 14:32:07) */
+export const FIXTURE_AS_OF_MS = Date.parse('2026-12-14T14:32:07+09:00');
+
 /**
  * stale: 수집이 7분째 멈춘 상태의 화면을 본다 (?fixture=stale)
  * agents: 원인 분석이 에이전트 파이프라인 결과인 화면을 본다 (?fixture=agents)
+ * warn: 설정 파일의 항목 2개가 범위를 벗어나 기본값을 쓴 화면을 본다 (?fixture=warn, 결정 #53)
  */
-export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): Snapshot {
+export function makeFixture(opts: { stale?: boolean; agents?: boolean; warn?: boolean } = {}): Snapshot {
   const s = DEFAULT_SETTINGS;
   const lv = (r: number): Level => levelOf(r, s.thresholds);
-  const asOfMs = Date.parse('2026-12-14T14:32:07+09:00');
+  const asOfMs = FIXTURE_AS_OF_MS;
   const pid = (name: string) => PROCESS_STATES.find((p) => p.name === name)!;
 
   const clusters: ClusterSnapshot[] = CLUSTERS.map((def) => {
@@ -233,7 +247,7 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
     return { bill, loc, count: a.n, stage: a.st, level: a.wn ? lv(a.w / a.wn) : null };
   });
 
-  const vocList = clusters.map((c) => ({ c, n: c.voc.count1h, base: c.voc.baseline }));
+  const vocList = clusters.map((c) => ({ c, n: c.voc.count1h, base: c.voc.baseline ?? 0 }));
   const total = vocList.reduce((a, v) => a + v.n, 0);
   const base = vocList.reduce((a, v) => a + v.base, 0);
   const jamV = vocList.filter((v) => v.c.level !== 'ok').reduce((a, v) => a + v.n, 0);
@@ -252,18 +266,19 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
     ['gT1E', '콜센터', '부정', '인도장 동편 줄이 너무 길어요, 30분째 대기 중', 'none', 0],
   ];
   const feed: VocItem[] = msgs.map(([cid, channel, sentiment, text, matchedBy, confidence], i) => ({
-    id: `V${i}`, at: toIsoKst(asOfMs - i * 41_000), channel, sentiment, text, billNo: matchedBy === 'bill' ? `B2412-${4100 + i}` : null,
+    id: `V${i}`, at: toIsoKst(asOfMs - i * 41_000), channel, sentiment, text, billNo: matchedBy === 'bill' ? '****' : null,
     clusterId: matchedBy === 'none' ? null : cid, matchedBy, confidence, keywords: VOC[cid][2].slice(0, 1),
   }));
   const evMsgs: [EventItem['tag'], string][] = [
-    ['이동', 'B2412-9653 원패킹확정(13) → 면장등록(01)'], ['미인도', 'B2412-6789 미인도(05) 전환 · 탑승구 변경'],
-    ['정체', '통물→T1 상차 대기 53건 · 체류 68분'], ['이동', 'B2412-8370 면장확정 · 23 통물→인도장 T1'],
-    ['도착', 'B2412-3934 T1 인도장 동 접수·Rack (31)'], ['인도', 'B2412-1986 고객인도 완료 (04/41) · T2 인도장'],
-    ['주의', 'T1 인도장 동 체류 78분 · SLA 60분 초과'], ['도착', 'B2412-6240 T1 인도장 동 접수·Rack (31)'],
+    ['이동', '빌 **** 원패킹확정(13) → 면장등록(01)'], ['미인도', '빌 **** 미인도(05) 전환 · 탑승구 변경'],
+    ['정체', '통물→T1 상차 대기 53건 · 체류 68분'], ['이동', '빌 **** 면장확정 · 23 통물→인도장 T1'],
+    ['도착', '빌 **** T1 인도장 동 접수·Rack (31)'], ['인도', '빌 **** 고객인도 완료 (04/41) · T2 인도장'],
+    ['주의', 'T1 인도장 동 체류 78분 · SLA 60분 초과'], ['도착', '빌 **** T1 인도장 동 접수·Rack (31)'],
   ];
 
   return {
     asOf: toIsoKst(asOfMs),
+    today: formatDbTime(asOfMs, 8),
     collector: opts.stale
       ? { lastPollAt: toIsoKst(asOfMs - 420_000), lagSec: 420, stale: true, staleMin: 7, mode: 'mock', error: 'Gateway 503 /v1/bond/bill-loc-hist', billsTracked: 1105 }
       : { lastPollAt: toIsoKst(asOfMs - 20_000), lagSec: 20, stale: false, staleMin: 0, mode: 'mock', error: null, billsTracked: 1105 },
@@ -279,7 +294,8 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
       feed,
       mapping: { bill: 31, inferred: 42, none: 12 },
     },
-    delay: { stageCompare: [{ stage: 0, name: '주문', currentMin: 8, baselineMin: 7 }, { stage: 1, name: '창고작업', currentMin: Math.round(stages[1].avgDwellMin), baselineMin: 26 }, { stage: 2, name: '보세운송신고', currentMin: Math.round(stages[2].avgDwellMin), baselineMin: 33 }, { stage: 3, name: '인도장 대기', currentMin: Math.round(stages[3].avgDwellMin), baselineMin: 58 }] },
+    // 주문 단계는 평시 값이 없는 경우의 표시("— (평시 없음)", 결정 #7)를 보려고 null로 둔다
+    delay: { stageCompare: [{ stage: 0, name: '주문', currentMin: 8, baselineMin: null }, { stage: 1, name: '창고작업', currentMin: Math.round(stages[1].avgDwellMin), baselineMin: 26 }, { stage: 2, name: '보세운송신고', currentMin: Math.round(stages[2].avgDwellMin), baselineMin: 33 }, { stage: 3, name: '인도장 대기', currentMin: Math.round(stages[3].avgDwellMin), baselineMin: 58 }] },
     saleTypes: [{ saleType: '대면', inProcess: 212, avgLeadMin: 52 }, { saleType: '전시점', inProcess: 168, avgLeadMin: 64 }, { saleType: '전시통물', inProcess: 241, avgLeadMin: 118 }],
     undelivered: { total: 17, byGate: (['gT1E', 'gT1W', 'gCon', 'gT2'] as ClusterId[]).map((id) => ({ clusterId: id, name: byId[id].name, count: byId[id].rows.find((r) => r.bill === '05')?.count ?? 0 })), returnRegistered: 13, returnConfirmed: 7 },
     departureRisk: {
@@ -299,10 +315,10 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
       headline: { title: `통물→T1 보세운송 체류 ${Math.round(byId.t2g1.avgDwellMin)}분 (SLA ${byId.t2g1.sla}분)`, clusterId: 't2g1' },
       summary: '원패킹(13) 적체분이 14시대에 일괄 면장확정되면서 인도장행 차량 대기가 누적되고 있습니다. T1 인도장 동으로 정체가 전이되는 중입니다.',
       causes: [
-        { title: '보세운송 배차 간격 확대', detail: `통물→T1 20분 → 45분, 체류 ${Math.round(byId.t2g1.avgDwellMin)}분`, sharePct: 41 },
-        { title: '원패킹 적체 후 일괄 면장확정', detail: '14시대 확정 건 평시 2.1배', sharePct: 27 },
-        { title: 'T1 출발편 집중', detail: '14–16시 58편, 4주 평균 +31%', sharePct: 19 },
-        { title: '세관 면장확정 대기', detail: '01→02 평균 38분', sharePct: 13 },
+        { title: '보세운송 배차 간격 확대', detail: `통물→T1 20분 → 45분, 체류 ${Math.round(byId.t2g1.avgDwellMin)}분`, rank: 1, sharePct: 41 },
+        { title: '원패킹 적체 후 일괄 면장확정', detail: '14시대 확정 건 평시 2.1배', rank: 2, sharePct: 27 },
+        { title: 'T1 출발편 집중', detail: '14–16시 58편, 4주 평균 +31%', rank: 3, sharePct: 19 },
+        { title: '세관 면장확정 대기', detail: '01→02 평균 38분', rank: 4, sharePct: 13 },
       ],
       actions: [
         { title: '통물→T1 보세운송 1회 추가 배차', expectedEffect: '예상 체류 68 → 41분' },
@@ -323,15 +339,19 @@ export function makeFixture(opts: { stale?: boolean; agents?: boolean } = {}): S
     },
     forecast: ((f) => (opts.stale ? { ...f, gates: f.gates.map((g) => ({ ...g, stale: true })) } : f))(makeForecast(asOfMs, s)),
     settings: s,
+    // 결정 #53: 설정 파일 경고 없음
+    settingsWarnings: opts.warn ? ['sla.gT1E', 'onePack.minSample'] : [],
   };
 }
 
 /**
  * 데모 일일 요약 (실제 집계가 아니다). 서버의 `GET /api/summary` 응답 꼴을 손으로 채운 표본이다.
- * 13일: 하루 전체(기록 공백 42분, 06시 전 정체 포함) · 14일: 진행 중인 날(14:32까지, 비교 구간이 적다) · 12일: 정체 없는 날(예측 비교 기록 없음)
+ * 13일: 하루 전체(기록 공백 15:10~15:50 40분, 06시 전 정체 포함) · 14일: 진행 중인 날(14:32까지, 09:00~09:30 공백 30분, 비교 구간이 적다)
+ * · 12일: 정체 없는 날(예측 비교 기록 없음, 08:00에 첫 기록 + 11:00~14:50 공백 → 06시부터 350분 비어 있고 06 · 07 · 11 · 12 · 13시 VOC 빠짐).
+ * gapMin · vocMissingHours는 결정 #51 · #49 기준(06시부터, 끝은 지난 날 24시 · 오늘은 지금)으로 손으로 셌다
  */
 type SD = [ClusterId, number, number, [string, number, number] | null, [string, string][], number];
-const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; accuracy: [number, number | null, number | null, number | null] | null; gapMin: number }> = {
+const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; accuracy: [number, number | null, number | null, number | null] | null; gapMin: number; vocMissingHours: number }> = {
   '20261212': {
     rows: [
       ['shop', 0, 0, ['11:20', 9, 0.6], [], 4], ['shopwh', 20, 0, ['13:10', 34, 1.13], [], 2], ['tcenter', 0, 0, ['15:40', 21, 0.95], [], 3],
@@ -340,7 +360,10 @@ const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; 
     ],
     headlines: [],
     accuracy: null,
-    gapMin: 230,
+    // 06:00~08:00 120분 + 11:00~14:50 230분 = 350분 (예전 기준은 첫 기록 뒤 공백 230분만 셌다)
+    gapMin: 350,
+    // 구간 기록이 하나도 없는 시: 06 · 07 · 11 · 12 · 13시 (14시는 14:50 기록이 있음)
+    vocMissingHours: 5,
   },
   '20261213': {
     rows: [
@@ -358,7 +381,9 @@ const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; 
       ['17:40', '주요 구간 정체 해소'],
     ],
     accuracy: [184, 0.12, 6 / 7, 0.75],
-    gapMin: 42,
+    // 15:10~15:50 = 40분 (10분 칸 단위. 예전 기준 표본값 42분을 새 기준에 맞춰 고침). 15시에는 15:00 · 15:50 기록이 있어 VOC 빠진 시 없음
+    gapMin: 40,
+    vocMissingHours: 0,
   },
   '20261214': {
     rows: [
@@ -371,7 +396,9 @@ const SUMMARY_DEMO: Record<string, { rows: SD[]; headlines: [string, string][]; 
       ['14:30', '통물→T1 보세운송 체류 67분 (SLA 35분)'],
     ],
     accuracy: [8, 0.31, null, 0],
-    gapMin: 0,
+    // 진행 중인 날: 06:00~14:32 중 09:00~09:30 = 30분 (09시에는 09:30 · 09:40 · 09:50 기록이 있어 VOC 빠진 시 없음)
+    gapMin: 30,
+    vocMissingHours: 0,
   },
 };
 
@@ -389,8 +416,12 @@ export function fixtureSummary(date?: string): DailySummary | null {
   const clusters = d.rows.map(([id, warnMin, jamMin, w, spans, vocTotal]) => ({
     id, name: names[id], warnMin, jamMin,
     worst: w ? { at: iso(w[0]), avgDwellMin: w[1], ratio: w[2] } : null,
+    // 결정 #48 (서버 step 6): 표본에서는 worst가 없으면 '기록은 있으나 체류 빌 없음'으로 둔다
+    worstNote: w ? null : ('no-dwell' as const),
     jamSpans: spans.map(([a, b]): [string, string] => [iso(a), iso(b)]),
     vocTotal,
+    // 결정 #49: 표본은 모든 구간이 같은 시각에 기록되므로 구간별 빠진 시 = 전체 빠진 시
+    vocMissingHours: d.vocMissingHours,
   }));
   return {
     date: day,
@@ -400,11 +431,14 @@ export function fixtureSummary(date?: string): DailySummary | null {
       jamClusters: clusters.filter((c) => c.jamMin > 0).length,
       jamMin: clusters.reduce((n, c) => n + c.jamMin, 0),
       vocTotal: clusters.reduce((n, c) => n + c.vocTotal, 0),
+      vocMissingHours: d.vocMissingHours,
     },
     headlines: d.headlines.map(([hm, text]) => ({ at: iso(hm), text })),
     accuracy: d.accuracy && {
-      n: d.accuracy[0], arrivalsWape: { h1: d.accuracy[1], h2: null }, jamPrecision: d.accuracy[2], jamRecall: d.accuracy[3],
-      from: iso('00:00'), to: `${ymd}T23:59:59+09:00`,
+      n: d.accuracy[0], nH1: d.accuracy[0], nH2: 0, minBuckets: 6,
+      arrivalsWape: { h1: d.accuracy[1], h2: null }, jamPrecision: d.accuracy[2], jamRecall: d.accuracy[3],
+      actualProxy: 'goods-dwell' as const, targetFromSettings: false,
+      from: iso('00:00'), to: `${ymd}T23:59:59+09:00`, spanFrom: iso('06:00'), spanTo: iso('22:00'),
     },
     gapMin: d.gapMin,
   };

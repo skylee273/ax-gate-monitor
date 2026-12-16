@@ -1,22 +1,31 @@
 import {
-  BILL_STATUS_SHORT, CLUSTER_BY_ID, CLUSTERS, GATE_CLUSTER, GOODS_LOC_SHORT, kstHour, kstHm, levelOf, PROCESS_STATE_BY_ID, PROCESS_STATES,
-  SALE_TYPES, STAGES, stageOf,
-  type ClusterId, type ClusterRow, type ClusterSnapshot, type EventItem, type Insight, type Level, type Settings, type Snapshot,
+  BILL_STATUS_SHORT, CLUSTER_BY_ID, CLUSTERS, formatDbTime, GATE_CLUSTER, GOODS_LOC_SHORT, kstDayStart, kstHour, kstHm, levelOf, parseDbTime,
+  PROCESS_STATE_BY_ID, PROCESS_STATES, SALE_TYPES, STAGES, stageOf,
+  type ClusterId, type ClusterRow, type ClusterSnapshot, type EventItem, type FlightRow, type Insight, type Level, type Settings, type Snapshot,
   type Stage, type StageSummary,
 } from '@ax/shared';
+import { maskPii } from './mask.js';
+import { vocFeedKey } from './vocKey.js';
 import { avgMin, avgRatio, type Profile } from './profile.js';
 import { current, isFinal, isTerminalState, type BillState, type BillStore } from './store.js';
-import type { MappedVoc } from './voc.js';
+import type { MappedVoc, VocLinkedBy } from './voc.js';
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
 const STAGE_FALLBACK_SLA = [15, 22, 35, 60, 60];
 
+/** 평시 하루의 VOC 한 건 (접수 시각 · 연결 구간 · 연결 방식만. 본문은 담지 않는다) */
+export interface BaselineVoc {
+  t: number;
+  clusterId: ClusterId | null;
+  linkedBy: VocLinkedBy;
+}
+
 export interface Baseline {
   source: 'sim-normal' | 'file' | 'none';
   profile: Profile | null;
-  /** 시간대별 구간 VOC 건수 (평시) */
-  vocByHour: Map<number, Map<ClusterId | 'none', number>>;
+  /** 평시 하루의 VOC. 평시 건수는 지금의 직전 60분 창을 평시 날짜로 옮겨 센다 (결정 #17) */
+  vocs: BaselineVoc[];
 }
 
 export interface AggregateInput {
@@ -29,10 +38,52 @@ export interface AggregateInput {
   events: EventItem[];
   insight: Insight | null;
   collector: Snapshot['collector'];
+  /** 당일 운항 정보 (출국 임박 리스크의 변경 출발 · 결항 판정 — 결정 #22). 없으면 헤더의 출국 시각만 쓴다 */
+  flightsToday?: FlightRow[] | null;
+  /** 설정 파일에서 기본값으로 바꾸거나 버린 항목 경로 (결정 #53). 없으면 [] */
+  settingsWarnings?: string[];
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
+/** 처리 중 빌에서 빼는 빌상태: 미인도(05) · 반입등록(06) (결정 #6) */
+const NOT_IN_PROCESS = new Set(['05', '06']);
 const slaOf = (settings: Settings, cluster: ClusterId | null, stage: Stage) => (cluster ? settings.sla[cluster] : STAGE_FALLBACK_SLA[stage]);
+
+/** 하루 안의 시각(KST 0시부터 ms) */
+const timeOfDay = (t: number) => t - kstDayStart(t);
+
+/**
+ * 평시 VOC가 지금의 직전 60분 창 (now − 1h, now]을 평시 날짜로 옮긴 창에 드는가 (결정 #17).
+ * 평시는 하루치라 시각(하루 안의 위치)만 비교한다. 자정 직후의 창은 평시 하루의 23시대 끝과 0시대 앞을 함께 센다.
+ * 예: 14:05 → 평시 13:05 초과 ~ 14:05 이하
+ */
+function inBaselineWindow(t: number, now: number): boolean {
+  const DAY = 24 * HOUR;
+  const back = (((timeOfDay(now) - timeOfDay(t)) % DAY) + DAY) % DAY;
+  return back < HOUR;
+}
+
+/** 상관 r에 쓰는 연결 방식: 빌번호 · 편명으로 연결된 VOC만 (본문 추정 제외 — 결정 #21) */
+const LINKED_FOR_CORR = new Set<VocLinkedBy>(['bill', 'flight']);
+
+/**
+ * 빌의 출국 시각 (결정 #22): 그 편의 운항 정보가 있으면 ESTM_DPTR_DTTM → SCHD_DPTR_DTTM, 없으면 헤더 DPTR_DTTM.
+ * 결항(CNL) 편이면 'cancelled'. 같은 편명이 여럿이면 헤더 출국 시각과 계획 출발이 가장 가까운 것 (forecast/pickup.ts와 같은 규칙)
+ */
+function departureOf(b: BillState, byNo: Map<string, FlightRow[]>): number | 'cancelled' | null {
+  const cands = b.flightNo ? byNo.get(b.flightNo) : undefined;
+  let f: FlightRow | null = null;
+  if (cands?.length) {
+    const dep = b.dep;
+    if (dep === null) f = cands.length === 1 ? cands[0] : null;
+    else {
+      const dist = (c: FlightRow) => Math.abs(parseDbTime(c.SCHD_DPTR_DTTM) - dep);
+      f = cands.reduce((a, c) => (dist(c) < dist(a) ? c : a));
+    }
+  }
+  if (f) return f.FLGT_STAT_CD === 'CNL' ? 'cancelled' : parseDbTime(f.ESTM_DPTR_DTTM ?? f.SCHD_DPTR_DTTM);
+  return b.dep;
+}
 
 function pearson(xs: number[], ys: number[]): number | null {
   const n = xs.length;
@@ -113,7 +164,11 @@ export function aggregate(inp: AggregateInput): Snapshot {
 
   /* ── VOC (최근 1시간) ── */
   const voc1h = inp.vocs.filter((v) => v.t > hourAgo && v.t <= now);
-  const vocBaseHour = baseline.vocByHour.get(curHour);
+  // 평시: 평시 하루의 같은 직전 60분 창 (결정 #17). 평시 기준선이 없으면 null (결정 #7)
+  const hasBaseline = baseline.source !== 'none';
+  const baseWin = hasBaseline ? baseline.vocs.filter((v) => inBaselineWindow(v.t, now)) : [];
+  const baseCount = new Map<ClusterId, number>();
+  for (const v of baseWin) if (v.clusterId) baseCount.set(v.clusterId, (baseCount.get(v.clusterId) ?? 0) + 1);
   const vocCount = new Map<ClusterId, number>();
   const vocKw = new Map<ClusterId, Map<string, number>>();
   for (const v of voc1h) {
@@ -141,9 +196,10 @@ export function aggregate(inp: AggregateInput): Snapshot {
     }
     return {
       id: def.id, name: def.name, place: def.place, stage: def.stage, x: def.x, y: def.y, labelOffset: def.labelOffset, diamond: !!def.diamond,
-      sla, count: rs.filter((r) => r.processStateId !== 'P14').reduce((a, r) => a + r.count, 0),
+      // 체류 빌: 진행 중인 행만 (인도 P14 · 미인도 P15 · 반입 P16 · P17은 rows에만 — 결정 #6)
+      sla, count: rs.filter((r) => !isTerminalState(r.processStateId)).reduce((a, r) => a + r.count, 0),
       avgDwellMin: round1(avg), ratio: Math.round(ratio * 100) / 100, level: levelOf(ratio, t), rows: rs, trend,
-      voc: { count1h: vocCount.get(def.id) ?? 0, baseline: round1(vocBaseHour?.get(def.id) ?? 0), keywords: topKw(def.id) },
+      voc: { count1h: vocCount.get(def.id) ?? 0, baseline: hasBaseline ? round1(baseCount.get(def.id) ?? 0) : null, keywords: topKw(def.id) },
       note: '',
     };
   });
@@ -215,13 +271,20 @@ export function aggregate(inp: AggregateInput): Snapshot {
   });
 
   /* ── VOC 섹션 ── */
-  const baseTotal = vocBaseHour ? [...vocBaseHour.values()].reduce((a, b) => a + b, 0) : 0;
+  const baseTotal = baseWin.length;
   const mapped = voc1h.filter((v) => v.clusterId);
   const congested = mapped.filter((v) => clusterById.get(v.clusterId!)!.level !== 'ok').length;
   const byCluster = clusters
     .map((c) => ({ clusterId: c.id, count: c.voc.count1h, baseline: c.voc.baseline, keywords: c.voc.keywords, ratio: c.ratio, level: c.level }))
+    // 최근 0건이고 평시도 0(또는 없음)인 구간은 표에서 뺀다 (결정 #19)
+    .filter((r) => r.count > 0 || (r.baseline ?? 0) > 0)
     .sort((a, b) => b.count - a.count || b.ratio - a.ratio);
-  const corr = pearson(clusters.map((c) => c.ratio), clusters.map((c) => c.voc.count1h / Math.max(c.voc.baseline, 0.5)));
+  // 상관 r: 빌번호 · 편명으로 연결된 VOC만 센다 (결정 #21). 평시 기준선이 없으면 VOC 배수를 낼 수 없어 null
+  const linkedCount = (vs: { clusterId: ClusterId | null; linkedBy: VocLinkedBy }[], id: ClusterId) =>
+    vs.filter((v) => v.clusterId === id && LINKED_FOR_CORR.has(v.linkedBy)).length;
+  const corr = hasBaseline
+    ? pearson(clusters.map((c) => c.ratio), clusters.map((c) => linkedCount(voc1h, c.id) / Math.max(linkedCount(baseWin, c.id), 0.5)))
+    : null;
 
   // 래그 차트 대상: VOC × 체류비가 가장 큰 비(非)인도장 구간
   const lagTarget = clusters.filter((c) => c.stage === 1 || c.stage === 2).reduce((best, c) => {
@@ -258,7 +321,8 @@ export function aggregate(inp: AggregateInput): Snapshot {
   /* ── 지연 원인: 단계별 현재 vs 평시 ── */
   const stageCompare = ([0, 1, 2, 3] as Stage[]).map((s) => ({
     stage: s, name: STAGES[s], currentMin: stages[s].avgDwellMin,
-    baselineMin: round1(avgMin(baseProf?.get(curHour)?.byStage.get(s)) ?? 0),
+    // 평시 값이 없으면 0분이 아니라 null (결정 #7)
+    baselineMin: ((m) => (m === null ? null : round1(m)))(avgMin(baseProf?.get(curHour)?.byStage.get(s))),
   }));
 
   /* ── 판매형태 ── */
@@ -284,13 +348,22 @@ export function aggregate(inp: AggregateInput): Snapshot {
   const gateIds = Object.values(GATE_CLUSTER);
 
   /* ── 출국 임박 리스크 ── */
-  const risk = new Map<string, { b: BillState; count: number; locs: Map<string, number> }>();
+  // 출국 시각: 운항 정보의 변경 출발(ESTM → SCHD), 없으면 헤더. 결항 편은 뺀다 (결정 #22)
+  const flightsByNo = new Map<string, FlightRow[]>();
+  for (const f of inp.flightsToday ?? []) {
+    const a = flightsByNo.get(f.FLGT_NO);
+    if (a) a.push(f);
+    else flightsByNo.set(f.FLGT_NO, [f]);
+  }
+  const risk = new Map<string, { b: BillState; dep: number; count: number; locs: Map<string, number> }>();
   for (const b of live) {
     const s = current(b);
-    if (!b.dep || !b.flightNo || s.stage >= 3 || isTerminalState(s.stateId)) continue;
-    const remain = (b.dep - now) / MIN;
+    if (!b.flightNo || s.stage >= 3 || isTerminalState(s.stateId)) continue;
+    const dep = departureOf(b, flightsByNo);
+    if (dep === null || dep === 'cancelled') continue;
+    const remain = (dep - now) / MIN;
     if (remain <= 0 || remain > settings.riskWindowMin) continue;
-    const r = risk.get(b.flightNo) ?? { b, count: 0, locs: new Map() };
+    const r = risk.get(b.flightNo) ?? { b, dep, count: 0, locs: new Map() };
     r.count++;
     const label = s.cluster ? `${CLUSTER_BY_ID[s.cluster].name} · ${PROCESS_STATE_BY_ID[s.stateId!]?.name ?? ''}` : PROCESS_STATE_BY_ID[s.stateId!]?.name ?? '-';
     r.locs.set(label, (r.locs.get(label) ?? 0) + 1);
@@ -298,7 +371,7 @@ export function aggregate(inp: AggregateInput): Snapshot {
   }
   const riskItems = [...risk.values()]
     .map((r) => ({
-      flightNo: r.b.flightNo!, depTime: kstHm(r.b.dep!), remainMin: Math.round((r.b.dep! - now) / MIN), dest: r.b.dest ?? '-',
+      flightNo: r.b.flightNo!, depTime: kstHm(r.dep), remainMin: Math.round((r.dep - now) / MIN), dest: r.b.dest ?? '-',
       gate: r.b.boardingGate ?? '-', location: [...r.locs.entries()].sort((a, b) => b[1] - a[1])[0][0], count: r.count,
     }))
     .sort((a, b) => a.remainMin - b.remainMin);
@@ -307,8 +380,11 @@ export function aggregate(inp: AggregateInput): Snapshot {
 
   return {
     asOf: new Date(now).toISOString(),
+    // 서버가 판단한 오늘 (KST, 결정 #56)
+    today: formatDbTime(now, 8),
     collector: inp.collector,
-    kpi: { inProcess: live.length, avgLeadMin: leads.length ? Math.round(leads.reduce((a, b) => a + b, 0) / leads.length) : 0, delivered1h: delivered1h.length },
+    // 처리 중: 미인도(05) · 반입등록(06)은 빼고 센다 (미인도 현황 패널에만 — 결정 #6)
+    kpi: { inProcess: live.filter((b) => !NOT_IN_PROCESS.has(current(b).bill)).length, avgLeadMin: leads.length ? Math.round(leads.reduce((a, b) => a + b, 0) / leads.length) : 0, delivered1h: delivered1h.length },
     clusters,
     stages,
     heatmap: { hours, currentHour: curHour, rows: heatRows },
@@ -316,12 +392,14 @@ export function aggregate(inp: AggregateInput): Snapshot {
     voc: {
       total1h: voc1h.length,
       baseline1h: round1(baseTotal),
-      vsBaselinePct: baseTotal ? Math.round((voc1h.length / baseTotal - 1) * 100) : 0,
+      vsBaselinePct: hasBaseline && baseTotal ? Math.round((voc1h.length / baseTotal - 1) * 100) : null,
       congestedSharePct: mapped.length ? Math.round((congested / mapped.length) * 100) : 0,
       correlationR: corr,
       byCluster,
       lag: { clusterId: lagTarget.id, buckets: lagBuckets },
-      feed: [...inp.vocs].filter((v) => v.t <= now).slice(-20).reverse().map(({ t: _t, ...v }) => v),
+      // 화면으로 가는 본문은 개인정보를 가린다 (결정 #23). 서버 내부 값(t · linkedBy)은 싣지 않는다.
+      // id는 원본 VOC_NO가 아니라 해시 키 (phase 8 step 4 — 피드가 새 글을 알아보는 용도)
+      feed: [...inp.vocs].filter((v) => v.t <= now).slice(-20).reverse().map(({ t, linkedBy: _l, ...v }) => ({ ...v, id: vocFeedKey(t, v.id), text: maskPii(v.text).text })),
       mapping: {
         bill: voc1h.filter((v) => v.matchedBy === 'bill').length,
         inferred: voc1h.filter((v) => v.matchedBy === 'inferred').length,
@@ -341,15 +419,24 @@ export function aggregate(inp: AggregateInput): Snapshot {
     // 예측은 입력과 갱신 주기가 달라 여기서 계산하지 않는다. engine.ts가 forecast/index.ts 결과로 채운다
     forecast: null,
     settings,
+    // 설정 파일에서 기본값으로 바꾸거나 버린 항목 경로 (결정 #53, 값은 싣지 않는다)
+    settingsWarnings: [...(inp.settingsWarnings ?? [])],
   };
 }
 
 /** 구간 상세 하단 「구간 분석」 기본 문구 (AI 문구가 없을 때) */
 function ruleNote(c: ClusterSnapshot, settings: Settings): string {
   const worst = c.rows.filter((r) => r.avgDwellMin !== null).sort((a, b) => b.avgDwellMin! - a.avgDwellMin!)[0];
-  if (!c.count) return '현재 체류 중인 빌이 없습니다.';
-  if (c.level === 'ok') return `평균 체류 ${c.avgDwellMin}분으로 SLA ${c.sla}분 이내입니다.`;
+  if (!c.rows.length) return '현재 체류 중인 빌이 없습니다.';
+  // 행이 모두 종료 상태(인도 · 미인도 · 반입)면 평균 체류를 낼 수 없다 (결정 #3)
+  if (!worst) return '평균 체류를 낼 빌이 없습니다 (인도 · 미인도 · 반입 빌만 있습니다).';
   const pct = Math.round(c.ratio * 100);
-  const v = c.voc.count1h >= settings.vocBadgeMin ? ` 최근 1시간 VOC ${c.voc.count1h}건(평시 ${c.voc.baseline}건).` : '';
+  // 원활 범위라도 SLA를 넘었으면(100% 초과) "SLA 이내"라고 쓰지 않는다 (결정 #3)
+  if (c.level === 'ok') {
+    return c.ratio <= 1
+      ? `평균 체류 ${c.avgDwellMin}분으로 SLA ${c.sla}분 이내입니다.`
+      : `평균 체류 ${c.avgDwellMin}분으로 SLA를 조금 넘었지만 원활 범위입니다 (${pct}%).`;
+  }
+  const v = c.voc.count1h >= settings.vocBadgeMin ? ` 최근 1시간 VOC ${c.voc.count1h}건(평시 ${c.voc.baseline === null ? '없음' : `${c.voc.baseline}건`}).` : '';
   return `평균 체류 ${c.avgDwellMin}분으로 SLA 대비 ${pct}%. ${worst ? `${worst.processState}(${worst.bill}/${worst.loc}) ${worst.count}건이 평균 ${worst.avgDwellMin}분 체류 중입니다.` : ''}${v}`;
 }

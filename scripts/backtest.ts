@@ -18,7 +18,7 @@ import { DEFAULT_SETTINGS, GATES, kstDayStart, toIsoKst, type GateCode } from '@
 import { flightsAsOf, simulateDay } from '../apps/mock-gateway/src/sim.js';
 import { BillStore } from '../apps/server/src/store.js';
 import { forecastArrivals } from '../apps/server/src/forecast/arrival.js';
-import { buildForecast, buildForecastModels, FORECAST_BUCKET_MIN, FORECAST_HORIZON_MIN } from '../apps/server/src/forecast/index.js';
+import { buildForecast, buildForecastModels, FORECAST_BUCKET_MIN, FORECAST_HORIZON_MIN, forecastStart } from '../apps/server/src/forecast/index.js';
 import { forecastUnsold } from '../apps/server/src/forecast/unsold.js';
 
 const MIN = 60_000;
@@ -168,22 +168,25 @@ export function runBacktest(opts: { dayMs: number; times?: readonly string[]; /*
     });
 
     // 성분별 예측: buildForecast와 같은 입력으로 도착 계산만 다시 해서 나눈 값을 얻는다
-    const span = { horizonMin: FORECAST_HORIZON_MIN, bucketMin: FORECAST_BUCKET_MIN };
+    // 예측 구간은 now가 속한 30분 경계부터다 (결정 #33). 실제도 같은 구간으로 세되, 첫 구간은 now 뒤만 센다
+    const start = forecastStart(now);
+    const span = { horizonMin: FORECAST_HORIZON_MIN, bucketMin: FORECAST_BUCKET_MIN, startAt: start };
     const unsold = forecastUnsold({ store, flights: flightsToday, load: models.load, sales: models.sales, lead: models.lead, now, ...span });
-    const parts = forecastArrivals(store, models.remaining, now, { ...span, inflow: unsold.inflow }).parts;
+    const parts = forecastArrivals(store, models.remaining, now, { ...span, inflow: unsold.inflow, sla: DEFAULT_SETTINGS.sla }).parts;
+    const count = (times: number[]) => countByBucket(times.filter((t) => t >= now), start, FORECAST_BUCKET_MIN, n);
     const partForecast: Record<ArrivalPart, Record<GateCode, number[]>> = { transit: parts.transit, upstream: parts.upstream, unsold: parts.inflow };
 
     const cells: BacktestCell[] = [];
     for (const gate of gates) {
       const today = forecast.gates.find((g) => g.gate === gate)!.today;
       const arrived = live.truth.goodsArrivals.filter((a) => a.gate === gate);
-      const goods = countByBucket(arrived.map((a) => a.t), now, FORECAST_BUCKET_MIN, n);
+      const goods = count(arrived.map((a) => a.t));
       const partActual = Object.fromEntries(ARRIVAL_PARTS.map((p) =>
-        [p, countByBucket(arrived.filter((a) => partAt(a.billNo, now) === p).map((a) => a.t), now, FORECAST_BUCKET_MIN, n)])) as Record<ArrivalPart, number[]>;
-      const customers = countByBucket(live.truth.customerArrivals.filter((a) => a.gate === gate).map((a) => a.t), now, FORECAST_BUCKET_MIN, n);
+        [p, count(arrived.filter((a) => partAt(a.billNo, now) === p).map((a) => a.t))])) as Record<ArrivalPart, number[]>;
+      const customers = count(live.truth.customerArrivals.filter((a) => a.gate === gate).map((a) => a.t));
       for (let i = 0; i < n; i++) {
         cells.push({
-          gate, start: toIsoKst(now + i * FORECAST_BUCKET_MIN * MIN),
+          gate, start: toIsoKst(start + i * FORECAST_BUCKET_MIN * MIN),
           arrivalForecast: today[i].arrivals, arrivalActual: goods[i],
           pickupForecast: today[i].pickups, pickupActual: customers[i],
           arrivalParts: Object.fromEntries(ARRIVAL_PARTS.map((p) =>

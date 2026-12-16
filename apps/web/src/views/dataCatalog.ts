@@ -122,7 +122,7 @@ export const GATEWAY_APIS: CatalogApi[] = [
   { method: 'GET', path: '/v1/bond/bill-loc-hist', title: '빌 위치변경 이력 증분 조회', table: 'B00101H', detail: '60초마다 1회, 키셋 페이지(CHG_HIST_TM, BILL_NO). 최초 기동 시 당일 06:00부터' },
   { method: 'POST', path: '/v1/sales/bill-headers', title: '판매빌 헤더 일괄 조회', table: 'SALE_BILL', detail: '빌번호 최대 500건씩. 이력에 새로 나타난 빌만 조회', assumed: true },
   { method: 'GET', path: '/v1/voc', title: 'VOC 증분 조회', table: 'VOC', detail: '접수일시 기준 증분', assumed: true },
-  { method: 'GET', path: '/v1/flights', title: '항공편 운항 정보 조회', table: 'FLIGHT', detail: '날짜별 하루 전체. 수집 주기마다 당일분 재조회, 다음 날 조회 가능', assumed: true },
+  { method: 'GET', path: '/v1/flights', title: '항공편 운항 정보 조회', table: 'FLIGHT', detail: '날짜별 하루 전체. 당일분 5분 · 다음 날분 30분마다 재조회', assumed: true },
 ];
 
 /** 분석 서버가 화면 · 에이전트에 내주는 API */
@@ -135,13 +135,19 @@ export const SERVER_APIS: CatalogApi[] = [
   { method: 'GET', path: '/api/onepack', title: '원패킹 분석', detail: '?date=YYYYMMDD — 원패킹 vs 분할 비교 · 분할 발생 현황 · 합치기 작업량 (추정값). 집계만 나가고 고객번호는 없음' },
   { method: 'GET', path: '/api/onepack/days', title: '원패킹 분석 가능한 날짜', detail: '원패킹 분석 기록이 있는 날짜 목록' },
   { method: 'GET', path: '/api/onepack/range', title: '원패킹 분석 추이', detail: '?from=YYYYMMDD&to=YYYYMMDD — 날짜별 분할 비율 · 늦은 빌 수 · 미인도 비율 (최대 31일)' },
-  { method: 'GET', path: '/api/settings', title: '설정 조회', detail: 'SLA, 판정 경계, 인도장 창구, 선행시간' },
+  { method: 'GET', path: '/api/flow/days', title: '흐름 분석 가능한 날짜', detail: '이력이 있는 날짜 목록 (이력 보관 기간 안, 빨리 감기로 쌓인 날 포함)' },
+  { method: 'GET', path: '/api/flow/timeline', title: '흐름 분석 타임라인', detail: '?date=YYYYMMDD — 그날 10분 칸마다 구간별 체류 빌 수 · SLA 대비 · 등급 · VOC 1시간 (이력 clusters 기록 그대로, 집계만)' },
+  { method: 'GET', path: '/api/flow/sankey', title: '흐름도(구간 이동 건수)', detail: '?date=&from=HH:MM&to=HH:MM&by=saleType|gate — 시간별 구간 → 구간 · 종료(인도 · 미인도 · 반입) 이동 건수와 판매형태/인도장 · 시간대 분해. 오늘은 진행 중인 시를 합침(includesLive). 건수만 나가고 빌번호 · 고객번호는 없음' },
+  { method: 'GET', path: '/api/flow/network', title: '연결망(함께 막힘 · 반대로 움직임)', detail: '?date=&from=&to=&minR=&maxLagMin=&minSamples= — 구간 쌍의 SLA 대비 수열 시차 상관 r · 시차(분) · 표본 칸 수. 추정 연관이며 인과가 아님(estimated: true · label). 쓴 기준값은 params로 함께 돌려줌' },
+  { method: 'GET', path: '/api/settings', title: '설정 조회', detail: 'SLA, 판정 경계, VOC 기준(배지 · 급증 배수), 출국 임박 기준, 인도장 창구, 목표 대기시간, 선행시간, 원패킹(최소 고객 수 · 건당 합치기 시간). 설정 파일 경고 settingsWarnings 포함' },
   { method: 'PUT', path: '/api/settings', title: '설정 변경', detail: '관리 토큰이 설정돼 있으면 x-admin-token 필요' },
   { method: 'GET', path: '/api/meta', title: '서버 정보', detail: '설정 변경에 관리 토큰이 필요한지' },
   { method: 'POST', path: '/api/insight/refresh', title: '인사이트 다시 만들기', detail: '관리 토큰이 설정돼 있으면 필요' },
   { method: 'GET', path: '/api/signals', title: '원인 신호', detail: '에이전트 파이프라인이 읽는 수치 신호' },
   { method: 'GET', path: '/api/agents/feed', title: '에이전트 입력 자료', detail: '운영 분석 파이프라인의 입력 (VOC 본문은 가린 뒤)' },
   { method: 'POST', path: '/api/agents/result', title: '에이전트 결과 발행', detail: '검증을 통과한 분석 결과를 화면에 반영' },
+  { method: 'GET', path: '/api/sim/config', title: '더미 데이터 설정 조회', detail: '시뮬레이터(Mock Gateway) 설정(기간 days · 요일별 물량 배율 weekdayScale · 배속 최대 1440 포함) · 기본값 · 적용 세대 · 시뮬레이터 현재 시각 simNow · 진행 중인 날 day · dayIndex(0부터)/days · 기간 끝 ended(시각이 멈춤) · 빌/이벤트/VOC 수(today 진행 중인 날, totals 만든 날 누계). 실제 Gateway 연결이면 404' },
+  { method: 'PUT', path: '/api/sim/config', title: '더미 데이터 설정 적용', detail: '설정 전체를 보내면 시작일부터 다시 만들고 서버가 받은 자료를 비운다. 관리 토큰이 설정돼 있으면 x-admin-token 필요' },
   { method: 'GET', path: '/api/health', title: '상태 확인', detail: '서버 기동 · 스냅샷 유무' },
 ];
 

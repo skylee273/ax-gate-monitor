@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>그림으로 보는 원패킹 분석 · 화면별 계산식</title>
+<style>
+  :root {
+    --ink: #1f2633; --sub: #5d6676; --line: #e4e7ee; --bg: #f5f6f9; --card: #fff;
+    --blue: #2f6fb5; --blue-l: #e3eefa; --orange: #e0832b; --orange-l: #fdeedd;
+    --red: #d2473c; --red-l: #fbe6e4; --green: #3a8a5b; --green-l: #e2f2e8; --gray: #a3abb8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 18px/1.7 "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 36px 18px 80px; }
+  h1 { font-size: 32px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  .lead { color: var(--sub); margin: 0 0 26px; font-size: 17px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 26px 26px 22px; margin: 0 0 20px; }
+  h2 { font-size: 23px; margin: 0 0 14px; display: flex; align-items: center; gap: 10px; letter-spacing: -0.01em; }
+  h2 .n { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 17px; display: grid; place-items: center; }
+  p { margin: 0 0 12px; }
+  .big { font-size: 20px; font-weight: 700; }
+  .center { text-align: center; }
+  .bubble { background: var(--bg); border-radius: 14px; padding: 14px 18px; margin: 12px 0; font-size: 17px; }
+  .bubble.blue { background: var(--blue-l); }
+  .bubble.orange { background: var(--orange-l); }
+  .bubble.red { background: var(--red-l); }
+  .bubble.green { background: var(--green-l); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .panel { border: 2px solid var(--line); border-radius: 14px; padding: 14px; }
+  .panel.blue { border-color: var(--blue); }
+  .panel.orange { border-color: var(--orange); }
+  .panel h3 { margin: 0 0 6px; font-size: 19px; }
+  .blue-t { color: var(--blue); } .orange-t { color: #b8661a; } .red-t { color: var(--red); } .green-t { color: var(--green); }
+  svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+  .cap { font-size: 15px; color: var(--sub); text-align: center; margin: 6px 0 0; }
+  .grid-people { display: block; margin: 4px auto 6px; }
+  .tally { font-size: 26px; font-weight: 800; text-align: center; margin: 4px 0 0; }
+  .rule { display: grid; grid-template-columns: 70px 1fr; gap: 12px; align-items: center; border-top: 1px dashed var(--line); padding: 12px 0; }
+  .rule:first-of-type { border-top: 0; }
+  .rule .emoji { font-size: 44px; text-align: center; }
+  .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .sum div { border-radius: 14px; padding: 16px; text-align: center; font-size: 17px; }
+  .sum .e { font-size: 40px; display: block; }
+  .part { margin: 44px 0 18px; padding: 22px 26px; border-radius: 18px; background: var(--ink); color: #fff; }
+  .part h1 { color: #fff; font-size: 28px; }
+  .part p { color: #d5dae4; margin: 6px 0 0; font-size: 16px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .toc a { color: #fff; background: rgba(255,255,255,.12); border-radius: 999px; padding: 4px 12px; font-size: 15px; text-decoration: none; }
+  section.ref { font-size: 16px; line-height: 1.65; }
+  section.ref h3 { font-size: 18px; margin: 20px 0 8px; }
+  section.ref ul, section.ref ol { padding-left: 22px; margin: 6px 0 12px; }
+  section.ref li { margin: 3px 0; }
+  .note { color: var(--sub); font-size: 15px; }
+  table.t { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 15px; }
+  table.t th, table.t td { border: 1px solid var(--line); padding: 6px 9px; vertical-align: top; text-align: left; }
+  table.t th { background: var(--bg); font-weight: 700; }
+  .f { background: #f2f6fc; border-left: 4px solid var(--blue); border-radius: 8px; padding: 12px 16px; margin: 10px 0 12px; font-size: 15.5px; line-height: 1.9; }
+  .ex { background: var(--green-l); border-radius: 8px; padding: 10px 14px; font-size: 15px; }
+  code { background: #eef0f4; border-radius: 4px; padding: 0 4px; font-size: .92em; }
+  .susp ol.sl li { margin: 6px 0; }
+  .k { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 6px; padding: 0 6px; margin-right: 6px; background: var(--red-l); color: var(--red); }
+  footer { color: var(--gray); font-size: 13px; margin-top: 20px; text-align: center; }
+  @media (max-width: 680px) { .two, .sum { grid-template-columns: 1fr; } body { font-size: 17px; } }
+  @media print { body { background: #fff; } section { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+  <svg width="0" height="0" style="position:absolute">
+    <defs>
+      <!-- 사람 -->
+      <symbol id="person" viewBox="0 0 20 28">
+        <circle cx="10" cy="6" r="5"/>
+        <path d="M2 27 C2 16, 18 16, 18 27 Z"/>
+      </symbol>
+      <!-- 상자 -->
+      <symbol id="box" viewBox="0 0 30 26">
+        <rect x="1" y="5" width="28" height="20" rx="2" fill="#d9a066" stroke="#8a5a2b" stroke-width="1.5"/>
+        <rect x="1" y="1" width="28" height="6" rx="2" fill="#e8b980" stroke="#8a5a2b" stroke-width="1.5"/>
+        <rect x="12" y="1" width="6" height="24" fill="#c8874a" opacity=".6"/>
+      </symbol>
+      <!-- 트럭 -->
+      <symbol id="truck" viewBox="0 0 120 60">
+        <rect x="2" y="8" width="78" height="38" rx="4" fill="#ffffff" stroke="#5d6676" stroke-width="2.5"/>
+        <path d="M80 20 H102 L116 34 V46 H80 Z" fill="#cfd6e2" stroke="#5d6676" stroke-width="2.5"/>
+        <rect x="88" y="24" width="12" height="10" rx="1" fill="#fff" stroke="#5d6676" stroke-width="1.5"/>
+        <circle cx="24" cy="50" r="8" fill="#3a4250"/><circle cx="24" cy="50" r="3" fill="#ddd"/>
+        <circle cx="98" cy="50" r="8" fill="#3a4250"/><circle cx="98" cy="50" r="3" fill="#ddd"/>
+      </symbol>
+      <!-- 비행기 -->
+      <symbol id="plane" viewBox="0 0 64 40">
+        <path d="M2 22 L54 18 C62 18, 62 24, 54 24 L2 22 Z" fill="#7aa7d9"/>
+        <path d="M24 20 L36 2 L42 2 L34 20 Z" fill="#5a8cc4"/>
+        <path d="M24 23 L36 38 L42 38 L34 23 Z" fill="#5a8cc4"/>
+        <path d="M2 21 L8 10 L12 10 L10 21 Z" fill="#5a8cc4"/>
+      </symbol>
+      <!-- 창구 -->
+      <symbol id="counter" viewBox="0 0 90 70">
+        <rect x="2" y="2" width="86" height="16" rx="3" fill="#2f6fb5"/>
+        <text x="45" y="14" font-size="10" text-anchor="middle" fill="#fff" font-weight="700">인도장</text>
+        <rect x="6" y="18" width="78" height="30" fill="#eef3fa" stroke="#2f6fb5" stroke-width="2"/>
+        <rect x="2" y="48" width="86" height="20" rx="2" fill="#c9d6e8" stroke="#2f6fb5" stroke-width="2"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <h1>그림으로 보는 원패킹 분석</h1>
+  <p class="lead">면세점에서 산 물건이 "한 번에 오면" 더 잘 받아 갈까? — 지금 이걸 어떻게 살펴보고 있는지 그림으로 설명합니다.</p>
+
+  <!-- 1 -->
+  <section>
+    <h2><span class="n">1</span>면세점 물건은 이렇게 손님에게 가요</h2>
+    <svg viewBox="0 0 860 190" role="img" aria-label="가게에서 비행기까지의 흐름">
+      <!-- 가게 -->
+      <g transform="translate(10,40)">
+        <rect x="0" y="30" width="110" height="80" rx="6" fill="#fff4e0" stroke="#e0832b" stroke-width="2.5"/>
+        <path d="M-6 34 L55 0 L116 34 Z" fill="#e0832b"/>
+        <rect x="40" y="66" width="30" height="44" fill="#e0832b" opacity=".35"/>
+        <text x="55" y="140" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">① 물건 사기</text>
+      </g>
+      <text x="140" y="110" font-size="30" fill="#a3abb8">→</text>
+      <!-- 창고 -->
+      <g transform="translate(175,50)">
+        <rect x="0" y="20" width="130" height="80" fill="#eef1f6" stroke="#5d6676" stroke-width="2.5"/>
+        <path d="M-6 24 L65 -6 L136 24 Z" fill="#9aa5b6"/>
+        <use href="#box" x="16" y="60" width="30" height="26"/>
+        <use href="#box" x="50" y="60" width="30" height="26"/>
+        <use href="#box" x="84" y="60" width="30" height="26"/>
+        <text x="65" y="130" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">② 창고에서 손님별로 모으기</text>
+      </g>
+      <text x="320" y="110" font-size="30" fill="#a3abb8">→</text>
+      <!-- 트럭 -->
+      <g transform="translate(355,70)">
+        <use href="#truck" x="0" y="0" width="140" height="70"/>
+        <text x="70" y="110" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">③ 트럭으로 공항에</text>
+      </g>
+      <text x="505" y="110" font-size="30" fill="#a3abb8">→</text>
+      <!-- 인도장 -->
+      <g transform="translate(540,56)">
+        <use href="#counter" x="0" y="0" width="120" height="94"/>
+        <use href="#person" x="44" y="18" width="22" height="30" fill="#2f6fb5"/>
+        <text x="60" y="124" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">④ 인도장 창구에서 받기</text>
+      </g>
+      <text x="675" y="110" font-size="30" fill="#a3abb8">→</text>
+      <g transform="translate(710,70)">
+        <use href="#plane" x="0" y="0" width="130" height="80"/>
+        <text x="65" y="110" font-size="16" text-anchor="middle" fill="#1f2633" font-weight="700">⑤ 비행기 타기</text>
+      </g>
+    </svg>
+    <div class="bubble">창고에서 <b>손님 한 명의 물건을 한데 모으는 일</b>을 <b>원패킹</b>이라고 불러요. 모은 물건은 트럭을 타고 공항 <b>인도장</b>에 도착해요.</div>
+  </section>
+
+  <!-- 2 -->
+  <section>
+    <h2><span class="n">2</span>"한 번에 도착" vs "나뉘어 도착"</h2>
+    <div class="two">
+      <div class="panel blue">
+        <h3 class="blue-t">한 번에 도착 (원패킹)</h3>
+        <svg viewBox="0 0 360 170" role="img" aria-label="트럭 한 대에 상자 3개">
+          <use href="#truck" x="20" y="60" width="200" height="100"/>
+          <use href="#box" x="40" y="40" width="40" height="34"/>
+          <use href="#box" x="84" y="40" width="40" height="34"/>
+          <use href="#box" x="128" y="40" width="40" height="34"/>
+          <text x="104" y="28" font-size="15" text-anchor="middle" fill="#2f6fb5" font-weight="700">오후 8:54 · 상자 3개</text>
+          <text x="290" y="110" font-size="44" text-anchor="middle">😊</text>
+          <text x="290" y="150" font-size="14" text-anchor="middle" fill="#1f2633">바로 다 받아요</text>
+        </svg>
+      </div>
+      <div class="panel orange">
+        <h3 class="orange-t">나뉘어 도착 (분할)</h3>
+        <svg viewBox="0 0 360 170" role="img" aria-label="트럭 두 대에 상자가 나뉘어 옴">
+          <use href="#truck" x="0" y="40" width="130" height="65"/>
+          <use href="#box" x="14" y="22" width="30" height="26"/>
+          <use href="#box" x="48" y="22" width="30" height="26"/>
+          <text x="60" y="14" font-size="13" text-anchor="middle" fill="#b8661a" font-weight="700">오후 8:54 · 2개</text>
+          <use href="#truck" x="0" y="122" width="96" height="48" opacity=".9"/>
+          <use href="#box" x="14" y="106" width="26" height="22"/>
+          <text x="140" y="140" font-size="13" fill="#b8661a" font-weight="700">밤 12:23 · 1개 (늦게 옴)</text>
+          <text x="300" y="80" font-size="44" text-anchor="middle">😟</text>
+          <text x="300" y="118" font-size="14" text-anchor="middle" fill="#1f2633">다 모일 때까지</text>
+          <text x="300" y="136" font-size="14" text-anchor="middle" fill="#1f2633">기다려야 해요</text>
+        </svg>
+      </div>
+    </div>
+    <div class="bubble">컴퓨터는 손님 물건이 인도장에 <b>몇 번에 나눠 들어왔는지</b> 세요. <b>1번이면 원패킹</b>, <b>2번 이상이면 분할</b>이에요. 늦게 온 상자는 인도장이 다시 모아서 합쳐야 해서 일이 늘어나요.</div>
+  </section>
+
+  <!-- 3 -->
+  <section>
+    <h2><span class="n">3</span>우리가 궁금한 것</h2>
+    <svg viewBox="0 0 800 150" role="img" aria-label="가설">
+      <rect x="20" y="20" width="250" height="110" rx="16" fill="#e3eefa"/>
+      <text x="145" y="62" font-size="20" text-anchor="middle" fill="#2f6fb5" font-weight="800">한 번에 온 손님은</text>
+      <text x="145" y="98" font-size="40" text-anchor="middle">📦✅</text>
+      <text x="320" y="84" font-size="34" fill="#a3abb8" text-anchor="middle">→</text>
+      <rect x="370" y="20" width="190" height="110" rx="16" fill="#e2f2e8"/>
+      <text x="465" y="62" font-size="18" text-anchor="middle" fill="#3a8a5b" font-weight="800">못 받고 떠나는</text>
+      <text x="465" y="88" font-size="18" text-anchor="middle" fill="#3a8a5b" font-weight="800">사람이 적을까?</text>
+      <text x="465" y="118" font-size="26" text-anchor="middle">✈️🙅</text>
+      <rect x="580" y="20" width="200" height="110" rx="16" fill="#e2f2e8"/>
+      <text x="680" y="62" font-size="18" text-anchor="middle" fill="#3a8a5b" font-weight="800">더 빨리</text>
+      <text x="680" y="88" font-size="18" text-anchor="middle" fill="#3a8a5b" font-weight="800">받아 갈까?</text>
+      <text x="680" y="118" font-size="26" text-anchor="middle">⏱️</text>
+    </svg>
+    <p class="cap">물건을 못 받고 비행기를 타는 것을 <b>미인도</b>라고 해요.</p>
+  </section>
+
+  <!-- 4 -->
+  <section>
+    <h2><span class="n">4</span>"못 받은 사람"은 이렇게 비교해요</h2>
+    <p>손님을 두 반으로 나눠요. 그리고 각 반에서 <b>물건을 못 받고 떠난 사람(빨강)</b>이 몇 명인지 세요.</p>
+    <div class="two">
+      <div class="panel blue">
+        <h3 class="blue-t center">원패킹 반</h3>
+        <svg id="gridA" class="grid-people" viewBox="0 0 300 300"></svg>
+        <p class="tally blue-t">100명 중 <span class="red-t">9명</span></p>
+      </div>
+      <div class="panel orange">
+        <h3 class="orange-t center">분할 반</h3>
+        <svg id="gridB" class="grid-people" viewBox="0 0 300 300"></svg>
+        <p class="tally orange-t">100명 중 <span class="red-t">14명</span></p>
+      </div>
+    </div>
+    <p class="cap">연습용 가짜 공항(시뮬레이터) 하루치를 100명 기준으로 바꾼 그림이에요. 실제로는 원패킹 488명 중 46명(9.4%), 분할 42명 중 6명(14.3%)이었어요.</p>
+    <div class="bubble" style="margin-top:10px">📝 지금은 <b>비행기가 떠났고 물건이 모두 인도장에 들어온 손님</b>만 두 반에 넣어요. 물건이 일부만 온 손님은 "일부만 도착", 하나도 안 온 손님은 "한 건도 안 옴"으로 따로 세요. 비행기가 떠났는지는 운항 정보의 바뀐 출발 시각으로 봐요 (결정 #43 · #44). 위 숫자는 이렇게 바꾸기 전(2026-12-14)에 센 것이에요.</div>
+    <div class="bubble orange">분할 반이 <b>5명쯤 더 많아요.</b> 그런데 이게 정말 차이일까요, 아니면 <b>우연</b>일까요? 🎲<br>동전을 10번 던지면 앞면이 꼭 5번 나오진 않죠. 사람이 적으면 숫자가 우연히 크게 흔들려요.</div>
+
+    <h3 style="margin:18px 0 8px;font-size:20px">그래서 "흔들릴 수 있는 범위"를 막대로 그려요</h3>
+    <svg viewBox="0 0 820 300" role="img" aria-label="차이의 범위 막대">
+      <!-- 축 -10..+20 : x = 60 + (v+10)*18 -->
+      <line x1="60" y1="250" x2="600" y2="250" stroke="#c5ccd8" stroke-width="2"/>
+      <g font-size="14" fill="#5d6676" text-anchor="middle">
+        <text x="60" y="274">원패킹이 더 못 받음</text>
+        <text x="240" y="274" font-weight="700" fill="#1f2633">0 (같아요)</text>
+        <text x="600" y="274">분할이 더 못 받음</text>
+      </g>
+      <line x1="240" y1="30" x2="240" y2="250" stroke="#1f2633" stroke-width="2" stroke-dasharray="6 5"/>
+
+      <!-- 예 1 -->
+      <text x="60" y="62" font-size="16" font-weight="700" fill="#1f2633">우리 하루치 결과</text>
+      <line x1="132" y1="92" x2="524" y2="92" stroke="#a3abb8" stroke-width="14" stroke-linecap="round"/>
+      <circle cx="328" cy="92" r="10" fill="#1f2633"/>
+      <text x="620" y="86" font-size="16" fill="#3a8a5b" font-weight="800">막대가 0을 걸쳐요</text>
+      <text x="620" y="108" font-size="15" fill="#1f2633">→ "아직 잘 모르겠어요" 🤷</text>
+
+      <!-- 예 2 -->
+      <text x="60" y="160" font-size="16" font-weight="700" fill="#1f2633">이런 결과가 나온다면 (연습 문제)</text>
+      <line x1="276" y1="190" x2="456" y2="190" stroke="#d2473c" stroke-width="14" stroke-linecap="round"/>
+      <circle cx="366" cy="190" r="10" fill="#d2473c"/>
+      <text x="620" y="184" font-size="16" fill="#d2473c" font-weight="800">막대가 0 오른쪽에만</text>
+      <text x="620" y="206" font-size="15" fill="#1f2633">→ "분할이 더 못 받아요" ❗</text>
+    </svg>
+    <div class="bubble"><b>점</b>은 두 반의 차이, <b>막대</b>는 "다시 세어 봐도 차이가 대체로 여기 있을 거야"라는 범위(95% 구간)예요.<br>
+      막대가 <b>0 선을 걸치면</b> "같을 수도 있다"는 뜻이라 판정하지 않아요. 막대가 <b>한쪽에만</b> 있어야 "차이가 있다"고 말해요.</div>
+
+    <div class="two" style="margin-top:12px">
+      <div class="bubble red" style="margin:0">
+        <b>👥 사람이 너무 적으면 판정 안 해요</b><br>한 반이라도 <b>30명보다 적으면</b> "표본 부족"이라고만 써요. 숫자가 너무 흔들리니까요.
+      </div>
+      <div class="bubble blue" style="margin:0">
+        <b>📦 물건 개수가 비슷한 손님끼리도 봐요</b><br>물건이 많은 손님은 원래 나뉘기 쉽고 못 받기도 쉬워요. 그래서 2~3개 · 4~8개 · 9개 이상끼리 따로 비교해요.
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section>
+    <h2><span class="n">5</span>"기다린 시간"은 아직 바로 못 재요</h2>
+    <svg viewBox="0 0 820 230" role="img" aria-label="기다린 시간과 대신 재는 시간">
+      <line x1="40" y1="110" x2="780" y2="110" stroke="#c5ccd8" stroke-width="3"/>
+      <!-- 손님 도착 -->
+      <g transform="translate(130,40)">
+        <use href="#person" x="-14" y="0" width="28" height="40" fill="#c5ccd8"/>
+        <text x="0" y="-8" font-size="26" text-anchor="middle">❓</text>
+      </g>
+      <circle cx="130" cy="110" r="9" fill="#fff" stroke="#a3abb8" stroke-width="3" stroke-dasharray="4 3"/>
+      <text x="130" y="140" font-size="15" text-anchor="middle" fill="#a3abb8" font-weight="700">손님이 온 시각</text>
+      <text x="130" y="160" font-size="13" text-anchor="middle" fill="#a3abb8">(기록이 없어요)</text>
+      <!-- 마지막 상자 -->
+      <use href="#box" x="372" y="56" width="36" height="31"/>
+      <circle cx="390" cy="110" r="9" fill="#e0832b"/>
+      <text x="390" y="140" font-size="15" text-anchor="middle" fill="#b8661a" font-weight="700">마지막 상자 도착</text>
+      <!-- 인도 -->
+      <text x="640" y="84" font-size="34" text-anchor="middle">🛍️</text>
+      <circle cx="640" cy="110" r="9" fill="#2f6fb5"/>
+      <text x="640" y="140" font-size="15" text-anchor="middle" fill="#2f6fb5" font-weight="700">손님이 다 받음</text>
+      <!-- 진짜 기다린 시간 -->
+      <line x1="130" y1="186" x2="640" y2="186" stroke="#c5ccd8" stroke-width="6" stroke-dasharray="10 8"/>
+      <text x="385" y="178" font-size="15" text-anchor="middle" fill="#a3abb8">진짜 기다린 시간 — 잴 수 없음</text>
+      <!-- 대신 재는 시간 -->
+      <line x1="390" y1="216" x2="640" y2="216" stroke="#1f2633" stroke-width="8" stroke-linecap="round"/>
+      <text x="700" y="222" font-size="15" fill="#1f2633" font-weight="800">⏱️ 대신 재는 시간</text>
+    </svg>
+    <div class="bubble">손님이 인도장에 <b>언제 왔는지</b>는 기록에 없어요. 그래서 대신 <b>"마지막 상자가 도착한 뒤 → 손님이 다 받을 때까지"</b> 걸린 시간을 재요.</div>
+    <svg viewBox="0 0 700 140" role="img" aria-label="대신 재는 시간의 가운데 값">
+      <text x="20" y="40" font-size="17" fill="#2f6fb5" font-weight="800">원패킹</text>
+      <rect x="110" y="20" width="162" height="30" rx="8" fill="#2f6fb5"/>
+      <text x="282" y="42" font-size="17" fill="#1f2633" font-weight="700">8분</text>
+      <text x="20" y="100" font-size="17" fill="#b8661a" font-weight="800">분할</text>
+      <rect x="110" y="80" width="288" height="30" rx="8" fill="#e0832b"/>
+      <text x="408" y="102" font-size="17" fill="#1f2633" font-weight="700">14분</text>
+      <text x="470" y="70" font-size="14" fill="#5d6676">가운데 값 (하루치 연습 자료)</text>
+    </svg>
+    <div class="bubble red">⚠️ 이건 <b>"기다린 시간"이 아니에요.</b> 그리고 이 두 막대는 <b>나란히 보여 주기만</b> 하고, 4번처럼 "정말 차이인지" 판정은 아직 안 해요.</div>
+  </section>
+
+  <!-- 6 -->
+  <section>
+    <h2><span class="n">6</span>지금 숫자는 "연습용 가짜 공항"에서 나왔어요</h2>
+    <p>진짜 공항 자료는 아직 연결하지 않았어요. 대신 컴퓨터 안에 <b>연습용 가짜 공항(시뮬레이터)</b>을 만들고, 거기에 이런 <b>규칙</b>을 넣었어요.</p>
+    <div class="rule"><div class="emoji">🎲</div><div><b>규칙 1.</b> 손님 물건 중 일부는 확률로 <b>다음 트럭으로 밀려요</b> (창고가 바쁜 시간 30%, 평소 5%).</div></div>
+    <div class="rule"><div class="emoji">🚶‍♂️📦</div><div><b>규칙 2.</b> 손님은 <b>자기 상자가 전부 와야</b> 창구 줄에 설 수 있어요. 그래서 나뉘어 온 손님은 더 기다려요.</div></div>
+    <div class="rule"><div class="emoji">✈️</div><div><b>규칙 3.</b> 마지막 상자가 <b>비행기 출발 25분 전</b>보다 늦게 오면, 손님은 못 받고 비행기를 타요.</div></div>
+    <div class="bubble blue">우리가 규칙을 이렇게 넣었으니, 가짜 공항에서는 분할 손님이 더 기다리고 더 못 받는 게 <b>당연해요.</b><br>
+      그래서 가짜 공항으로는 <b>"계산이 맞게 되는지"</b>만 확인할 수 있어요. <b>진짜로 그런지</b>는 진짜 공항 자료가 들어와야 알 수 있어요. 🔍</div>
+  </section>
+
+  <!-- 7 -->
+  <section>
+    <h2><span class="n">7</span>한 줄씩 정리</h2>
+    <div class="sum">
+      <div style="background:var(--blue-l)"><span class="e">🧮</span><b>못 받은 사람</b><br>두 반의 비율을 비교하고, 막대가 0을 걸치는지 봐요.</div>
+      <div style="background:var(--orange-l)"><span class="e">⏱️</span><b>기다린 시간</b><br>직접 못 재요. 대신 "다 모인 뒤 받을 때까지"를 나란히 보여 줘요.</div>
+      <div style="background:var(--green-l)"><span class="e">🔍</span><b>아직 모르는 것</b><br>진짜 자료로 확인해야 해요. 하루치는 사람이 적어 여러 날을 모아야 해요.</div>
+    </div>
+    <div class="bubble" style="margin-top:14px">💡 이 분석은 <b>"같이 움직이는지"</b>만 봐요. "나뉘어 와서 못 받았다"처럼 <b>원인</b>이라고 말하지는 않아요. 물건을 많이 산 손님, 늦게 산 손님처럼 다른 이유가 섞여 있을 수 있거든요.</div>
+  </section>
+
+  <div class="part">
+    <h1>2부 · 화면 영역별 계산식</h1>
+    <p>모든 화면의 숫자가 <b>무엇을 · 어떤 식으로 · 어떤 기준값으로</b> 계산되는지 코드에서 그대로 옮겼습니다. 괄호 안의 <code>파일:줄</code>이 근거입니다. 2026-12-16 점검 58건의 결정을 반영한 코드(phase 6-calc-fixes, 커밋 ee9796b) 기준이며, <span class="k">#N</span>은 그 결정 번호입니다. 맨 끝 결정표에 각 번호의 구현 결과를 적었습니다.</p>
+    <div class="toc"><a href="#common">0 공통</a><a href="#monitor">A 머리 · 관제</a><a href="#gate">B 인도장 예측</a><a href="#nextday">C 다음 날 계획</a><a href="#accuracy">D 예측 정확도</a><a href="#summary">E 일일 요약</a><a href="#onepack">F 원패킹 분석</a><a href="#data">G 받는 자료</a><a href="#settings">H 설정 서랍</a><a href="#check">! 점검 58건 결정 · 구현</a></div>
+  </div>
+  <section class="ref" id="common">
+    <h2><span class="n">0</span>공통 약속 — 모든 화면이 같이 쓰는 것</h2>
+    <ul>
+      <li><b>시각 now</b> = 마지막으로 받은 Gateway(시뮬레이터) 시각 + 그 뒤 서버 시계로 흐른 시간. 시뮬레이터 모드는 흐른 시간에 <b>배속</b>을 곱하고, 더미 데이터 기간이 끝나면 마지막 날 24:00에서 멈춥니다 (engine.ts:148-152, simClock.ts:43-50). 화면 시계 = 브라우저 시각 + (서버 시각 − 받은 순간 브라우저 시각)을 같은 배속으로 늘립니다.</li>
+      <li><b>오늘</b> = 서버가 now로 판단한 KST 날짜(<code>Snapshot.today</code>). 원패킹 · 일일 요약의 "오늘"은 이 값을 씁니다 <span class="k">#56</span> (aggregate.ts:383).</li>
+      <li><b>갱신</b>: 실제 Gateway는 60초(<code>POLL_INTERVAL_SEC</code>)마다 수집합니다. 시뮬레이터는 배속을 따라 한 번에 시뮬레이터 시간 5분 이하가 되게(최소 0.25초) 수집합니다. 수집할 때마다 스냅샷을 다시 만들어 SSE로 보냅니다 (engine.ts:154-158).</li>
+      <li><b>체류(분)</b> = (now − 지금 처리상태에 들어온 시각) ÷ 1분. 종료 상태(P14 인도 · P15 미인도 · P16 · P17)는 체류에서 뺍니다.</li>
+      <li><b>live 빌</b> = 현재 빌상태가 04(인도) · 07 · 08(종료)이 아닌 빌 (aggregate.ts:107-117). 머리의 <b>처리 중 빌</b>과 지도 마커는 여기서 05 미인도 · 06 반입등록을 더 뺀 <b>진행 중</b> 빌만 셉니다 <span class="k">#6</span> (aggregate.ts:47-48, 386). 출국일이 지난 05 · 06 빌은 저장소에서 지웁니다(store.prune).</li>
+      <li><b>등급(관제)</b>: ratio = 체류 ÷ SLA. ratio &gt; 1.4 → 정체, &gt; 1.1 → 주의, 나머지 원활 (levels.ts:4-8, Settings <code>thresholds</code>). 경계값은 낮은 쪽에 속합니다(1.10은 원활).</li>
+      <li><b>등급(예측)</b>: 대기 ÷ 목표 대기. ≤ 1 → 원활, ≤ 2 → 주의, 그 위 → 정체 (forecast/index.ts:74-77). 관제 등급과 <u>다른 축</u>입니다.</li>
+      <li><b>평시 기준선</b>: 시뮬레이터 모드에서만 있습니다. 시나리오를 끈 "평시 하루"를 같은 API로 받아 비교 기준으로 씁니다. 실제 Gateway 모드에서는 없어서 서버가 평시 값을 <code>null</code>로 보내고 화면은 <b>"— (평시 없음)"</b>으로 씁니다 <span class="k">#7</span> (monitorText.ts:11).</li>
+      <li><b>시간대 프로필</b>: 오늘 06시부터 10분마다 "그 순간 그 구간에 있던 빌"의 경과 분과 ratio를 모아 시(時)별로 평균합니다 (profile.ts:33-73).</li>
+      <li><b>숫자 형식</b>: 건수는 반올림 후 천 단위 쉼표, %는 반올림(r × 100), 차이는 "+"를 붙입니다. 평시가 없거나 표본이 0건인 값은 0이 아니라 "—"로 씁니다.</li>
+    </ul>
+  </section>
+
+  <section class="ref" id="monitor">
+    <h2><span class="n">A</span>머리 · 관제 탭 (<code>#/</code>)</h2>
+
+    <h3>A-1. 머리 (모든 탭 위)</h3>
+    <table class="t">
+      <tr><th>화면</th><th>계산</th><th>근거</th></tr>
+      <tr><td>처리 중 빌</td><td>live 빌 가운데 현재 빌상태가 05 · 06이 아닌 빌 수 <span class="k">#6</span></td><td>aggregate.ts:386</td></tr>
+      <tr><td>주문→인도 리드타임</td><td>최근 1시간에 인도(04)된 빌의 평균 (인도 시각 − 판매 시각), 정수 분. 0건이면 서버는 0을 보내고 화면은 "—" <span class="k">#10</span></td><td>aggregate.ts:378, 386 · monitorText.ts:25</td></tr>
+      <tr><td>1시간 인도</td><td>인도(04) 진입 시각이 (now − 60분, now]인 빌 수</td><td>aggregate.ts:113-114, 386</td></tr>
+      <tr><td>LIVE / 수집 지연</td><td>수집 지연(stale) = 한 번도 수집에 성공하지 못했거나 마지막 성공 뒤 3 × 수집 간격이 지났을 때(실제 Gateway 3 × 60초, 시뮬레이터는 실제 수집 간격 또는 직전 수집에 걸린 시간 중 긴 쪽 × 3). 지연이면 "수집 지연 N초"</td><td>health.ts:18-22, engine.ts:161-163 · 452, Header.tsx:12-14 · 56-63</td></tr>
+      <tr><td>LIVE 툴팁</td><td>"마지막 수집 HH:MM:SS · 추적 빌 N건" (KST) <span class="k">#2</span>. 마지막 수집 시각은 서버 벽시계라 시뮬레이터 모드에서는 머리 시계(시뮬레이터 시각)와 다릅니다</td><td>monitorText.ts:14-20</td></tr>
+      <tr><td>시계</td><td>"YYYY-MM-DD HH:MM:SS" (KST, now). 더미 데이터 기간이 끝나 멈췄으면 마지막 날 "24:00:00"</td><td>simForm.ts:241-245</td></tr>
+      <tr><td>빨리 감기 배지</td><td>시뮬레이터 배속이 1보다 크면 "×1440 · 3/7일째(수)" (배속 · 진행 중인 날 / 기간 · 요일). 기간이 끝나면 "기간 끝". 누르면 더미 데이터 탭</td><td>simForm.ts:233-238, Header.tsx:15-17 · 43-48</td></tr>
+      <tr><td>설정 경고 배지</td><td>서버가 설정 파일의 일부 항목을 기본값으로 바꿨으면 "설정 파일의 N개 항목이 범위를 벗어나 기본값을 썼습니다" <span class="k">#53</span>. 누르면 설정 서랍</td><td>Header.tsx:19-20 · 37-42, SettingsDrawer.tsx:60-64</td></tr>
+      <tr><td>지연 띠</td><td>"데이터 수집이 N분째 멈춰 있습니다. 아래 수치는 HH:MM 기준", N = 내림(경과 ÷ 1분)</td><td>staleBanner.ts:21-27</td></tr>
+    </table>
+
+    <h3>A-2. 공항 지도</h3>
+    <div class="f">
+      구간 행 = (구간, 처리상태, 판매형태, 빌상태, 상품위치)마다 건수 · 평균 체류 · 평균(체류 ÷ SLA)<br>
+      <b>마커 숫자 "체류 빌"</b> = 진행 중인 행의 건수 합. 인도 P14 · 미인도 P15 · 반입 P16 · P17 행은 상세 표에만 있고 마커 숫자에는 넣지 않음 <span class="k">#6</span> (aggregate.ts:196-200)<br>
+      <b>라벨 "N분"</b> = 행 평균 체류를 건수로 가중평균 (반올림1 → 화면은 정수)<br>
+      <b>색</b> = 등급(평균 체류 ÷ 구간 SLA) &nbsp;· ratio는 소수 둘째 자리로 반올림해 옆 패널에 보임<br>
+      <b>VOC 배지</b>: 최근 1시간 그 구간 VOC ≥ 5건(<code>vocBadgeMin</code>)일 때. 빨강 = 평시가 있고(&gt; 0) 최근 1시간 ÷ 평시 &gt; 2.5(<code>vocSpikeRatio</code>). 평시는 같은 직전 60분 창 <span class="k">#17</span> (AirportMap.tsx:147-149)<br>
+      <b>점선 예고 칩</b>(인도장) = 예측 peak가 있고(B-4) 그 인도장의 현재 등급이 정체가 아닐 때 "<b>{peak 칸 끝} HH:MM 기준</b> 대기 N분" <span class="k">#13</span>. 수집 지연(그 인도장 예측이 stale)이면 흐리게 + 툴팁 "수집 지연 — 예측이 오래됨" <span class="k">#12</span> (AirportMap.tsx:28-39)<br>
+      요약 카드: 정체 · 주의 · 원활 구간 수(합 10), "예고 N" = 칩 수
+    </div>
+    <p class="ex">예: 인도장 T1 동 SLA 60분, 지금 머문 빌 평균 75분 → ratio 1.25 → 1.1 초과 · 1.4 이하 → <span class="orange-t">주의</span>. 평균 90분이면 1.5 → <span class="red-t">정체</span>. 예측 peak 칸이 15:30~16:00이면 칩은 "16:00 기준 대기 N분".</p>
+
+    <h3>A-3. 옆 패널</h3>
+    <table class="t">
+      <tr><th>영역</th><th>화면 값</th><th>계산</th></tr>
+      <tr><td rowspan="2">단계별 현황</td><td>건수 · % · 색</td><td>단계별 live 비종료 빌: 평균 체류 ÷ 평균 SLA(빌마다 구간 SLA, 없으면 단계 기본 15/22/35/60)를 소수 둘째 자리로 반올림 → 등급. "평균의 비율"입니다(구간 행은 "비율의 평균") (aggregate.ts:209-224)</td></tr>
+      <tr><td>수령 단계</td><td>최근 1시간 인도 수. % 대신 "1h"</td></tr>
+      <tr><td>정체 구간 TOP 5</td><td>평균 체류 / SLA</td><td>10개 구간을 ratio 내림차순으로 앞 5개. 등급과 상관없이 보입니다</td></tr>
+      <tr><td rowspan="3">구간 선택 시</td><td>체류 빌 · 평균 체류 · SLA · SLA 대비</td><td>A-2와 같은 값</td></tr>
+      <tr><td>최근 8시간 추이</td><td>시간별 프로필 평균 체류(10분 표본의 평균). 06시 전은 "데이터 없음"</td></tr>
+      <tr><td>상세 표 · 구간 분석</td><td>행별 건수 · 평균 분(등급 색). 문장은 AI/에이전트 문구가 있으면 그것, 없으면 규칙 문구 (aggregate.ts:426-440): ratio ≤ 1이면 "평균 체류 N분으로 SLA M분 이내입니다", 원활이지만 ratio &gt; 1이면 "SLA를 조금 넘었지만 원활 범위입니다 (N%)" <span class="k">#3</span>. 행이 없으면 "현재 체류 중인 빌이 없습니다.", 종료 상태 행만 있으면 "평균 체류를 낼 빌이 없습니다 (인도 · 미인도 · 반입 빌만 있습니다)."</td></tr>
+    </table>
+
+    <h3>A-4. 구간 표</h3>
+    <table class="t">
+      <tr><th>표</th><th>칸 값</th><th>색 · 표시</th></tr>
+      <tr><td rowspan="3">처리상태 × 시간대 히트맵 (08~22시, aggregate.ts:227-252)</td><td>지난 시간: 그 시간 10분 표본의 평균(경과 ÷ SLA)</td><td rowspan="3">설정 경계에 맞춘 4단계 <span class="k">#4</span>: 100% 미만 · 100%~주의 경계 · 주의~정체 경계 · 정체 경계 초과(기본 100 / 110 / 140%). 경계값은 아래 칸, 주의 · 정체 판정이 100%보다 우선 (monitorText.ts:31-42). 범례도 같은 숫자. 미래 칸은 흐리게 "(예측)"</td></tr>
+      <tr><td>미래 시간 h: 평시[h] × (1 + (지금 실측 ÷ 평시 − 1) × 0.6<sup>(h − 지금 시)</sup>) &nbsp;— 지금의 차이가 한 시간마다 60%로 줄어든다고 봄</td></tr>
+      <tr><td>P15 · P16 · P17 행: 그 시간 진입 건수 ÷ 평시 진입 건수(평시 3건 미만이면 빈칸). P14는 항상 빈칸. 툴팁 · 범례는 "평시 대비 N%" <span class="k">#5</span> (monitorText.ts:44-52)</td></tr>
+      <tr><td>빌상태 × 상품위치 — "처리 중 + 최근 1시간 인도 빌 건수" <span class="k">#18</span></td><td>live + 최근 1시간 인도 빌 수 (aggregate.ts:255-270)</td><td>테두리 = 등급(평균(체류 ÷ SLA)), 칸 아래 = 단계 이름 (HeatMatrix.tsx:89-90)</td></tr>
+    </table>
+
+    <h3>A-5. VOC × 정체 연계 인사이트</h3>
+    <table class="t">
+      <tr><th>화면</th><th>계산</th></tr>
+      <tr><td>VOC N건</td><td>접수 시각이 (now − 1시간, now]인 VOC 수 (aggregate.ts:165)</td></tr>
+      <tr><td>평시 대비 ±N%</td><td>반올림((N ÷ 평시 − 1) × 100). 평시 = 평시 하루에서 <b>지금과 같은 직전 60분 창</b>(하루 안 시각으로 비교, 자정 직후는 23시대 끝 + 0시대 앞) <span class="k">#17</span>. 평시 기준선이 없거나 평시 창이 0건이면 null → "— (평시 없음)" <span class="k">#7</span> (aggregate.ts:59-63, 166-170, 394)</td></tr>
+      <tr><td>주의 · 정체 구간 연관 (현재 등급 기준) N%</td><td>구간이 연결된 1시간 VOC 가운데, 그 구간의 <u>지금</u> 등급이 원활이 아닌(주의 포함) 비율. 라벨이 계산을 그대로 말하도록 바꿈 <span class="k">#16</span> (aggregate.ts:274-275, 395)</td></tr>
+      <tr><td>체류–VOC 상관 r</td><td>10개 구간의 피어슨 상관: x = ratio, y = <b>빌번호 · 편명으로 연결된</b> 1시간 VOC ÷ max(같은 방식으로 센 평시, 0.5) <span class="k">#21</span>. 본문 추정 연결은 넣지 않음. 평시가 없거나 구간 3개 미만 · 분산 0이면 "—" (aggregate.ts:281-286)</td></tr>
+      <tr><td>구간 표</td><td>구간별 1시간 VOC · 평시(없으면 "평시 없음") · SLA 대비 · 상위 키워드 3개(본문 정규식). 최근 0건이고 평시도 0(또는 없음)인 구간은 빼서, 다 빠지면 "최근 1시간 VOC가 없습니다"가 나옴 <span class="k">#19</span> (aggregate.ts:276-280)</td></tr>
+      <tr><td>체류 vs VOC 10분 차트</td><td>대상 = 창고 · 운송 구간 가운데 (1시간 VOC + 1) × ratio 최대. 10분 칸 12개마다 그 순간 머물던 빌의 평균 경과 ÷ SLA(막대)와 그 10분 VOC 수(점) (aggregate.ts:289-318)</td></tr>
+      <tr><td>인사이트 카드 2~3장</td><td>에이전트 결과(45분 이내) → AI(Claude) → 규칙 순. 화면은 스냅샷이 에이전트 출처면 그것을, 아니면 수동 "다시 분석" 결과와 만든 시각이 늦은 쪽을 씀 <span class="k">#14</span> (monitorText.ts:86-90). 규칙 카드에는 "추정" 칩 <span class="k">#15</span>: ① 첫 주의/정체 칸과 VOC 최대 칸의 차이 × 10분 = "정체 발생 약 N분 후 VOC 증가". ② "최근 VOC N건 중 M%가 인도장 도착 전 구간에 연결됨" (분모 = 피드 전체, 최대 20건). ③ '운송 중 표시' · '배송 상태 조회' 문의 비율 — 0%면 카드 없음, 제목은 "… 문의 N%" (insight.ts:255-297)</td></tr>
+      <tr><td>VOC 피드 매핑</td><td>빌번호 있음 → 그 빌의 구간(확신 1) · 편명 → 같은 편 빌 투표(최대 0.85) · 운송 키워드 → 후보 가운데 직전 ratio 최대 구간(0.4~0.7) · 인도장 단서 + 대기 키워드 → 그 인도장(0.75) · 그 밖의 키워드 규칙(0.45~0.6) · 없음(0) (voc.ts:67-104). 본문은 가리기(mask.ts)를 거쳐 보냄 <span class="k">#23</span> (aggregate.ts:400). "수신 중" 점은 스트림이 열려 있고 수집 지연이 아닐 때만, 아니면 "수집 지연 · 연결 중 · 연결 끊김 · 데모 데이터" <span class="k">#20</span> (monitorText.ts:95-101)</td></tr>
+    </table>
+
+    <h3>A-6. 아래 패널</h3>
+    <table class="t">
+      <tr><th>패널</th><th>계산</th></tr>
+      <tr><td>지연 원인 분석 · 현재 vs 평시</td><td>단계 0~3: 지금 평균 체류 vs 평시 같은 시(時) 프로필 평균 (aggregate.ts:321-325). 색 = levelOf(지금 ÷ 평시, 설정 경계) → 평시의 110% 초과 주의, 140% 초과 정체 <span class="k">#8</span>. 평시가 없으면 "— (평시 없음)", 평시 0분이면 판정 없이 중립색. 차이 강조(3분)는 없앰 (monitorText.ts:64-69)</td></tr>
+      <tr><td>원인 목록 (규칙)</td><td>원인 후보: 배차 간격(최근 ÷ 평시 &gt; 1.3) · 처리시간(배율 ≥ 1.3, 완료 ≥ 5) · 인도장 '대기 줄' VOC. 무게((배율 − 1) × 대기 건 · (배율 − 1) × 완료 건 · 건수 ÷ 평시)는 <b>순서를 정하는 데만</b> 쓰고, 화면은 <b>순위 + 근거 수치</b>("배차 간격 평시의 1.8배", "처리시간 평시의 1.4배 · 완료 12건", "'대기 줄' VOC 평시의 3.0배")를 보임. %는 출처(규칙 · AI · 에이전트)와 관계없이 보이지 않음 <span class="k">#11</span> (insight.ts:206-251, 307 · BottomPanels.tsx:90-99)</td></tr>
+      <tr><td>권고 조치 (배차)</td><td>"대기 W건 중 약 min(W, 평시 적재량)건 즉시 해소 예상" (적재량 모르면 30) (insight.ts:224)</td></tr>
+      <tr><td>판매형태별 비교 — "주문→인도장 도착"</td><td>최근 1시간 인도장 접수(P13) 빌의 평균 (P13 − 판매)분. 판매형태끼리 상대 비교라 <b>색 없이 숫자만</b>, 0건이면 "—" <span class="k">#9</span> <span class="k">#10</span> (aggregate.ts:328-335 · BottomPanels.tsx:129-143). "처리 중" 수는 05 · 06을 포함한 live 빌 수(결정 범위 밖이라 그대로)</td></tr>
+      <tr><td>미인도 현황</td><td>인도장별 지금 P15 상태 빌 수(기간 제한 없음). 06 등록 = 지금 P16 빌 수, 07 확정 = 오늘 0시 뒤 P17 빌 수 (aggregate.ts:338-346). 출국일 지난 05 · 06 빌은 저장소 정리로 빠짐 <span class="k">#6</span></td></tr>
+      <tr><td>출국 임박 리스크</td><td>live 빌 가운데 인도장 전 단계(0~2)이고 0 &lt; 출국 − now ≤ 120분(<code>riskWindowMin</code>). 출국 = 그 편 운항 정보의 변경 출발(ESTM) → 계획 출발(SCHD) → 헤더 순, <b>결항 편은 뺌</b> <span class="k">#22</span> (aggregate.ts:68-85, 351-376). 편별로 묶어 남은 분 순 8개. 남은 분 ≤ 기준 × 0.75(기본 90분)이면 정체색 (BottomPanels.tsx:174)</td></tr>
+      <tr><td>실시간 이벤트 로그</td><td>P13 도착 · P14 인도 · P15 미인도 · 운송 이동, 그리고 구간 등급 변화(직전 스냅샷과 비교). 최신 8개. "수신 중" 표시는 A-5와 같은 규칙 <span class="k">#20</span></td></tr>
+    </table>
+  </section>
+  <section class="ref" id="gate">
+    <h2><span class="n">B</span>인도장 예측 탭 (<code>#/gate</code>)</h2>
+    <p class="note">서버 <code>buildForecast()</code>(apps/server/src/forecast/index.ts:107-210)가 계산하고, 화면은 다시 계산하지 않습니다. 화면에서 하는 것은 처리 가능량 환산, 인도장 고르기, 문장 만들기뿐입니다(apps/web/src/views/forecastText.ts).</p>
+
+    <h3>B-0. 공통 상수와 기준값</h3>
+    <table class="t">
+      <tr><th>이름</th><th>값</th><th>어디서</th></tr>
+      <tr><td>예측 칸 너비 · 범위</td><td>30분 × 6칸, 범위 끝 = 경계 + 180분</td><td>상수 (forecast/index.ts:40-44)</td></tr>
+      <tr><td>창구 수 C · 창구당 시간당 처리 p</td><td>T1E 6 · T1W 4 · CON 3 · T2 5, p = 40</td><td>Settings <code>gates</code></td></tr>
+      <tr><td>목표 대기 W</td><td>10분</td><td>Settings <code>targetWaitMin</code></td></tr>
+      <tr><td>선행시간 기본 분포</td><td>꼭짓점 100분 전, 100 ± 2 × 30 = 40~160분 전 삼각 분포 <span class="k">#34</span></td><td>Settings <code>pickupLead</code> (평시 표본 30건 미만일 때만, levels.ts:26)</td></tr>
+      <tr><td>판매 후 최소 시간</td><td>15분 (⚠ 가정값)</td><td>상수 (pickup.ts:21)</td></tr>
+      <tr><td>창구 앞 줄 판정의 여유</td><td>창구 처리시간 × 2 = 2 × 60/p = 3분 (⚠ 가정값)</td><td>상수 (pickup.ts:96)</td></tr>
+    </table>
+    <p>칸은 시계의 <b>:00 · :30 경계</b>에 맞춥니다 <span class="k">#33</span>. 칸 i = <code>[경계 + i·30분, 경계 + (i+1)·30분)</code>, 경계 = now가 속한 30분 칸의 시작(<code>forecastStart</code>). 첫 칸은 <b>now 뒤 남은 부분만</b> 담고, 대기열도 첫 칸은 남은 분만큼만 처리합니다(<code>firstBucketMin</code>). 예: now 15:20 → 칸 15:00(15:20~15:30의 10분만) · 15:30 · 16:00 · … · 17:30, 범위 끝 18:00.</p>
+
+    <h3>B-1. 대기열 핵심 식 (queue.ts:55-88)</h3>
+    <div class="f">
+      분당 처리량 rate = C × p ÷ 60 &nbsp;· 칸 길이 m = 30분 (첫 칸은 남은 분)<br>
+      칸 처리량 cap = rate × m<br>
+      칸의 부하 load = 앞 칸에서 넘어온 잔량 + 이번 칸 수령(demand) &nbsp;(첫 칸의 잔량 = <b>창구 앞 줄</b> <span class="k">#24</span>)<br>
+      처리 served = min(load, cap) · 칸 끝 잔량 backlog = load − served<br>
+      <b>예상 대기 waitMin = 반올림1(backlog ÷ rate)</b> &nbsp;(칸 <u>끝</u>에 줄 맨 뒤 고객의 대기)<br>
+      <b>필요 창구 = max(1, 올림(load ÷ k))</b>, k = p × (m + W) ÷ 60 &nbsp;(창구 1개가 m+W분 동안 처리하는 건수)<br>
+      등급: waitMin ≤ W → 원활 · ≤ 2W → 주의 · 그 위 → 정체 (forecast/index.ts:74-77)
+    </div>
+    <p class="ex">손계산 (T1E: C 6, p 40, W 10, 온전한 30분 칸): rate 4건/분, cap 120건, k 26.67건.<br>
+      수령 150건, 잔량 0 → 잔량 30 → 대기 7.5분(원활), 필요 올림(5.63) = 6개.<br>
+      수령 200건 → 잔량 80 → 대기 20분(주의), 필요 올림(7.5) = 8개 → "+2".<br>
+      첫 칸이 10분만 남았으면(m = 10): cap 40건, k = 40 × 20 ÷ 60 = 13.3건.</p>
+    <p>필요 창구 수에 쓰는 load는 "지금 창구 수로 운영했을 때 넘어온 잔량"을 씁니다. 그래서 칸마다 <b>"그 칸부터 창구를 늘렸을 때"</b>의 독립된 값입니다.</p>
+
+    <h3>B-2. 고객 수령(창구에 오는 고객) 예측 (pickup.ts:217-338)</h3>
+    <ul>
+      <li><b>대상 빌</b>: 인도장을 알고, 이미 팔렸고, 취소(08)나 종료 상태가 아니고, 출국 시각을 알며 결항이 아니고, 출국 &gt; now. 출국 = 운항 정보의 변경 출발 → 계획 출발 → 헤더.</li>
+      <li><b>선행시간 분포</b>(출국 몇 분 전에 오는가, 10분 칸, 합 1):
+        <ul>
+          <li>평시 이력: 인도된 빌의 <code>출국 − 인도(P14) + 처리시간</code>. 물건 도착 뒤 3분 안에 인도된 빌은 "물건을 기다린 고객"으로 보고 중도절단 표본(≥ 출국 − P13)으로 넣습니다. Kaplan–Meier로 누적하고, 관측이 30건 미만이면 기본값을 씁니다.</li>
+          <li>기본값: 꼭짓점 100분, 한쪽 너비 2 × 30 = 60분인 삼각 분포(40~160분 전, 0분 아래는 잘라 냄) <span class="k">#34</span>.</li>
+        </ul></li>
+      <li><b>빌 하나를 칸에 나누기</b>: 몫 i의 오는 시각 = max(출국 − (i·10 + 5)분, 판매 + 15분). 0~범위 안이면 해당 30분 칸(경계부터 셈)에, 이미 지났으면 "지금 기다리는 고객"에 넣습니다.</li>
+      <li><b>지금 기다리는 고객을 둘로 나눔</b> <span class="k">#24</span>:
+        <ul>
+          <li><b>물건 기다리는 고객</b>(<code>waitingGoodsNow</code>): 물건이 아직 인도장에 접수(P13)되지 않은 빌의 지난 몫. 대기열 시작값에 넣지 않고, 물건이 도착한 뒤 줄에 다시 들어오는 것도 계산하지 않습니다(caveat에 적음).</li>
+          <li><b>창구 앞 줄</b>(<code>counterQueueNow</code>): 물건이 접수된 빌의 지난 몫 가운데 <code>max(오는 시각, 물건 접수) ≥ now − (줄 대기 Wq + 2 × 처리시간)</code>인 몫만. 창 밖의 지난 몫은 "그때 오지 않았다"로 보고 버린 뒤 남은 몫을 1로 맞춥니다. Wq = 창구 앞 줄 ÷ 분당 처리량을 Wq = 0부터 멈출 때까지 되풀이해 구합니다(고정점, 최대 100번, pickup.ts:96-98).</li>
+        </ul></li>
+      <li><b>아직 팔리지 않은 물량</b>(unsold.ts:131-220): 지금부터 10분씩 18칸, 칸마다 평시 판매 속도(앞뒤 3칸 평균) × 편별 몫 × 판매→출발 간격 분포. 인도장 비율은 그 편의 이미 팔린 빌 비율, 없으면 터미널 평시 비율입니다. 수령 시각은 위와 같은 식이고, 지난 몫은 버립니다. 범위(경계 + 180분)가 자정을 넘으면 <b>다음 날 운항편</b>도 대상에 넣습니다 <span class="k">#32</span> (forecast/index.ts:116-124).</li>
+    </ul>
+    <div class="f">수령(pickups) = 반올림1(진행 중인 빌의 칸 몫 + 안 팔린 물량의 칸 몫)<br>창구 앞 줄 = 반올림1(위 판정을 통과한 접수된 빌의 지난 몫) · 물건 기다리는 고객 = 반올림1(접수 전 빌의 지난 몫)<br>지금 대기(backlogNow) = 창구 앞 줄 + 물건 기다리는 고객 (이전 화면 호환용 합)</div>
+
+    <h3>B-3. 물건 도착 예측 (arrival.ts:338-615)</h3>
+    <ul>
+      <li><b>대상</b>: 아직 인도장 접수(P13) 전이고, 경로를 정할 수 있는 빌. 인도장을 모르면 빼고 <code>unknownGate</code>로 셉니다.</li>
+      <li><b>지금 단계의 남은 시간</b>: 평시 같은 시각(±3분, 표본 5개 이상)의 체류 표본 가운데 이미 지난 시간보다 긴 것으로 <code>체류 − 지난 시간</code>을 씁니다. 다음 단계들은 들어갈 시각의 체류 표본을 1분 칸으로 이어 붙입니다. 표본이 없으면 처리상태 중앙값을 쓰고, 그것도 없으면 <b>설정의 구간 SLA</b>를 씁니다 <span class="k">#35</span> (forecast/index.ts:125-127, <code>opts.sla</code>).</li>
+      <li><b>보세운송 배차</b>: 평시 도착 묶음(6분 안 = 차 한 대)의 간격 중앙값을 씁니다. 당일 최근 간격이 1.5배 이상 다르면 당일 값을 씁니다. 도착 = 적재 마감 + 이동시간 분위수입니다.</li>
+      <li>칸 값 = 반올림1(운송 중 + 상류 + 유입). 이미 지난 몫은 0번 칸에 넣습니다. 칸은 B-0과 같은 경계 칸입니다.</li>
+      <li><b>물건 도착은 대기열 계산에 들어가지 않습니다.</b> 참고로 나란히 보여 줄 뿐입니다.</li>
+    </ul>
+
+    <h3>B-4. 화면 영역별</h3>
+    <table class="t">
+      <tr><th>영역</th><th>화면 값</th><th>계산</th><th>표시</th></tr>
+      <tr><td rowspan="2">머리말</td><td>"HH:MM 기준"</td><td><code>generatedAt</code> = Gateway(시뮬레이터) 시각 now</td><td>KST</td></tr>
+      <tr><td>"앞으로 3시간"</td><td>칸 간격 × 칸 수 = 30 × 6분 (경계부터 셈 — now가 경계 뒤면 실제로 볼 수 있는 범위는 그만큼 짧음)</td><td>60으로 나누어떨어지면 시간 단위</td></tr>
+      <tr><td rowspan="4">① 인도장 카드</td><td>배지 "원활/주의/정체 예상"</td><td>peak의 등급. peak가 없으면 대기가 가장 긴 칸의 등급</td><td>등급 색</td></tr>
+      <tr><td>창구 앞 줄 (추정)</td><td>counterQueueNow (B-2) <span class="k">#24</span></td><td>소수 1자리까지</td></tr>
+      <tr><td>물건 기다리는 고객 (추정)</td><td>waitingGoodsNow (B-2) <span class="k">#24</span></td><td>소수 1자리까지</td></tr>
+      <tr><td>최대 대기 (추정)</td><td>peak.waitMin 또는 최대 칸 waitMin + 그 칸 시각</td><td>정수 반올림</td></tr>
+      <tr><td>처음 고르는 인도장</td><td colspan="3">주소의 <code>g</code>가 있으면 그것, 없으면 peak 대기가 가장 큰 인도장, peak가 없으면 첫 인도장</td></tr>
+      <tr><td rowspan="3">② 권고 카드</td><td>peak 없음</td><td colspan="2">"앞으로 3시간 대기 {W}분 이내 예상 · 현재 창구 C개로 충분". W는 반올림하지 않음(정수면 정수, 아니면 소수 1자리) <span class="k">#36</span> (forecastText.ts:43)</td></tr>
+      <tr><td>peak 있음</td><td colspan="2">"{처음 원활이 아닌 칸}부터 대기 목표 초과 예상 · 최대 {peak 대기}분 · 창구 <b>{peak 필요}개</b> 필요 (현재 C개, {max(0, 필요 − C)}개 부족)". peak = 원활이 아닌 칸 가운데 대기가 가장 긴 칸(같으면 앞 칸)</td></tr>
+      <tr><td>지금 줄 한 줄</td><td colspan="2">"지금 창구 앞 줄 N건 · 물건 기다리는 고객 M건 (추정)" + "물건 기다리는 고객은 대기열에 넣지 않음" <span class="k">#24</span> (forecastText.ts:39-40)</td></tr>
+      <tr><td rowspan="6">③ 30분 단위 예측 표</td><td>열 머리</td><td>칸 시작 HH:MM. 첫 칸이 부분 칸이면 "HH:MM~"(now)와 "첫 칸(15:20~15:30)은 지금 뒤 남은 10분만 담습니다" 설명 <span class="k">#33</span> (forecastText.ts:49-62)</td><td>KST</td></tr>
+      <tr><td>물건 도착 (건)</td><td>B-3</td><td>소수 1자리</td></tr>
+      <tr><td>고객 수령 (건)</td><td>B-2 pickups</td><td>소수 1자리</td></tr>
+      <tr><td>대기 건수 (건 · 구간 끝)</td><td>반올림1(backlog)</td><td>소수 1자리</td></tr>
+      <tr><td>예상 대기 (분 · 구간 끝) <span class="k">#37</span></td><td>반올림1(backlog ÷ rate)</td><td>정수 + 등급 색. 마우스를 올리면 "대기 건수 ÷ 분당 처리량 = 분 (추정)"</td></tr>
+      <tr><td>필요 창구 수 (개)</td><td>B-1</td><td>현재보다 크면 굵게 "+N"</td></tr>
+      <tr><td>④ 수령과 처리 가능량 차트</td><td>점선 가로선</td><td>처리 가능량 = C × p × 30/60 (T1E 120건). 화면에서 계산. 축 머리는 ③과 같음</td><td>막대 = 고객 수령</td></tr>
+      <tr><td rowspan="3">⑤ 예측 근거</td><td>수요가 큰 편 (상위 5)</td><td>편별로 (지금 기다리는 몫 + 범위 안 몫)의 합. 이미 팔린 빌만, 편명 없는 빌은 빠짐</td><td>지연이면 "지연" 칩</td></tr>
+      <tr><td>처리 가능량 · 대기 목표</td><td>"창구 C개 × 시간당 p건 = 30분에 …건" · "목표 대기 W분"</td><td>설정값</td></tr>
+      <tr><td>선행시간</td><td>평시 이력 기준 / 기본값 기준</td><td>추정 칩</td></tr>
+      <tr><td>⑥ 예측을 읽을 때</td><td colspan="3">서버 caveats(항상 줄 + 조건부, forecast/index.ts:168-193) + 정확도 한 줄(D 참고). "운항 변경 정보 없음"은 서버 caveats에만 있고 화면이 덧붙이지 않음 <span class="k">#26</span></td></tr>
+    </table>
+  </section>
+
+  <section class="ref" id="nextday">
+    <h2><span class="n">C</span>다음 날 계획 탭 (<code>#/nextday</code>)</h2>
+    <p class="note">forecast/nextday.ts:117-192. 다음 날 운항편 정보가 있어야 계산하고, 없으면 "다음 날 운항 정보를 받지 못했습니다"가 나옵니다.</p>
+    <div class="f">
+      날짜 = 오늘(KST, Gateway 시각) + 1일<br>
+      ① 이미 팔린 빌: 출국일 = 그날, 취소 · 종료 · 결항 제외. 1건을 선행시간 분포로 펼쳐 시간대 = max(0, 내림((max(출국 − (i·10+5)분, 판매 + 15분) − 0시) ÷ 60분)). <b>0시 전으로 떨어지는 몫은 0시 칸에</b> 넣고 <span class="k">#32</span>, 24시 뒤로 나간 몫은 버림<br>
+      ② 아직 안 팔린 나머지: 편마다 rest = 평시 편당 빌 수 − 그 편의 팔린 수 (rest &gt; 0일 때만) → 인도장 비율로 나눠 펼침<br>
+      &nbsp;&nbsp;→ 결과적으로 편별 물량 = max(팔린 수, 평시 편당 평균)<br>
+      ③ 시간대마다 B-1 대기열 식을 60분 칸으로 적용: <b>권고 창구 = max(1, 올림(load ÷ (p × (60 + W) ÷ 60)))</b> &nbsp;(기본 창구당 46.7건/시간)<br>
+      확정 물량 % = 반올림(① 합 ÷ (① + ②) 합 × 100)
+    </div>
+    <table class="t">
+      <tr><th>영역</th><th>화면 값</th><th>계산 · 표시</th></tr>
+      <tr><td>머리</td><td>"확정 물량 N%"</td><td>위 식. 0%면 "전부 평시 평균"이라는 안내. 인도장 예측 중 하나라도 수집 지연이면 인도장 예측 탭과 같은 문구 + 표 흐리게 <span class="k">#38</span> (forecastText.ts:210)</td></tr>
+      <tr><td rowspan="3">시간대별 표</td><td>수령 예상 (건)</td><td>반올림1(시간대 물량). 인도장 하나라도 0보다 큰 시간대만 행으로 보여 줌. 물량이 0인 칸은 건수 · 권고 창구 모두 "—", 강조 없음 <span class="k">#31</span></td></tr>
+      <tr><td>권고 창구 (개)</td><td>③. 현재 창구보다 크면 주의색 · 굵게 "+N" (인쇄하면 밑줄)</td></tr>
+      <tr><td>각주</td><td>"60분 칸 기준 · 권고 창구 수는 그 시간부터 늘렸을 때의 값(앞 시간에서 넘어온 줄 포함)입니다. 물량이 없는 칸은 —." <span class="k">#30</span></td></tr>
+      <tr><td rowspan="4">인도장별 하루 요약 (forecastText.ts:188-207)</td><td>하루 합계</td><td>반올림1(Σ 시간대 수령)</td></tr>
+      <tr><td>가장 바쁜 시간대 · 그때 수령 · 그때 권고 창구</td><td>수령 예상이 가장 큰 시간(같으면 앞 시간)과 그 한 시간의 값</td></tr>
+      <tr><td>권고 창구가 가장 큰 시간 · 그 권고 창구</td><td>물량이 있는 시간 가운데 권고 창구 최대(같으면 앞 시간). 앞 시간에서 넘어온 줄 때문에 가장 바쁜 시간과 다를 수 있음 <span class="k">#29</span></td></tr>
+      <tr><td>강조 "+N"</td><td>하루 중 최대 부족 = 권고 최대 − 현재 창구 <span class="k">#29</span></td></tr>
+    </table>
+  </section>
+
+  <section class="ref" id="accuracy">
+    <h2><span class="n">D</span>예측 정확도 (인도장 예측 탭 아래 · 일일 요약 "예측 적중")</h2>
+    <p class="note">기록: apps/server/src/engine.ts:565-579, 계산: forecast/accuracy.ts:51-238</p>
+    <ul>
+      <li><b>예측 기록</b>: 30분 경계를 지난 첫 수집 때(5분 넘게 늦으면 생략) 인도장마다 <b>경계 + 60분 · 경계 + 120분에 시작하는 칸</b>의 예측을 남깁니다. 그때의 목표 대기(<code>targetWaitMin</code>)도 함께 남깁니다 <span class="k">#50</span> (accuracy.ts:51-69).</li>
+      <li><b>실제 기록</b>: 방금 끝난 30분 칸의 인도장 접수(P13) 건수, 인도(P14) 건수, 그 칸에 인도된 빌의 평균 (P14 − P13)분입니다. 이 평균은 고객 대기가 아니라 <b>물건이 인도장에 머문 시간(대용값)</b>입니다 (<code>actualProxy: 'goods-dwell'</code>) <span class="k">#25</span>.</li>
+      <li>같은 (인도장, 칸)에 예측과 실제가 있으면 짝을 짓습니다. 예측 시차 = 반올림((칸 시작 − 기록 시각) ÷ 30분) × 30이 60이면 h1, 120이면 h2입니다. 예측 칸과 실제 칸이 같은 :00/:30 경계입니다 <span class="k">#33</span>.</li>
+    </ul>
+    <div class="f">
+      <b>도착 예측 오차 WAPE</b> = Σ|예측 도착 − 실제 도착| ÷ Σ실제 도착 &nbsp;(Σ실제 = 0이면 없음)<br>
+      판정 목표 T = 그 칸의 1시간 전 기록 목표 → 2시간 전 기록 목표 → (둘 다 없는 옛 기록이면) 지금 설정 <span class="k">#50</span><br>
+      <b>정체 예고</b> = h1 또는 h2의 예측 대기 &gt; 2 × T 인 칸 수 (실제 평균이 있는 칸만)<br>
+      <b>적중</b> = 예고 가운데 실제 평균 (P14 − P13) &gt; <b>2 × T</b> 인 수 &nbsp;(예고와 같은 기준 <span class="k">#25</span>)<br>
+      적중률 = 적중 ÷ 예고 · 재현율 = 적중 ÷ (실제 &gt; 2 × T 인 칸 수)<br>
+      n = 비교 칸 수, nH1 · nH2 = 1시간 전 · 2시간 전 예측과 비교한 칸 수 <span class="k">#28</span> · 기간 = 실제 비교된 첫 칸 시작 ~ 마지막 칸 끝(spanFrom~spanTo) <span class="k">#27</span>
+    </div>
+    <p class="ex">손계산: 예측 (10, 5), 실제 (8, 10) → (2 + 5) ÷ 18 = 38.9% → 화면 "39%". 목표 10분, 예측 대기 25분 · 실제 15분 → 예고 1건(25 &gt; 20), 적중 0건(15 ≤ 20).</p>
+    <table class="t">
+      <tr><th>화면</th><th>범위</th><th>최소 표본</th><th>문구</th></tr>
+      <tr><td>인도장 예측 탭</td><td>지금 − 24시간 ~ 지금 (10분마다 다시 계산, engine.ts:586-600)</td><td>비교 칸 6개 미만이면 서버가 값을 보내지 않아 "정확도 집계 중"</td><td>"최근 {spanFrom~spanTo 길이} 1시간 전 예측 오차 X% (도착 건수 · 구간 nH1개) · 정체 예고 N건 중 M건 적중 (실제 = 물건이 인도장에 머문 시간, 대용값)" + 옛 기록을 지금 목표로 판정했으면 "· 옛 기록은 지금 목표로 판정" (forecastText.ts:26-36)</td></tr>
+      <tr><td>일일 요약 탭</td><td>그날 00:00~24:00에 시작하는 칸</td><td>6개 <span class="k">#58</span>. 미만이면 비율을 null로 보내고 "비교 구간 부족 (구간 n개, 최소 6개)" (accuracy.ts:229-232)</td><td>"1시간 전 예측 오차 X% (도착 건수 · 구간 nH1개) · 정체 예고의 X% 적중 · 정체(목표 대기 2배 초과) 구간의 X%를 미리 예고" + 근거 "HH:MM~HH:MM 인도장 × 30분 구간 n개 비교 · 실제 = …, 대용값" (summaryText.ts:91-107)</td></tr>
+    </table>
+  </section>
+  <section class="ref" id="summary">
+    <h2><span class="n">E</span>일일 요약 탭 (<code>#/summary</code>)</h2>
+    <p class="note">서버 <code>buildDailySummary(date, records, names, targetWaitMin, now)</code>(apps/server/src/summary.ts:39-126)가 이력 파일(<code>history/YYYYMMDD.jsonl</code>)로 계산합니다. now는 시뮬레이터(Gateway) 시각입니다. 원천은 10분마다 남기는 <code>clusters</code> 기록입니다. 수집이 지연(stale) 중이면 그 칸은 기록하지 않습니다. 화면의 "오늘" 판단은 스냅샷 <code>today</code> <span class="k">#56</span>.</p>
+    <p><b>clusters 기록 한 칸의 값</b>(aggregate.ts): 구간별 평균 체류 = 지금 그 구간에 <u>머물러 있는</u> 빌의 (now − 구간 시작) 평균(건수 가중), ratio = 평균 체류 ÷ SLA, level = ratio &gt; 정체 경계 → 정체, &gt; 주의 경계 → 주의, 나머지 원활. VOC 1시간 = 최근 1시간 동안 그 구간에 연결된 VOC 수입니다.</p>
+    <table class="t">
+      <tr><th>영역</th><th>화면 값</th><th>계산</th><th>표시</th></tr>
+      <tr><td>날짜 선택</td><td>목록</td><td>이력 파일이 있는 날짜(최근 것부터). 기본은 가장 최근 날짜</td><td>기록이 하나도 없는 날은 404</td></tr>
+      <tr><td>공백 안내</td><td>"06시부터 {지금|24시}까지 중 기록이 N 비어 있습니다 (첫 기록 전 · 마지막 기록 뒤 포함)…"</td><td><b>gapMin</b> = [06:00, 끝) 가운데 기록 10분 칸이 덮지 않은 분. 끝 = 오늘이면 now, 지난 날짜면 24:00. 오늘의 마지막 칸은 now까지만 덮고, 06시 전 칸은 빼고, 분은 내림 <span class="k">#51</span> (summary.ts:45-64, summaryText.ts:54-57)</td><td>0이면 숨김. 기록 없는 지난 날이면 1080분</td></tr>
+      <tr><td rowspan="4">KPI 4칸</td><td>정체가 있었던 구간</td><td>정체 시간 &gt; 0인 구간 수 (전체 10개 중)</td><td>1 이상이면 정체색</td></tr>
+      <tr><td>총 정체 시간</td><td>Σ 구간별 정체 시간. 같은 시각에 여러 구간이 정체면 겹쳐 더해짐</td><td>"3시간 20분"</td></tr>
+      <tr><td>VOC 합계</td><td>Σ 구간별 VOC (아래). 06시부터 끝까지 구간 기록이 하나도 없는 시가 있으면 "N시간은 기록이 없어 그 시간의 VOC가 합계에 빠져 있습니다 (0건이 아니라 알 수 없음)" <span class="k">#49</span></td><td>"약 N건" (시마다 그 시의 마지막 기록으로 더한 근사값)</td></tr>
+      <tr><td>예측 적중</td><td colspan="2">D 참고 (그날 칸, 판정 목표는 기록 시점 값 <span class="k">#50</span>, 6칸 미만이면 "비교 구간 부족" <span class="k">#58</span>)</td></tr>
+      <tr><td rowspan="4">구간별 요약 표</td><td>주의 시간 · 정체 시간</td><td>level이 주의/정체인 칸 수 × 10분. 기록이 없는 칸은 어디에도 세지 않음</td><td>정체 긴 순 → 주의 긴 순 → 도면 순</td></tr>
+      <tr><td>SLA 대비 가장 높았던 시각</td><td>ratio &gt; 0인 기록 가운데 ratio 최대(같으면 이른 것). 없으면 이유를 구분: 그 구간 기록이 0건이면 "기록 없음", 기록은 있으나 비율이 줄곧 0이면 "체류 빌 없음" <span class="k">#48</span> (summary.ts:99-100)</td><td>평균 체류 정수 분 · ratio %</td></tr>
+      <tr><td>VOC (약, 건)</td><td>시(時)마다 그 시의 마지막 기록의 VOC 1시간을 더함 (6칸 조건 없음) <span class="k">#49</span>. 06시~끝 가운데 그 구간 표본이 없는 시 수를 "N시간 표본 빠짐"으로 옆에 표시 (summary.ts:85-90)</td><td>정수</td></tr>
+      <tr><td>&nbsp;</td><td colspan="2">SLA · 주의/정체 경계는 <b>기록할 때의 설정값</b>으로 굳어 있습니다</td></tr>
+      <tr><td>정체 시간 띠</td><td>막대</td><td>정체 칸이 이어지면 하나로 합침(한 칸이라도 비면 끊음). x = (시작 − 06시) ÷ 18시간, 폭 = (끝 − 시작) ÷ 18시간</td><td>06~24시. 06시 전에 시작했으면 *. 오늘이면 지금까지만 회색</td></tr>
+      <tr><td>그날의 헤드라인</td><td>목록</td><td>그날의 <code>insight</code> 기록(가린 문장)을 시간순으로, 바로 앞과 같은 문장은 뺌</td><td>HH:MM</td></tr>
+    </table>
+    <p class="ex">손계산 (#51): 기록 칸이 10:00~17:00만 있는 <b>지난 날</b> → 06:00~24:00(1080분) 중 덮인 420분을 빼면 gapMin = 660분. 같은 기록으로 <b>오늘</b> now = 17:00이면 06:00~17:00(660분) − 420분 = 240분. 기록이 하나도 없는 지난 날 = 1080분.</p>
+  </section>
+
+  <section class="ref" id="onepack">
+    <h2><span class="n">F</span>원패킹 분석 탭 (<code>#/onepack</code>)</h2>
+    <p class="note">apps/server/src/onepack/split.ts · analysis.ts · routes.ts. 오늘(스냅샷 <code>today</code> <span class="k">#56</span>)은 열 때마다 새로 계산하고, 지난 날짜는 그날 <b>마지막</b> <code>onepack</code> 기록(보통 23:50 전후)을 씁니다. 고객번호가 있는 빌이 하나도 없으면 404입니다. 응답의 <code>computedAt</code>(오늘 = 계산 기준 시각, 지난 날짜 = 기록 시각)을 머리에 "HH:MM 계산 / HH:MM 기록"으로 보입니다 <span class="k">#45</span>.</p>
+    <h3>F-1. 고객 묶음과 용어 (split.ts)</h3>
+    <table class="t">
+      <tr><th>용어</th><th>정의</th></tr>
+      <tr><td>고객 묶음 키</td><td>인도장 | 출국일(헤더 계획 출발 <code>DPTR_DTTM</code>의 날짜) | <code>DLV_CUST_NO</code> (⚠ 가정 스키마). 키의 출국일은 운항 변경에 흔들리지 않게 헤더 기준 그대로</td></tr>
+      <tr><td>출국 판정 시각 departAt</td><td>묶음 첫 빌 편의 운항 정보 변경 출발(ESTM) → 계획 출발(SCHD), 운항 정보가 없으면 헤더. 같은 편명이 여럿이면 헤더 출국에 가장 가까운 계획 출발. 결항(CNL) 편도 같은 순서로 씀 <span class="k">#44</span> (split.ts:147-163)</td></tr>
+      <tr><td>제외 · 취소</td><td>마지막 상태가 판매취소(08)인 빌은 묶음에서 빼고, 헤더 출국일별로 셉니다(<code>canceledBills</code>). 같은 키 묶음에 남은 빌이 있으면 "빌 일부만 취소된 고객"(<code>partlyCanceledCustomers</code>) <span class="k">#41</span>. 고객번호 · 인도장 · 출국 시각 중 하나라도 없으면 <code>noKey</code>로 셉니다(서버가 가진 빌 전체 기준)</td></tr>
+      <tr><td>접수 시각</td><td>그 빌이 <b>처음</b> 인도장 접수(P13)에 들어간 시각</td></tr>
+      <tr><td>회차 · 분할</td><td>회차 = 서로 다른 접수 <b>분</b>(KST, 분 단위로 자름)의 수. 2 이상이면 분할, 1이면 원패킹. 1분만 달라도 분할입니다</td></tr>
+      <tr><td>늦게 도착한 빌 (늦은 빌)</td><td>접수된 빌 수 − 첫 회차 빌 수 = 첫 회차보다 늦게 접수된 빌. 출국 전 · 미인도 고객 포함이고, <b>실제로 합친 건수가 아닙니다</b> <span class="k">#42</span></td></tr>
+      <tr><td>미인도 고객</td><td>묶음 안 빌 하나라도 미인도(P15)를 한 번이라도 거친 고객</td></tr>
+      <tr><td>다 모인 뒤 인도까지</td><td>모든 빌이 접수되고 모두 인도(P14)됐을 때만: 반올림1((마지막 인도 시각 − 마지막 접수 시각) ÷ 1분). <b>고객이 줄 선 시간이 아닙니다</b></td></tr>
+    </table>
+    <h3>F-2. 대상 (analysis.ts:113-127)</h3>
+    <ul>
+      <li><b>target</b>(발생 현황 · 작업량): 출국일 = 고른 날짜, 빌 2건 이상, 1건 이상 접수. 아직 출국 전인 고객 · 일부만 도착한 고객도 들어갑니다.</li>
+      <li><b>비교</b>(원패킹 vs 분할 · 빌 수별): 빌 2건 이상이고 departAt ≤ now(출국 지남)이고 <b>모든 빌이 접수된</b> 고객만 <span class="k">#43</span> <span class="k">#44</span>.</li>
+      <li><b>일부만 도착</b>(<code>partial</code>): 출국이 지났고 접수 1건 이상 · 빌 수 미만인 고객. 고객 수와 미인도 비율만 내고 판정하지 않습니다 <span class="k">#43</span>.</li>
+      <li><b>한 건도 안 옴</b>(<code>noneReceived</code>): 출국이 지났는데 접수 0건인 고객 수.</li>
+    </ul>
+    <h3>F-3. 화면 영역별</h3>
+    <table class="t">
+      <tr><th>영역</th><th>화면 값</th><th>계산</th><th>표시</th></tr>
+      <tr><td>머리 안내</td><td>취소 안내</td><td>"판매취소된 빌 N건은 뺐습니다 (빌 일부만 취소된 고객 M명은 남은 빌로 판단)." <span class="k">#41</span>. 옛 기록(값 null)이면 숨김 (onePackText.ts:108-112)</td><td>0건이어도 표시</td></tr>
+      <tr><td rowspan="4">발생 현황 (target)</td><td>분할 고객 비율</td><td>분할 고객 ÷ 대상 고객</td><td>소수 1자리 %</td></tr>
+      <tr><td>늦게 도착한 빌</td><td>Σ 늦은 빌 <span class="k">#42</span> (onePackText.ts:89-90)</td><td>건</td></tr>
+      <tr><td>회차 수 분포 · 인도장 표</td><td>회차 1 / 2 / 3 이상 고객 수, 인도장별 대상 · 분할 · 늦게 도착한 빌</td><td>정수</td></tr>
+      <tr><td>시간대별 늦게 도착한 빌</td><td>늦은 회차의 접수 시각을 KST 0~23시 칸에 셈. 출국일 당일 접수(<code>byHour</code>)와 그보다 앞선 날 접수(<code>byHourPrevDay</code>)를 나눔. 두 표의 합 = 늦은 빌 <span class="k">#46</span> (analysis.ts:144-145)</td><td>당일(회색) · 전날(파랑) 쌓은 막대, 숫자 "당일+전날". 옛 기록은 나누지 않음</td></tr>
+      <tr><td rowspan="5">원패킹 vs 분할 (비교 대상) — 부제 "운항 정보의 변경 출발 기준"</td><td>미인도 비율</td><td>미인도 고객 ÷ 고객</td><td>소수 1자리 %</td></tr>
+      <tr><td>일부만 도착 · 한 건도 안 옴</td><td>F-2의 partial · noneReceived. 표에 "비교 밖" 행으로 (미인도 비율은 일부만 도착만, 판정 없음) <span class="k">#43</span></td><td>고객 수 · %</td></tr>
+      <tr><td>중앙값 · 90% 값</td><td>"다 모인 뒤 인도까지"의 중앙값(짝수면 가운데 둘 평균), 90% 값 = 정렬 뒤 올림(0.9n)번째</td><td>분, 소수 1자리</td></tr>
+      <tr><td>판정</td><td colspan="2">d = p<sub>분할</sub> − p<sub>원패킹</sub>, 95% 구간 = d ± 1.96 × √(p₁(1−p₁)/n₁ + p₂(1−p₂)/n₂) (analysis.ts:68-91).<br>
+        어느 쪽이든 최소 고객 수 미만 → 판단 보류 · 두 비율이 모두 0% 또는 모두 100%면 구간 없이 "두 집단 모두 N% — 구간 없음" <span class="k">#47</span> · 구간 아래끝 &gt; 0 → 분할이 더 나쁨 · 위끝 &lt; 0 → 원패킹이 더 나쁨 · 그 밖 → 차이 없음(오차 범위 안).<br>
+        최소 고객 수는 <b>응답의 <code>minSample</code></b>(계산 · 기록 당시 설정값, 기본 30명)을 쓰고, 옛 기록이라 없으면 지금 설정을 쓰고 그렇다고 표시 <span class="k">#40</span> (onePackText.ts:103-106)</td></tr>
+      <tr><td>옛 기록 안내</td><td colspan="2">결정 반영 전 기록(<code>partial</code> 없음)이면 "예전 비교 정의(일부만 접수 포함 · 계획 출발 기준 · 취소/일부만/전날 구분 없음)로 계산돼 있습니다 — 지금 날짜의 값과 견주지 마세요" (onePackText.ts:146-154)</td></tr>
+      <tr><td>빌 수가 비슷한 고객끼리</td><td colspan="3">빌 2~3 / 4~8 / 9 이상으로 나눠 같은 계산을 합니다. 서버 판정은 없고, 한 집단이라도 최소 고객 수 미만이면 화면이 "표본 부족"으로 숨깁니다. 구간이 없으면 "0.0%p (둘 다 N%)"</td></tr>
+      <tr><td>합치기 작업량 [추정]</td><td>작업량</td><td>"늦게 도착한 빌 N건 × 건당 M분 = 약 H시간 (추정)". M = 응답의 <code>mergeMinPerBill</code>(기록 당시 값, 기본 4분) <span class="k">#40</span>. 인도장별도 같은 식</td><td>"약 N시간 (추정)"</td></tr>
+      <tr><td>최근 추이</td><td>14일 표</td><td>날짜별 분할 비율 · 늦게 도착한 빌 · 두 집단 미인도 비율. 오늘은 지금 계산값으로 바꿔 넣음</td><td>행 1개 이하면 숨김</td></tr>
+    </table>
+    <p class="ex">시뮬레이터 2026-12-14(계산 방식을 바꾸기 전 정의): 원패킹 488명 중 46명 미인도(9.4%), 분할 42명 중 6명(14.3%). d = +4.9%p, 구간 −6.0 ~ +15.8%p → 0을 포함하므로 "차이 없음". 늦은 빌 53건 × 4분 = 212분 ≈ 3.5시간. 지금 정의로는 일부만 접수된 고객이 비교에서 빠지므로 숫자가 달라집니다.</p>
+  </section>
+
+  <section class="ref" id="data">
+    <h2><span class="n">G</span>받는 자료 · API 화면 (<code>#/data</code>)</h2>
+    <p>계산이 없습니다. <code>apps/web/src/views/dataCatalog.ts</code>의 <b>고정 목록</b>(테이블 9개, 관계 9개, Gateway API 4개, 서버 API 18개)을 그립니다. 실시간 값이 아닙니다. 테스트가 컬럼명 · 경로가 문서(docs/api/gateway-spec.md 등)에 있는지 확인합니다. 머리의 숫자는 상태별 개수입니다(정의서 일부 수령 2 · 가정 스키마 3 · 요청 예정 4). 운항정보(<code>/v1/flights</code>) 설명은 실제 주기대로 "당일분 5분 · 다음 날분 30분마다 재조회" <span class="k">#55</span>. <code>/api/settings</code> 설명에 VOC 기준 · 출국 임박 · 목표 대기 · 원패킹 · <code>settingsWarnings</code>가 들어 있습니다.</p>
+  </section>
+
+  <section class="ref" id="settings">
+    <h2><span class="n">H</span>설정 서랍 — 설정값이 어디에 쓰이는가</h2>
+    <p class="note">범위는 <code>SETTINGS_RANGE</code>(packages/shared/src/levels.ts) 한 곳에서 서버 검증과 서랍 입력이 함께 씁니다. 저장하면 평시 비교 · 예측 모델 · 스냅샷 · 정확도를 다시 계산합니다. 설정 파일을 읽을 때 범위 밖 · 형식이 틀린 항목은 <b>그 항목만</b> 기본값으로 바꾸고(모르는 항목은 버림, 빠진 항목은 경고 없이 기본값), 주의 ≥ 정체면 경계 둘 다 기본값, 파일이 깨졌으면 전체 기본값입니다. 바꾼 항목 경로(값은 없음)를 로그 · <code>settingsWarnings</code>로 알리고 머리 배지 · 서랍 위 알림으로 보입니다. 저장에 성공하면 경고를 비웁니다 <span class="k">#53</span> (settings.ts:63-74, SettingsDrawer.tsx:60-64).</p>
+    <table class="t">
+      <tr><th>서랍 항목</th><th>필드 · 기본값</th><th>쓰이는 곳</th></tr>
+      <tr><td>구간별 SLA · 소수 1자리까지</td><td><code>sla</code>: 매장 15, 매장창고 22, 통합물류 22, 운송 3곳 35, 인도장 4곳 60분. 반올림하지 않고, 소수 2자리 이상이면 "소수 1자리까지 입력하세요" 오류 <span class="k">#52</span></td><td>관제 ratio = 평균 체류 ÷ SLA → 색. 일일 요약(기록할 때 값). <b>도착 예측에서 평시 표본이 없는 단계의 대체값</b> <span class="k">#35</span></td></tr>
+      <tr><td>주의 시작 · 정체 시작 · 소수 1자리까지</td><td><code>thresholds</code> 1.1 / 1.4 (110% / 140%). 화면은 % 소수 1자리로 보이고 저장(112.3% → 1.123) <span class="k">#52</span></td><td>관제 구간 · 행 · 단계 · 매트릭스 색(초과일 때), 히트맵 색 경계 <span class="k">#4</span>, 현재 vs 평시 판정 <span class="k">#8</span>, 인사이트 · 에이전트 입력, 일일 요약(기록할 때 값). 예측 화면에는 쓰지 않음</td></tr>
+      <tr><td>VOC 배지 표시</td><td><code>vocBadgeMin</code> 5건</td><td>도면 VOC 배지: 최근 1시간 VOC ≥ 5</td></tr>
+      <tr><td>VOC 급증 배수</td><td><code>vocSpikeRatio</code> 2.5배</td><td>빨간 배지: 평시 &gt; 0이고 최근 1시간 ÷ 평시 &gt; 2.5</td></tr>
+      <tr><td>출국 임박 기준</td><td><code>riskWindowMin</code> 120분</td><td>출국 임박 리스크: 인도장 전 단계 빌 가운데 0 &lt; 출국(변경 출발) − now ≤ 120분</td></tr>
+      <tr><td>인도장 창구 수 · 창구당 처리</td><td><code>gates</code> 6/4/3/5개, 40건/시간</td><td>B · C의 처리량 · 대기 · 필요 창구, 창구 앞 줄 판정(처리시간 60 ÷ p)</td></tr>
+      <tr><td>고객 대기시간 목표</td><td><code>targetWaitMin</code> 10분</td><td>필요 창구 수, 예측 등급(≤W 원활 · ≤2W 주의), 정확도 정체 예고 · 적중(D, 예측 기록에 그때 값을 남김 <span class="k">#50</span>)</td></tr>
+      <tr><td>선행시간 기본값 — 중앙값 · 퍼짐</td><td><code>pickupLead</code> 100 / 30분. 설명은 "삼각 분포의 꼭짓점" · "꼭짓점 앞뒤로 퍼짐 × 2분까지", 안내에 지금 입력 기준 "꼭짓점 N분 전, A~B분 전 삼각 분포" <span class="k">#34</span></td><td>평시 표본 30건 미만일 때만: 삼각 분포(B-2)</td></tr>
+      <tr><td>원패킹 분석 — 최소 고객 수 · 건당 합치기 시간</td><td><code>onePack.minSample</code> 30명 · <code>mergeMinPerBill</code> 4분 (서랍에 추가, "기본값으로" 포함) <span class="k">#54</span></td><td>원패킹 판정 · 작업량(F). 지난 날짜는 기록 당시 값 <span class="k">#40</span></td></tr>
+    </table>
+  </section>
+  <section class="ref" id="check">
+    <h2><span class="n">!</span>점검 58건 — 결정과 구현</h2>
+    <p class="note">2부를 근거로 찾은 58건에 대해 정한 내용(2026-12-16)과 phase 6-calc-fixes의 구현 결과입니다. 원문 목록은 <code>docs/explain/decisions-58.md</code>, 구현 근거는 <code>phases/6-calc-fixes/index.json</code>의 step summary와 <code>review/log/events.jsonl</code>의 spec-deviation 기록입니다. "구현" 열의 (s0)~(s7)은 step 번호입니다.</p>
+    <table class="t">
+      <tr><th>#</th><th>화면</th><th>문제</th><th>결정</th><th>구현</th></tr>
+      <tr><td>1</td><td>머리</td><td>상태 글자 "수집 오류"가 나오지 않음</td><td>그대로 둠</td><td><b>보류</b>(결정대로 그대로 둠) — 변경 없음</td></tr>
+      <tr><td>2</td><td>머리</td><td>툴팁 마지막 수집 시각이 UTC 원문</td><td>KST HH:MM:SS로 표시</td><td><b class="green-t">완료</b> (s1) — 툴팁 마지막 수집 KST HH:MM:SS. 이 시각은 서버 벽시계라 시뮬레이터 모드에서는 머리 시계와 다름(관찰, 미변경)</td></tr>
+      <tr><td>3</td><td>관제 · 옆 패널</td><td>원활(≤110%)이면 SLA를 넘어도 "SLA 이내"</td><td>100% 이하만 "SLA 이내", 100~110%는 "SLA를 조금 넘었지만 원활 범위(N%)"</td><td><b class="green-t">완료</b> (s0) — 규칙 문구 ratio ≤ 1만 "SLA 이내", 원활이지만 넘으면 "SLA를 조금 넘었지만 원활 범위입니다 (N%)". 행 없음 · 종료 상태만일 때 문구 따로</td></tr>
+      <tr><td>4</td><td>관제 · 히트맵</td><td>색 경계가 설정과 별개(고정 6단계)</td><td>설정 경계(100% · 주의 · 정체)에 맞춤</td><td><b class="green-t">완료</b> (s1) — 히트맵 4단계(100% 미만 · 100%~주의 · 주의~정체 · 정체 초과) = 설정 경계, 범례 같은 숫자</td></tr>
+      <tr><td>5</td><td>관제 · 히트맵</td><td>P15·P16·P17 행 툴팁이 "SLA N%"</td><td>툴팁 · 범례를 "평시 대비 N%"로</td><td><b class="green-t">완료</b> (s1) — P15 · P16 · P17 행 툴팁 · 범례 "평시 대비 N%"</td></tr>
+      <tr><td>6</td><td>머리 · 지도</td><td>처리 중 · 체류 빌에 미인도(05) · 반입(06) 섞임, 날 넘겨 쌓임</td><td>진행 중 빌만 셈. 미인도 · 반입은 미인도 현황 패널에만. 출국일 지난 05·06 빌은 저장소에서 정리</td><td><b class="green-t">완료</b> (s0) — 처리 중 KPI · 구간 체류 빌에서 05 · 06 · 종료 행 제외, 출국일 지난 05 · 06 빌 저장소 정리. 판매형태별 "처리 중"은 범위 밖이라 그대로</td></tr>
+      <tr><td>7</td><td>관제</td><td>평시가 없을 때 "+0%", "평시 0분"이 실제 값처럼 보임</td><td>서버는 null, 화면은 "— (평시 없음)"</td><td><b class="green-t">완료</b> (s0 서버 null · s1 화면 "— (평시 없음)") — 평시 창이 0건일 때도 null</td></tr>
+      <tr><td>8</td><td>관제 · 아래</td><td>현재 vs 평시 색에 박힌 1.05, 3분 강조</td><td>1.05 제거, 지금 ÷ 평시를 설정 경계(110/140%)로 판정. 3분 강조 제거</td><td><b class="green-t">완료</b> (s1) — levelOf(지금 ÷ 평시, 설정 경계), 1.05 · 3분 강조 제거. 평시 0분이면 판정 없이 중립색</td></tr>
+      <tr><td>9</td><td>관제 · 아래</td><td>판매형태 색이 SLA 경계로 상대 비교</td><td>색 빼고 숫자만. 0건이면 "—"</td><td><b class="green-t">완료</b> (s1) — 판매형태 색 없이 숫자만, 0건 "—"</td></tr>
+      <tr><td>10</td><td>머리 · 아래</td><td>"리드타임" 두 가지 정의</td><td>라벨 구분: 머리 "주문→인도 리드타임", 표 "주문→인도장 도착". 0건은 "—"</td><td><b class="green-t">완료</b> (s1) — 라벨 "주문→인도 리드타임" / "주문→인도장 도착". 서버는 0건일 때 0을 보내고 화면이 0을 "—"로 씀(서버 null로 바꾸지 않음)</td></tr>
+      <tr><td>11</td><td>관제 · 원인 분석</td><td>기여 요인 %가 단위 다른 무게를 섞음</td><td>% 없애고 순위 + 근거 수치("배차 간격 평시의 1.8배")</td><td><b class="green-t">완료</b> (s0 · s1) — 원인에 rank(필수) · evidence(규칙만). 화면은 출처와 관계없이 % 숨김(AI의 sharePct도)</td></tr>
+      <tr><td>12</td><td>관제 · 지도</td><td>예고 칩이 수집 지연을 무시</td><td>수집 지연이면 흐리게 + 툴팁 "수집 지연"</td><td><b class="green-t">완료</b> (s1) — 예측 stale이면 칩 흐리게 + 툴팁 "수집 지연 — 예측이 오래됨"</td></tr>
+      <tr><td>13</td><td>관제 · 지도</td><td>예고 칩 시각은 칸 시작, 대기는 칸 끝 값</td><td>칩 문구에 칸 끝 시각을 씀("15:07 기준 대기 N분")</td><td><b class="green-t">완료</b> (s1) — 칩 "{peak 칸 끝 HH:MM} 기준 대기 N분"</td></tr>
+      <tr><td>14</td><td>관제 · 원인 분석</td><td>수동 "다시 분석"이 유효한 에이전트 결과를 덮음</td><td>유효한 에이전트 결과가 있으면 그것을 우선, 수동 결과는 받은 시각으로 비교</td><td><b class="green-t">완료</b> (s1) — 스냅샷이 에이전트 출처면 우선, 그 밖에는 generatedAt(서버가 만든 시각)으로 비교</td></tr>
+      <tr><td>15</td><td>관제 · 인사이트</td><td>규칙 카드에 추정 표기 없음, ③ 고정 단정문</td><td>규칙 카드에 "추정" 칩. ③은 비율이 0이면 숨기고 제목을 사실 서술("상태 조회 문의 N%")로</td><td><b class="green-t">완료</b> (s0 · s1) — 규칙 카드 "추정" 칩, ③은 비율 0이면 없음 · 사실 서술 제목. ② 분모를 피드 전체로(제목과 맞춤)</td></tr>
+      <tr><td>16</td><td>관제 · VOC</td><td>"정체 구간 연관"이 주의도 세고 현재 등급 기준</td><td>라벨을 "주의 · 정체 구간 연관 (현재 등급 기준)"으로</td><td><b class="green-t">완료</b> (s1) — 라벨 "주의 · 정체 구간 연관 (현재 등급 기준)"</td></tr>
+      <tr><td>17</td><td>관제 · VOC</td><td>평시 VOC를 정시 1시간과 비교(시간대 어긋남)</td><td>평시도 같은 직전 60분 창으로 계산</td><td><b class="green-t">완료</b> (s0) — 평시 VOC를 하루 안 시각의 같은 직전 60분 창으로 셈</td></tr>
+      <tr><td>18</td><td>관제 · 매트릭스</td><td>제목 "체류 빌"인데 최근 1시간 인도 빌 포함</td><td>제목을 "처리 중 + 최근 1시간 인도 빌"로</td><td><b class="green-t">완료</b> (s1) — 제목 "처리 중 + 최근 1시간 인도 빌 건수"</td></tr>
+      <tr><td>19</td><td>관제 · VOC</td><td>"최근 1시간 VOC가 없습니다"가 나올 수 없음</td><td>0건 구간은 표에서 빼서 빈 상태 문구가 나오게</td><td><b class="green-t">완료</b> (s0) — 최근 0건 · 평시 0(없음) 구간을 표에서 뺌</td></tr>
+      <tr><td>20</td><td>관제 · 아래</td><td>"수신 중" 점이 고정 장식</td><td>연결 상태에 따라 표시</td><td><b class="green-t">완료</b> (s1) — 스트림 열림 · 수집 정상일 때만 "수신 중", 아니면 상태 글자</td></tr>
+      <tr><td>21</td><td>관제 · VOC</td><td>본문 추정 매핑이 상관 r을 끌어올릴 수 있음</td><td>상관 r은 빌 · 편명 매핑 VOC만으로 계산</td><td><b class="green-t">완료</b> (s0) — 상관 r의 분자 · 분모(평시) 모두 빌 · 편명 연결 VOC만</td></tr>
+      <tr><td>22</td><td>관제 · 출국 임박</td><td>운항 지연 · 결항 미반영</td><td>운항 정보의 변경 출발 시각 사용, 결항 제외</td><td><b class="green-t">완료</b> (s0) — ESTM → SCHD → 헤더, 결항 제외 (forecast/**를 건드리지 않으려고 같은 규칙을 aggregate.ts에 둠)</td></tr>
+      <tr><td>23</td><td>관제 · VOC 피드</td><td>VOC 본문 원문이 브라우저로 감</td><td>피드 본문도 가리기(mask.ts)를 거쳐 보냄</td><td><b class="green-t">완료</b> (s0) — 피드 본문 maskPii</td></tr>
+      <tr><td>24</td><td>인도장 예측</td><td>"지금 대기"에 창구 앞 실제 줄이 거의 안 잡힘</td><td>"창구 앞 줄"과 "물건 기다리는 고객"을 나눠 계산 · 표시. 대기열 시작값은 창구 앞 줄</td><td><b class="green-t">완료</b> (s2 · s4) — counterQueueNow · waitingGoodsNow, 대기열 시작값 = 창구 앞 줄. 창구 앞 줄 판정은 줄 대기 고정점 창. 물건 기다리는 고객이 물건 도착 뒤 줄에 다시 들어오는 것은 계산하지 않음(caveat)</td></tr>
+      <tr><td>25</td><td>정확도</td><td>정체 예고(2×목표)와 적중(1×목표) 기준이 다름, 실제 값이 대용값</td><td>같은 기준(2×목표)으로 판정. "실제 = 물건이 인도장에 머문 시간(대용)"을 라벨에 명시</td><td><b class="green-t">완료</b> (s3 · s4) — 예고 · 적중 모두 목표 × 2 초과. 라벨 "(실제 = 물건이 인도장에 머문 시간, 대용값)", actualProxy 필드</td></tr>
+      <tr><td>26</td><td>인도장 예측</td><td>"운항 변경 정보 없음" 문장 두 번</td><td>화면 쪽 추가 문장 제거</td><td><b class="green-t">완료</b> (s4) — 화면 쪽 문장 제거, 서버 caveats만</td></tr>
+      <tr><td>27</td><td>인도장 예측</td><td>"최근 24시간"이 항상 24</td><td>실제 비교된 첫~마지막 구간 기간으로</td><td><b class="green-t">완료</b> (s3 · s4) — spanFrom~spanTo(실제 비교된 첫 칸 시작 ~ 마지막 칸 끝)의 길이로 표시</td></tr>
+      <tr><td>28</td><td>인도장 예측</td><td>비교 구간 n과 오차 표본 다름</td><td>n을 h1 비교 수로 표시</td><td><b class="green-t">완료</b> (s3 · s4) — 서버 n은 그대로 두고 nH1 · nH2 추가, 오차 옆에 nH1</td></tr>
+      <tr><td>29</td><td>다음 날</td><td>"가장 바쁜 시간대"가 권고 창구 최대와 다를 수 있음</td><td>권고 창구가 가장 큰 시간도 함께 표시, 부족은 하루 중 최대 부족으로</td><td><b class="green-t">완료</b> (s4) — "권고 창구가 가장 큰 시간" · "그 권고 창구" 열, 강조는 하루 중 최대 부족</td></tr>
+      <tr><td>30</td><td>다음 날</td><td>60분 칸 · "그 시간부터 늘렸을 때" 설명 없음</td><td>설명 문구 추가</td><td><b class="green-t">완료</b> (s4) — 각주 "60분 칸 기준 · 그 시간부터 늘렸을 때…"</td></tr>
+      <tr><td>31</td><td>다음 날</td><td>물량 0인 칸이 "0건 / 1개"</td><td>물량 0이면 "—"</td><td><b class="green-t">완료</b> (s4) — 물량 0 칸 "—", 강조 없음</td></tr>
+      <tr><td>32</td><td>예측 · 다음 날</td><td>자정 근처 수요 누락</td><td>다음 날 0시 전 몫은 0시 칸에 넣고, 늦은 밤에는 다음 날 새벽 편 안 팔린 물량 포함</td><td><b class="green-t">완료</b> (s2) — 다음 날 0시 전 몫은 0시 칸. 오늘 예측 범위가 자정을 넘으면 안 팔린 물량에 다음 날 운항편 전체를 넣음(새벽 편만 고르지 않음)</td></tr>
+      <tr><td>33</td><td>인도장 예측</td><td>칸이 :00/:30에 맞지 않음</td><td>30분 경계에 맞춤</td><td><b class="green-t">완료</b> (s2 · s4) — 칸을 :00/:30 경계에, 첫 칸은 남은 부분만(대기열도 남은 분으로). 표 머리 "HH:MM~" · 첫 칸 설명. "앞으로 3시간"은 경계부터 셈. backtest 실제 값도 같은 경계 칸으로 셈(사용자 승인)</td></tr>
+      <tr><td>34</td><td>설정 · 예측</td><td>"100분 ± 30분" 설명과 실제 분포(40~160분) 다름</td><td>주석 · 설정 라벨을 실제 분포대로</td><td><b class="green-t">완료</b> (s4) — levels.ts 주석(사람 승인) · 서랍 설명 "삼각 분포의 꼭짓점" · 안내 "꼭짓점 N분 전, A~B분 전 삼각 분포"</td></tr>
+      <tr><td>35</td><td>예측</td><td>도착 예측 대체 SLA가 상수</td><td>설정 SLA 사용 (백테스트로 영향 확인)</td><td><b class="green-t">완료</b> (s2) — 대체값 = 설정 SLA. backtest로 경계 시각 도착 값이 그대로임을 확인</td></tr>
+      <tr><td>36</td><td>인도장 예측</td><td>권고 문장이 목표 대기를 반올림</td><td>반올림하지 않음</td><td><b class="green-t">완료</b> (s4) — 목표 대기 정수면 정수, 아니면 소수 1자리</td></tr>
+      <tr><td>37</td><td>인도장 예측</td><td>"예상 대기" 행이 구간 끝 값임이 라벨에 없음</td><td>라벨 "예상 대기 (분 · 구간 끝)"</td><td><b class="green-t">완료</b> (s4) — 라벨 "예상 대기 (분 · 구간 끝)"</td></tr>
+      <tr><td>38</td><td>다음 날</td><td>수집 지연 표시 없음</td><td>인도장 예측 탭과 같은 표시 추가</td><td><b class="green-t">완료</b> (s4) — 인도장 하나라도 stale이면 페이지 단위로 문구 + 표 흐리게(인도장별 열 단위 아님)</td></tr>
+      <tr><td>39</td><td>다음 날</td><td>실제 Gateway 모드에서 오전 물량 과소 가능</td><td>Gateway 연결 재개 때 처리 (보류 목록)</td><td><b>보류</b> — Gateway 연결 재개 때 처리 (보류 목록)</td></tr>
+      <tr><td>40</td><td>원패킹</td><td>지난 날짜 판정 기준(기록 시점)과 화면 문장(지금 설정) 어긋남</td><td>응답에 그때 쓴 최소 고객 수를 싣고 화면은 그 값 사용</td><td><b class="green-t">완료</b> (s5 · s7) — 응답 minSample · mergeMinPerBill(기록 당시 값), 옛 기록이면 지금 설정을 쓰고 그렇다고 표시</td></tr>
+      <tr><td>41</td><td>원패킹</td><td>판매취소 빌 수를 버림</td><td>취소 수를 응답과 화면 안내에 표시</td><td><b class="green-t">완료</b> (s5 · s7) — canceledBills · partlyCanceledCustomers, 안내 "판매취소된 빌 N건은 뺐습니다…"</td></tr>
+      <tr><td>42</td><td>원패킹</td><td>"다시 합친 물건"이 실제 합친 건수가 아님</td><td>라벨 "늦게 도착한 빌"로, 설명 보강</td><td><b class="green-t">완료</b> (s5 · s7) — 라벨 "늦게 도착한 빌" + 설명(실제로 합친 건수가 아님). 작업량 줄 · 인도장 표 · 추이 표 열 머리도 같은 라벨</td></tr>
+      <tr><td>43</td><td>원패킹</td><td>일부만 접수된 고객이 "원패킹"으로 비교에 들어감</td><td>"일부만 도착" 집단으로 분리</td><td><b class="green-t">완료</b> (s5 · s7) — 비교는 출국 지남 + 모든 빌 접수 고객만. "일부만 도착"(partial) · "한 건도 안 옴"(noneReceived)은 비교 밖 행</td></tr>
+      <tr><td>44</td><td>원패킹</td><td>출국 판정이 계획 출발 기준</td><td>운항 정보 변경 출발 사용</td><td><b class="green-t">완료</b> (s5 · s7) — 묶음 출국 판정 = 첫 빌 편의 ESTM → SCHD → 헤더(결항 편도 같은 순서), 키의 출국일은 헤더 그대로. 부제 "운항 정보의 변경 출발 기준"</td></tr>
+      <tr><td>45</td><td>원패킹</td><td>지난 날짜 값의 기록 시각이 없음</td><td>응답에 기록 시각을 싣고 화면 표시</td><td><b class="green-t">완료</b> (s5 · s7) — computedAt, 머리 "HH:MM 계산 / 기록"</td></tr>
+      <tr><td>46</td><td>원패킹</td><td>시간대별 늦은 빌이 날짜 구분 없음</td><td>전날 접수분은 따로 구분</td><td><b class="green-t">완료</b> (s5 · s7) — byHourPrevDay(출국일보다 앞선 날 접수), 쌓은 막대</td></tr>
+      <tr><td>47</td><td>원패킹</td><td>두 집단 모두 0%면 구간 폭 0이 확정값처럼 보임</td><td>두 비율 모두 0 또는 1이면 구간 숨기고 "둘 다 N%"</td><td><b class="green-t">완료</b> (s5 · s7) — 두 비율 모두 0 또는 1이면 구간 null, "두 집단 모두 N% — 구간 없음"(표본 부족이 우선)</td></tr>
+      <tr><td>48</td><td>일일 요약</td><td>체류 빌이 없던 구간도 "기록 없음"</td><td>"체류 빌 없음"과 구분</td><td><b class="green-t">완료</b> (s6 · s7) — worstNote: "기록 없음" / "체류 빌 없음"</td></tr>
+      <tr><td>49</td><td>일일 요약</td><td>표본 칸 하나 빠지면 1시간 VOC가 통째로 빠짐</td><td>시(時)마다 그 시의 마지막 표본을 더함 (6칸 조건 제거)</td><td><b class="green-t">완료</b> (s6 · s7) — 시마다 마지막 표본을 더함, vocMissingHours(구간별 · 합계)와 "N시간 표본 빠짐" 안내</td></tr>
+      <tr><td>50</td><td>일일 요약</td><td>적중은 지금 목표, 정체 시간은 기록 시점 기준</td><td>적중도 기록 시점 목표 대기 사용, 화면에 명시</td><td><b class="green-t">완료</b> (s3 · s4 · s7) — 예측 기록에 targetWaitMin, 판정 목표는 칸마다 1시간 전 → 2시간 전 기록 → 지금 설정. 옛 기록이면 "옛 기록은 지금 목표로 판정"</td></tr>
+      <tr><td>51</td><td>일일 요약</td><td>기록 공백이 첫 기록 전 · 마지막 뒤를 안 셈</td><td>06시부터, 끝은 오늘이면 지금 · 지난 날짜는 24시까지</td><td><b class="green-t">완료</b> (s6 · s7) — gapMin = 06:00 ~ (오늘 now | 24:00) 중 기록 칸이 덮지 않은 분. 문구 "06시부터 {지금|24시}까지 중…"</td></tr>
+      <tr><td>52</td><td>설정 서랍</td><td>SLA 소수를 조용히 반올림</td><td>반올림 제거, 경계 %는 소수 1자리</td><td><b class="green-t">완료</b> (s7) — SLA 반올림 제거(소수 2자리 이상이면 오류), 경계 % 소수 1자리 표시 · 저장</td></tr>
+      <tr><td>53</td><td>설정</td><td>범위 밖 항목 하나면 전체가 기본값</td><td>그 항목만 기본값 + 경고 로그 + 화면 알림</td><td><b class="green-t">완료</b> (s6 · s7) — repairSettings 항목별 기본값 + 경로만 경고 로그 + settingsWarnings(머리 배지 · 서랍 알림)</td></tr>
+      <tr><td>54</td><td>설정 서랍</td><td>원패킹 설정 2개를 서랍에서 못 바꿈</td><td>서랍에 추가</td><td><b class="green-t">완료</b> (s7) — 서랍에 최소 고객 수 · 건당 합치기 시간</td></tr>
+      <tr><td>55</td><td>받는 자료</td><td>운항정보 주기 설명이 실제와 다름</td><td>문구를 실제(당일 5분 · 다음 날 30분)로</td><td><b class="green-t">완료</b> (s7) — "당일분 5분 · 다음 날분 30분마다 재조회"</td></tr>
+      <tr><td>56</td><td>원패킹 · 공통</td><td>자정 직후 화면과 서버의 "오늘"이 어긋날 수 있음</td><td>서버가 판단한 오늘 날짜를 스냅샷에 싣고 화면이 그 값 사용</td><td><b class="green-t">완료</b> (s0 · s7) — Snapshot.today, 원패킹 · 일일 요약이 사용</td></tr>
+      <tr><td>57</td><td>공통</td><td>재시작 시 이력을 서버 날짜 06:00부터 받음</td><td>더미 데이터 설정 2단계(커밋 3f06761)에서 시뮬레이터 날짜 사용으로 고침 — 완료</td><td><b class="green-t">완료</b> (이전, 커밋 3f06761)</td></tr>
+      <tr><td>58</td><td>정확도</td><td>최소 표본이 화면마다 다름(6 / 1)</td><td>둘 다 6. 6 미만이면 "비교 구간 부족"</td><td><b class="orange-t">일부</b> (s3 · s4 · s7) — 일일 요약은 6 미만이면 비율 null + "비교 구간 부족". 인도장 예측 탭은 서버가 6 미만이면 정확도를 보내지 않아 "정확도 집계 중"으로 보임(문구 분기는 있으나 쓰이지 않음)</td></tr>
+    </table>
+  </section>
+  <footer>계산: apps/server/src/onepack/analysis.ts · 분할 판정: apps/server/src/onepack/split.ts · 연습용 가짜 공항: apps/mock-gateway/src/sim.ts · 화면 계산: apps/server/src/aggregate.ts · forecast/** · summary.ts · apps/web/src/** · 2026-12-16 기준 (1부: 커밋 f27b967 · 2부: phase 6-calc-fixes 반영, 커밋 ee9796b 뒤 코드)</footer>
+</main>
+<script>
+  // 사람 아이콘 100개(10 × 10)를 그리고 앞쪽 n명을 빨강으로 칠한다
+  function drawGrid(id, red, color) {
+    const svg = document.getElementById(id);
+    const ns = 'http://www.w3.org/2000/svg';
+    for (let i = 0; i < 100; i++) {
+      const u = document.createElementNS(ns, 'use');
+      u.setAttribute('href', '#person');
+      u.setAttribute('x', (i % 10) * 30 + 6);
+      u.setAttribute('y', Math.floor(i / 10) * 30 + 2);
+      u.setAttribute('width', 18);
+      u.setAttribute('height', 26);
+      u.setAttribute('fill', i >= 100 - red ? '#d2473c' : color);
+      svg.appendChild(u);
+    }
+  }
+  drawGrid('gridA', 9, '#9cc0e6');
+  drawGrid('gridB', 14, '#f2bf8c');
+</script>
+</body>
+</html>

@@ -1,8 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '@ax/shared';
 import { ADMIN_TOKEN_HEADER, readAdminToken, registerSettingsRoutes, tokenMatches } from './guard.js';
 import { SettingsStore } from './settings.js';
@@ -95,7 +95,8 @@ describe('설정 변경 보호 (라우트)', () => {
     it('토큰이 맞으면 200이고 저장된다', async () => {
       const res = await put({ [ADMIN_TOKEN_HEADER]: TOKEN });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual(next());
+      // 응답에 설정 파일 경고(결정 #53)가 붙는다. 저장에 성공했으므로 빈 목록
+      expect(res.json()).toEqual({ ...next(), settingsWarnings: [] });
       expect(store.get().targetWaitMin).toBe(15);
       expect(changed).toBe(1);
     });
@@ -114,7 +115,7 @@ describe('설정 변경 보호 (라우트)', () => {
     it('조회는 토큰 없이 200', async () => {
       const res = await app.inject({ method: 'GET', url: '/api/settings' });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual(DEFAULT_SETTINGS);
+      expect(res.json()).toEqual({ ...DEFAULT_SETTINGS, settingsWarnings: [] });
     });
     it('GET /api/meta → settingsProtected true, 설정 조회에는 보호 여부를 덧붙이지 않는다', async () => {
       const meta = await app.inject({ method: 'GET', url: '/api/meta' });
@@ -131,6 +132,34 @@ describe('설정 변경 보호 (라우트)', () => {
         (await app.inject({ method: 'GET', url: '/api/settings' })).body,
       ];
       for (const b of bodies) expect(b).not.toContain(TOKEN);
+    });
+  });
+
+  describe('설정 파일 경고 (결정 #53)', () => {
+    beforeEach(() => build(null));
+
+    it('읽은 파일에 범위 밖 · 모르는 항목이 있었으면 GET 응답 settingsWarnings에 항목 경로를 싣는다 (값은 싣지 않음)', async () => {
+      await writeFile(join(dir, 'settings.json'), JSON.stringify({ vocBadgeMin: 999, oldThing: 'secret-like' }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await store.load();
+      warn.mockRestore();
+      const res = await app.inject({ method: 'GET', url: '/api/settings' });
+      expect(res.json().settingsWarnings).toEqual(['vocBadgeMin', 'oldThing']);
+      expect(res.json().vocBadgeMin).toBe(DEFAULT_SETTINGS.vocBadgeMin);
+      expect(res.body).not.toContain('999');
+      expect(res.body).not.toContain('secret-like');
+    });
+
+    it('저장에 성공하면 경고가 비고, 요청에 settingsWarnings가 섞여 와도 파일에는 쓰지 않는다', async () => {
+      await writeFile(join(dir, 'settings.json'), JSON.stringify({ vocBadgeMin: 999 }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await store.load();
+      warn.mockRestore();
+      const res = await app.inject({ method: 'PUT', url: '/api/settings', payload: { ...next(), settingsWarnings: ['vocBadgeMin'] } });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().settingsWarnings).toEqual([]);
+      expect(JSON.parse(await readFile(join(dir, 'settings.json'), 'utf8'))).not.toHaveProperty('settingsWarnings');
+      expect((await app.inject({ method: 'GET', url: '/api/settings' })).json().settingsWarnings).toEqual([]);
     });
   });
 

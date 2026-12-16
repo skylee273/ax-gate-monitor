@@ -19,6 +19,26 @@
     {
       "dir": "4-onepack-split",
       "status": "completed"
+    },
+    {
+      "dir": "5-sim-settings",
+      "status": "completed"
+    },
+    {
+      "dir": "6-calc-fixes",
+      "status": "completed"
+    },
+    {
+      "dir": "7-sim-week",
+      "status": "completed"
+    },
+    {
+      "dir": "8-ux-motion",
+      "status": "completed"
+    },
+    {
+      "dir": "9-flow-analysis",
+      "status": "completed"
     }
   ]
 }

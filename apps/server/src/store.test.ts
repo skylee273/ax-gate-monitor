@@ -34,3 +34,36 @@ describe('BillStore.applyHeader — 인도장 고객번호', () => {
     expect(store.bills.get('B3')!.custNo).toBeNull();
   });
 });
+
+describe('BillStore.prune — 출국일이 지난 미인도 · 반입등록 빌 정리 (#6)', () => {
+  /** now = 2026-12-15 00:30 KST. 출국일(헤더 DPTR_DTTM의 KST 날짜)이 2026-12-14 이전인 05 · 06 빌만 지운다 */
+  const NOW = Date.parse('2026-12-15T00:30:00+09:00');
+  const hdr = (bill: string, dptr: string | null): SaleBillHeader => ({ ...header(bill, null), DPTR_DTTM: dptr });
+
+  it('어제 출국 05 · 06 빌은 지우고, 오늘 출국 · 헤더 없음 · 출국 시각 없음 · 진행 중 빌은 남긴다', () => {
+    const s = new BillStore();
+    s.apply(row('U_OLD', '2026121413000000', '02/31'));
+    s.apply(row('U_OLD', '2026121416000000', '05/31'));
+    s.applyHeader(hdr('U_OLD', '202612141500'));
+    s.apply(row('R_OLD', '2026121416000000', '05/31'));
+    s.apply(row('R_OLD', '2026121420000000', '06/51'));
+    s.applyHeader(hdr('R_OLD', '202612142359'));
+    s.apply(row('U_TODAY', '2026121423000000', '05/31'));
+    s.applyHeader(hdr('U_TODAY', '202612150000')); // 출국일 = 오늘(15일) → 남긴다
+    s.apply(row('U_NOHDR', '2026121410000000', '05/31')); // 헤더를 받지 못함 → 남긴다
+    s.apply(row('U_NODEP', '2026121410000000', '05/31'));
+    s.applyHeader(hdr('U_NODEP', null)); // 출국 시각 없음 → 남긴다
+    s.apply(row('L_OLD', '2026121410000000', '02/31'));
+    s.applyHeader(hdr('L_OLD', '202612141500')); // 진행 중(02) → 남긴다
+    s.prune(NOW);
+    expect([...s.bills.keys()].sort()).toEqual(['L_OLD', 'U_NODEP', 'U_NOHDR', 'U_TODAY']);
+  });
+
+  it('종료 빌(04 · 07 · 08)은 예전처럼 26시간이 지나야 지운다', () => {
+    const s = new BillStore();
+    s.apply(row('D_RECENT', '2026121410000000', '04/41')); // 14.5시간 전 → 남긴다
+    s.apply(row('D_OLD', '2026121322000000', '04/41')); // 26.5시간 전 → 지운다
+    s.prune(NOW);
+    expect([...s.bills.keys()]).toEqual(['D_RECENT']);
+  });
+});

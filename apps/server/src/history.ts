@@ -6,21 +6,35 @@
  */
 import { appendFile, mkdir, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { formatDbTime, kstDayStart, type ClusterId, type GateCode, type Level, type OnePackAnalysis } from '@ax/shared';
+import { formatDbTime, kstDayStart, type ClusterId, type FlowLinkCount, type GateCode, type Level, type OnePackAnalysis } from '@ax/shared';
 
 export type HistoryRecord =
   /** 구간별 현황 요약 (10분마다) */
   | { kind: 'clusters'; t: number; items: { id: ClusterId; count: number; avgDwellMin: number; ratio: number; level: Level; voc1h: number }[] }
-  /** t 시점에 낸 예측 (추정값) */
-  | { kind: 'forecast'; t: number; gate: GateCode; bucketStart: number; arrivals: number; pickups: number; waitMin: number; requiredCounters: number; counters: number }
+  /**
+   * t 시점에 낸 예측 (추정값). targetWaitMin은 그때의 목표 대기(분, Settings) — 정확도의 정체 판정은 이 값으로 한다 (결정 #50).
+   * 이 필드가 생기기 전의 옛 기록에는 없다 (읽을 때 지금 설정으로 본다)
+   */
+  | { kind: 'forecast'; t: number; gate: GateCode; bucketStart: number; arrivals: number; pickups: number; waitMin: number; requiredCounters: number; counters: number; targetWaitMin?: number }
   /** 구간이 끝난 뒤의 실제 값 */
   | { kind: 'actual'; t: number; gate: GateCode; bucketStart: number; arrivals: number; delivered: number; avgWaitMin: number | null }
   /** 새로 만들어진 인사이트의 머리 문장 */
   | { kind: 'insight'; t: number; headline: string; source: string }
   /** 원패킹 분석 집계 (10분마다, 그 시각의 오늘 출국분). 집계 수치뿐이다 — 고객 단위 자료(고객번호 · 묶음 키 · 빌번호)는 쓰지 않는다 */
-  | { kind: 'onepack'; t: number; analysis: OnePackAnalysis };
+  | { kind: 'onepack'; t: number; analysis: OnePackAnalysis }
+  /**
+   * 시뮬레이터(더미 데이터) 설정 적용. t는 적용 직후의 시뮬레이터 시각, generation은 적용 뒤 세대,
+   * changes는 "판매량 배율 1 → 1.5" 같은 변경 문장(describeSimChanges)이다. 설정 값뿐이다 — 개인정보 없음.
+   * 화면 · 원패킹 · 예측 정확도 읽기는 이 종류를 쓰지 않는다 (정확도는 적용 전후 기록이 섞일 수 있다)
+   */
+  | { kind: 'sim-change'; t: number; generation: number; changes: string[] }
+  /**
+   * 한 시간(KST) 동안의 구간 이동 건수 (흐름 분석). t는 그 시의 시작 시각, hour는 KST 시(0~23).
+   * 시가 끝날 때(또는 날이 바뀔 때) 1건 쓴다. 건수 · 판매형태별 · 인도장별 건수뿐이다 — 빌번호 · 고객번호는 쓰지 않는다
+   */
+  | { kind: 'flows'; t: number; hour: number; links: FlowLinkCount[] };
 
-const KINDS: ReadonlySet<string> = new Set<HistoryRecord['kind']>(['clusters', 'forecast', 'actual', 'insight', 'onepack']);
+const KINDS: ReadonlySet<string> = new Set<HistoryRecord['kind']>(['clusters', 'forecast', 'actual', 'insight', 'onepack', 'sim-change', 'flows']);
 const FILE_RE = /^(\d{8})\.jsonl$/;
 const DAY_MS = 24 * 3600_000;
 

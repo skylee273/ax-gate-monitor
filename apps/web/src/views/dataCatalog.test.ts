@@ -28,6 +28,15 @@ describe('받는 자료 목록이 기준 문서와 맞는가', () => {
     for (const a of SERVER_APIS) expect(src, a.path).toContain(`'${a.path}'`);
   });
 
+  it('흐름 분석 API 4개(/api/flow/*)가 있고, 연결망은 추정 · 인과 아님, 흐름도는 건수만임을 적는다', () => {
+    const flow = SERVER_APIS.filter((a) => a.path.startsWith('/api/flow/'));
+    expect(flow.map((a) => a.path)).toEqual(['/api/flow/days', '/api/flow/timeline', '/api/flow/sankey', '/api/flow/network']);
+    const net = flow.find((a) => a.path === '/api/flow/network')!.detail;
+    expect(net).toContain('추정');
+    expect(net).toContain('인과가 아님');
+    expect(flow.find((a) => a.path === '/api/flow/sankey')!.detail).toContain('빌번호 · 고객번호는 없음');
+  });
+
   it('관계와 API가 가리키는 테이블 · 컬럼이 목록에 있다', () => {
     for (const r of RELATIONS) {
       const from = tableById(r.from);
@@ -44,6 +53,13 @@ describe('받는 자료 목록이 기준 문서와 맞는가', () => {
     expect(TABLES.filter((t) => t.status === 'received').map((t) => t.id).sort()).toEqual(['B00101H', 'IFWM01L']);
     for (const t of TABLES.filter((x) => x.status === 'requested')) expect(t.columns).toEqual([]);
     for (const a of GATEWAY_APIS) expect(!!a.assumed, a.path).toBe(tableById(a.table!)!.status !== 'received');
+  });
+
+  it('운항정보 주기 · 설정 API 설명이 실제와 같다 (결정 #55)', () => {
+    // 서버 engine.ts: FLIGHTS_TODAY_MS 5분, FLIGHTS_TOMORROW_MS 30분
+    expect(GATEWAY_APIS.find((a) => a.path === '/v1/flights')!.detail).toContain('당일분 5분 · 다음 날분 30분마다 재조회');
+    const get = SERVER_APIS.find((a) => a.method === 'GET' && a.path === '/api/settings')!.detail;
+    for (const w of ['SLA', '판정 경계', 'VOC 기준', '출국 임박', '인도장 창구', '목표 대기', '선행시간', '원패킹']) expect(get, w).toContain(w);
   });
 
   it('격자 위치가 겹치지 않는다', () => {

@@ -40,8 +40,15 @@ export function extractKeywords(text: string): string[] {
   return KEYWORDS.filter(([, re]) => re.test(text)).map(([k]) => k);
 }
 
+/**
+ * 연결 방식 (서버 안에서만 쓴다. 화면 피드에는 싣지 않는다): bill 빌번호 · flight 편명 투표 · text 본문 단서 · none 연결 못 함.
+ * VocItem.matchedBy는 flight와 text를 모두 inferred로 묶으므로, 상관 r(결정 #21)처럼 둘을 나눠야 할 때 이 값을 쓴다
+ */
+export type VocLinkedBy = 'bill' | 'flight' | 'text' | 'none';
+
 export interface MappedVoc extends VocItem {
   t: number;
+  linkedBy: VocLinkedBy;
 }
 
 export function mapVoc(row: VocRow, store: BillStore, clusterRatio: (id: ClusterId) => number): MappedVoc {
@@ -57,7 +64,7 @@ export function mapVoc(row: VocRow, store: BillStore, clusterRatio: (id: Cluster
   if (row.BILL_NO) {
     const b = store.bills.get(row.BILL_NO);
     const seg = b ? segmentAt(b, t) ?? b.segments[b.segments.length - 1] : null;
-    if (seg?.cluster) return { ...base, clusterId: seg.cluster, matchedBy: 'bill', confidence: 1 };
+    if (seg?.cluster) return { ...base, clusterId: seg.cluster, matchedBy: 'bill', linkedBy: 'bill', confidence: 1 };
   }
 
   // 2) 편명
@@ -75,7 +82,7 @@ export function mapVoc(row: VocRow, store: BillStore, clusterRatio: (id: Cluster
       const score = n * (c.startsWith('g') ? 1 : 2);
       if (score > bestScore) { best = c; bestScore = score; }
     }
-    if (best) return { ...base, clusterId: best, matchedBy: 'inferred', confidence: Math.min(0.85, 0.5 + (votes.get(best)! / total) * 0.35) };
+    if (best) return { ...base, clusterId: best, matchedBy: 'inferred', linkedBy: 'flight', confidence: Math.min(0.85, 0.5 + (votes.get(best)! / total) * 0.35) };
   }
 
   // 3) 본문
@@ -84,15 +91,15 @@ export function mapVoc(row: VocRow, store: BillStore, clusterRatio: (id: Cluster
   if (transportWords) {
     const options: ClusterId[] = gate === 'gT2' ? ['t2g2'] : gate === 'gT1W' ? ['s2g'] : gate ? ['t2g1', 's2g'] : ['t2g1', 't2g2', 's2g'];
     const best = options.reduce((a, c) => (clusterRatio(c) > clusterRatio(a) ? c : a), options[0]);
-    return { ...base, clusterId: best, matchedBy: 'inferred', confidence: gate ? (options.length === 1 ? 0.7 : 0.55) : 0.4 };
+    return { ...base, clusterId: best, matchedBy: 'inferred', linkedBy: 'text', confidence: gate ? (options.length === 1 ? 0.7 : 0.55) : 0.4 };
   }
   if (keywords.includes('출고 지연') || keywords.includes('배송 상태 조회')) {
-    return { ...base, clusterId: 'tcenter', matchedBy: 'inferred', confidence: 0.45 };
+    return { ...base, clusterId: 'tcenter', matchedBy: 'inferred', linkedBy: 'text', confidence: 0.45 };
   }
   if (gate && (keywords.includes('대기 줄') || keywords.includes('번호표') || keywords.includes('탑승 임박'))) {
-    return { ...base, clusterId: gate, matchedBy: 'inferred', confidence: 0.75 };
+    return { ...base, clusterId: gate, matchedBy: 'inferred', linkedBy: 'text', confidence: 0.75 };
   }
-  if (gate) return { ...base, clusterId: gate, matchedBy: 'inferred', confidence: 0.6 };
-  if (keywords.includes('결제 대기')) return { ...base, clusterId: 'shop', matchedBy: 'inferred', confidence: 0.5 };
-  return { ...base, clusterId: null, matchedBy: 'none', confidence: 0 };
+  if (gate) return { ...base, clusterId: gate, matchedBy: 'inferred', linkedBy: 'text', confidence: 0.6 };
+  if (keywords.includes('결제 대기')) return { ...base, clusterId: 'shop', matchedBy: 'inferred', linkedBy: 'text', confidence: 0.5 };
+  return { ...base, clusterId: null, matchedBy: 'none', linkedBy: 'none', confidence: 0 };
 }

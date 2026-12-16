@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDbTime, type B00101HRow, type SaleBillHeader } from '@ax/shared';
+import { parseDbTime, type B00101HRow, type FlightRow, type SaleBillHeader } from '@ax/shared';
 import { BillStore } from '../store.js';
 import { batchesOf, groupCustomers, splitInfo, type CustomerBill, type CustomerGroup } from './split.js';
 
@@ -9,7 +9,7 @@ const bill = (billNo: string, receivedAt: string | null, deliveredAt: string | n
   billNo, receivedAt: receivedAt ? at(receivedAt) : null, deliveredAt: deliveredAt ? at(deliveredAt) : null, undelivered,
 });
 const group = (bills: CustomerBill[]): CustomerGroup => ({
-  key: 'T1E|20261215|A0024', gate: 'T1E', custNo: 'A0024', depAt: at('20261215090000'), bills,
+  key: 'T1E|20261215|A0024', gate: 'T1E', custNo: 'A0024', depAt: at('20261215090000'), departAt: at('20261215090000'), canceledBills: 0, bills,
 });
 
 describe('batchesOf — 접수일시(분)별 묶기', () => {
@@ -224,5 +224,89 @@ describe('groupCustomers — 스토어의 빌에서 고객 묶음 만들기', ()
     store.bills.get('B1')!.segments = [];
     const { groups } = groupCustomers(store.bills.values());
     expect(groups[0].bills).toEqual([{ billNo: 'B1', receivedAt: null, deliveredAt: null, undelivered: false }]);
+  });
+});
+
+const flight = (no: string, schd: string, estm: string | null, over: Partial<FlightRow> = {}): FlightRow => ({
+  FLGT_NO: no, DPTR_DT: schd.slice(0, 8), SCHD_DPTR_DTTM: schd, ESTM_DPTR_DTTM: estm, TMNL_CD: 'T1', BRDG_GATE_NO: null,
+  FLGT_STAT_CD: estm ? 'DLY' : 'SCH', DEST_NM: null, ...over,
+});
+
+describe('groupCustomers — 출국 판정 시각 (결정 #44)', () => {
+  it('운항 정보가 있으면 변경 출발(ESTM), 없으면 계획 출발(SCHD). 키의 출국일은 헤더 그대로', () => {
+    const store = new BillStore();
+    feed(store, 'B1', [['20261214100000', '02/31']]);
+    feed(store, 'C1', [['20261214100000', '02/31']]);
+    store.applyHeader(header('B1', 'A0001')); // KE081, 헤더 12-15 09:00
+    store.applyHeader(header('C1', 'A0002', { FLGT_NO: 'OZ202' }));
+    // KE081: 계획 09:00 → 변경 12-16 01:30 (자정을 넘겨 지연). OZ202: 계획 08:40, 변경 없음
+    const flights = [flight('KE081', '202612150900', '202612160130'), flight('OZ202', '202612150840', null)];
+    const { groups } = groupCustomers(store.bills.values(), flights);
+    expect(groups.map((g) => [g.key, g.depAt, g.departAt])).toEqual([
+      ['T1E|20261215|A0001', at('20261215090000'), at('20261216013000')],
+      ['T1E|20261215|A0002', at('20261215090000'), at('20261215084000')],
+    ]);
+    expect(splitInfo(groups[0]).departAt).toBe(at('20261216013000'));
+  });
+
+  it('운항 정보가 없거나 편이 없으면 헤더 DPTR_DTTM. 같은 편명이 여러 날이면 계획 출발이 헤더와 가장 가까운 편', () => {
+    const store = new BillStore();
+    feed(store, 'B1', [['20261214100000', '02/31']]);
+    store.applyHeader(header('B1', 'A0001'));
+    expect(groupCustomers(store.bills.values()).groups[0].departAt).toBe(at('20261215090000'));
+    expect(groupCustomers(store.bills.values(), [flight('ZZ999', '202612151000', null)]).groups[0].departAt).toBe(at('20261215090000'));
+    // 12-14 09:00 편(헤더와 24시간 차이)과 12-15 09:00 편(0분 차이) → 12-15 편의 변경 출발 10:10
+    const twoDays = [flight('KE081', '202612140900', '202612141500'), flight('KE081', '202612150900', '202612151010')];
+    expect(groupCustomers(store.bills.values(), twoDays).groups[0].departAt).toBe(at('20261215101000'));
+  });
+
+  it('묶음의 출국 판정 시각은 첫 빌의 편으로 정한다', () => {
+    const store = new BillStore();
+    feed(store, 'B1', [['20261214100000', '02/31']]);
+    feed(store, 'B2', [['20261214100000', '02/31']]);
+    store.applyHeader(header('B1', 'A0001'));
+    store.applyHeader(header('B2', 'A0001', { FLGT_NO: 'OZ202' }));
+    const flights = [flight('KE081', '202612150900', '202612151100'), flight('OZ202', '202612150900', '202612151300')];
+    expect(groupCustomers(store.bills.values(), flights).groups[0].departAt).toBe(at('20261215110000'));
+  });
+});
+
+describe('groupCustomers — 판매취소 빌 수 (결정 #41)', () => {
+  it('취소 빌은 묶음 키(출국일)별로 세고, 남은 빌이 있는 묶음에는 canceledBills로 붙인다', () => {
+    const store = new BillStore();
+    // A0001: 3건 중 1건 취소 (일부 취소). A0002: 2건 모두 취소 (묶음 없음). B9: 12-16 출국 취소. N1: 출국 시각 모름 취소
+    feed(store, 'X1', [['20261214093000', '08/00']]); // 살아 있는 빌보다 먼저 들어와도 붙는다
+    feed(store, 'B1', [['20261214100000', '02/31']]);
+    feed(store, 'B2', [['20261214100000', '02/31']]);
+    feed(store, 'Y1', [['20261214093000', '08/00']]);
+    feed(store, 'Y2', [['20261214093000', '08/00']]);
+    feed(store, 'B9', [['20261214093000', '08/00']]);
+    feed(store, 'N1', [['20261214093000', '08/00']]);
+    for (const b of ['X1', 'B1', 'B2']) store.applyHeader(header(b, 'A0001'));
+    for (const b of ['Y1', 'Y2']) store.applyHeader(header(b, 'A0002'));
+    store.applyHeader(header('B9', 'A0003', { DPTR_DTTM: '202612161000' }));
+    store.applyHeader(header('N1', 'A0004', { DPTR_DTTM: null }));
+    const { groups, canceled, canceledByDate } = groupCustomers(store.bills.values());
+    expect(canceled).toBe(5);
+    // 출국일별: 12-15 → X1 · Y1 · Y2 = 3, 12-16 → B9 = 1. 출국 시각을 모르는 N1은 날짜로 나눌 수 없어 빠진다
+    expect(Object.fromEntries(canceledByDate)).toEqual({ '20261215': 3, '20261216': 1 });
+    expect(groups.map((g) => [g.key, g.bills.length, g.canceledBills])).toEqual([['T1E|20261215|A0001', 2, 1]]);
+    expect(splitInfo(groups[0])).toMatchObject({ billCount: 2, canceledBills: 1, complete: true });
+  });
+});
+
+describe('스토어 정리(BillStore.prune)와 원패킹 분석', () => {
+  it('출국일 당일에는 미인도(05) 빌이 지워지지 않아 오늘 분석의 미인도 수가 줄지 않는다. 다음 날 정리되면 지난 날짜는 이력 기록을 쓴다', () => {
+    const store = new BillStore();
+    feed(store, 'B1', [['20261215080000', '02/31'], ['20261215100000', '05/31']]); // 09:00 출국 뒤 미인도
+    feed(store, 'B2', [['20261215080000', '02/31'], ['20261215083000', '04/41']]);
+    for (const b of ['B1', 'B2']) store.applyHeader(header(b, 'A0001'));
+    store.prune(at('20261215235900')); // 출국일 당일 23:59
+    const sameDay = groupCustomers(store.bills.values()).groups.map(splitInfo);
+    expect(sameDay).toHaveLength(1);
+    expect(sameDay[0]).toMatchObject({ billCount: 2, undelivered: true });
+    // 다음 날 0시가 지나면 05 빌은 지워진다 (결정 #6) — 그래서 지난 날짜는 스토어로 다시 계산하지 않는다
+    store.prune(at('20261216000100'));
+    expect(groupCustomers(store.bills.values()).groups.map(splitInfo)[0]).toMatchObject({ billCount: 1, undelivered: false });
   });
 });

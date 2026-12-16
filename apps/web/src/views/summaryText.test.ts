@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AccuracySummary, DailySummary } from '@ax/shared';
-import { bandBars, bandNow, durationText, gapText, pickDay, summaryAccuracyText, summaryRows, worstText } from './summaryText';
+import { bandBars, bandNow, durationText, gapText, pickDay, summaryAccuracyText, summaryRows, vocMissingCell, vocMissingNote, worstNoteText, worstText } from './summaryText';
 
 const iso = (hm: string, day = '2026-12-13') => `${day}T${hm}:00+09:00`;
 type Row = DailySummary['clusters'][number];
-const row = (id: Row['id'], jamMin: number, warnMin = 0): Row => ({ id, name: id, warnMin, jamMin, worst: null, jamSpans: [], vocTotal: 0 });
+const row = (id: Row['id'], jamMin: number, warnMin = 0): Row => ({ id, name: id, warnMin, jamMin, worst: null, worstNote: 'no-dwell', jamSpans: [], vocTotal: 0, vocMissingHours: 0 });
 
 describe('durationText', () => {
   it('분을 "N시간 M분"으로 옮긴다 (60분 미만은 분만, 딱 떨어지면 시간만)', () => {
@@ -42,31 +42,70 @@ describe('worstText', () => {
   });
 });
 
-describe('gapText', () => {
-  it('기록이 빈 시간을 알리되 원인(서버 꺼짐 · 수집 멈춤)은 단정하지 않는다', () => {
-    const t = gapText(42)!;
-    expect(t).toContain('이 날은 기록이 42분 비어 있습니다');
+describe('gapText (결정 #51: 06시부터, 끝은 오늘이면 지금 · 지난 날짜면 24시)', () => {
+  // 기대값 변경: 예전 공백은 첫 기록과 마지막 기록 사이만 셌다. 이제 서버 gapMin이 06시부터 끝까지를 세므로 문장에 그 범위를 적는다
+  it('지난 날짜: 06시부터 24시까지 중 빈 시간. 원인(서버 꺼짐 · 수집 멈춤)은 단정하지 않는다', () => {
+    const t = gapText(42, false)!;
+    expect(t).toBe('06시부터 24시까지 중 기록이 42분 비어 있습니다 (첫 기록 전 · 마지막 기록 뒤 포함). 그 시간의 주의 · 정체 · VOC는 아래 수치에 들어 있지 않습니다.');
     expect(t).not.toMatch(/서버가 꺼|수집이 멈/);
     // 230분 = 3시간 50분
-    expect(gapText(230)).toContain('기록이 3시간 50분 비어 있습니다');
+    expect(gapText(230, false)).toContain('기록이 3시간 50분 비어 있습니다');
+    // 기록이 하나도 없는 지난 날: 06~24시 = 1080분 = 18시간
+    expect(gapText(1080, false)).toContain('06시부터 24시까지 중 기록이 18시간 비어 있습니다');
+  });
+
+  it('오늘: 06시부터 지금까지 중 빈 시간', () => {
+    // 서버가 준 660분 = 11 × 60 → '11시간'으로 옮기기만 한다
+    expect(gapText(660, true)).toMatch(/^06시부터 지금까지 중 기록이 11시간 비어 있습니다/);
   });
 
   it('빈 시간이 없으면 안내도 없다', () => {
-    expect(gapText(0)).toBeNull();
+    expect(gapText(0, false)).toBeNull();
+    expect(gapText(0, true)).toBeNull();
+  });
+});
+
+describe('worstNoteText (결정 #48: 기록 없음 · 체류 빌 없음 구분)', () => {
+  it('worst가 없는 이유를 적는다', () => {
+    expect(worstNoteText('no-record')).toBe('기록 없음');
+    expect(worstNoteText('no-dwell')).toBe('체류 빌 없음');
+    expect(worstNoteText(null)).toBe('–');
+  });
+});
+
+describe('VOC 빠진 시간 (결정 #49)', () => {
+  it('구간 칸: 표본이 빠진 시가 있으면 "N시간 표본 빠짐", 없으면 null', () => {
+    expect(vocMissingCell(3)).toBe('3시간 표본 빠짐');
+    expect(vocMissingCell(0)).toBeNull();
+  });
+  it('합계 안내: 06시부터 구간 기록이 하나도 없던 시 수', () => {
+    expect(vocMissingNote(5, false)).toBe('06시부터 24시까지 중 5시간은 기록이 없어 그 시간의 VOC가 합계에 빠져 있습니다 (0건이 아니라 알 수 없음).');
+    expect(vocMissingNote(2, true)).toBe('06시부터 지금까지 중 2시간은 기록이 없어 그 시간의 VOC가 합계에 빠져 있습니다 (0건이 아니라 알 수 없음).');
+    expect(vocMissingNote(0, false)).toBeNull();
   });
 });
 
 describe('summaryAccuracyText', () => {
   const acc = (over: Partial<AccuracySummary> = {}): AccuracySummary => ({
-    n: 184, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75, from: iso('00:00'), to: iso('23:59'), ...over,
+    n: 184, nH1: 184, nH2: 180, minBuckets: 6, arrivalsWape: { h1: 0.12, h2: 0.19 }, jamPrecision: 6 / 7, jamRecall: 0.75,
+    actualProxy: 'goods-dwell', targetFromSettings: false, from: iso('00:00'), to: iso('23:59'), spanFrom: iso('00:00'), spanTo: iso('23:30'), ...over,
   });
 
-  it('서버 값을 그대로 옮기고 비교 구간 수를 함께 적는다', () => {
-    // 6 ÷ 7 = 0.857 → 86%
-    expect(summaryAccuracyText(acc())).toEqual({
-      text: '1시간 전 예측 오차 12% (도착 건수) · 정체 예고의 86% 적중 · 목표 대기를 넘은 구간의 75%를 미리 예고',
-      basis: '인도장 × 30분 구간 184개 비교',
+  // 결정 #25 · #27 · #28: 인도장 예측 화면의 정확도 한 줄과 같은 기준 — 오차 옆에 표본(nH1), 정체 기준은 목표 × 2, 실제 값은 대용값, 기간은 실제 비교 구간
+  it('서버 값을 그대로 옮기고 표본 · 실제 비교 기간 · 실제 값의 뜻을 함께 적는다', () => {
+    // 6 ÷ 7 = 0.857 → 86%. 오차 표본은 nH1 180개 (n 184와 구별). 실제 비교 00:00~23:30
+    expect(summaryAccuracyText(acc({ nH1: 180 }))).toEqual({
+      text: '1시간 전 예측 오차 12% (도착 건수 · 구간 180개) · 정체 예고의 86% 적중 · 정체(목표 대기 2배 초과) 구간의 75%를 미리 예고',
+      basis: '00:00~23:30 인도장 × 30분 구간 184개 비교 · 실제 = 물건이 인도장에 머문 시간, 대용값',
     });
+  });
+
+  it('하루 끝(다음 날 0시)에 끝나면 24:00으로 적는다', () => {
+    expect(summaryAccuracyText(acc({ spanFrom: iso('06:00'), spanTo: iso('00:00', '2026-12-14') })).basis).toMatch(/^06:00~24:00 /);
+  });
+
+  it('옛 기록을 지금 목표로 판정했으면 근거에 붙인다 (결정 #50)', () => {
+    expect(summaryAccuracyText(acc({ targetFromSettings: true })).basis).toMatch(/ · 옛 기록은 지금 목표로 판정$/);
   });
 
   it('비교한 구간이 없으면(null) 0%가 아니라 기록 없음으로 적는다', () => {
@@ -75,10 +114,17 @@ describe('summaryAccuracyText', () => {
     expect(t.basis).toBeNull();
   });
 
-  it('낼 수 없는 부분은 0%가 아니라 그 사실을 적는다', () => {
-    const t = summaryAccuracyText(acc({ n: 3, arrivalsWape: { h1: null, h2: null }, jamPrecision: null, jamRecall: null }));
-    expect(t.text).toBe('1시간 전 예측 오차를 낼 수 없음 · 정체 예고 없음 · 목표 대기를 넘은 구간 없음');
-    expect(t.basis).toBe('인도장 × 30분 구간 3개 비교');
+  it('비교 구간이 최소보다 적으면 비율 대신 "비교 구간 부족" (결정 #58)', () => {
+    // 이전 기대값은 비율마다 "낼 수 없음"을 적었다. step 3부터 서버가 n < minBuckets면 비율을 null로 보내므로 그 이유를 한 번에 적는다
+    const t = summaryAccuracyText(acc({ n: 3, nH1: 3, nH2: 0, arrivalsWape: { h1: null, h2: null }, jamPrecision: null, jamRecall: null }));
+    expect(t.text).toBe('비교 구간 부족 (구간 3개, 최소 6개) — 오차 · 적중 비율을 내지 않습니다');
+    expect(t.basis).toBe('00:00~23:30 인도장 × 30분 구간 3개 비교 · 실제 = 물건이 인도장에 머문 시간, 대용값');
+    expect(t.text).not.toContain('0%');
+  });
+
+  it('구간이 충분해도 낼 수 없는 부분은 0%가 아니라 그 사실을 적는다', () => {
+    const t = summaryAccuracyText(acc({ nH1: 0, arrivalsWape: { h1: null, h2: 0.2 }, jamPrecision: null, jamRecall: null }));
+    expect(t.text).toBe('1시간 전 예측 오차를 낼 수 없음 (구간 0개) · 정체 예고 없음 · 정체(목표 대기 2배 초과) 구간 없음');
     expect(t.text).not.toContain('0%');
   });
 });

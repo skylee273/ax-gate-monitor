@@ -6,7 +6,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
-import { ADMIN_TOKEN_HEADER, ADMIN_TOKEN_REQUIRED, type ServerMeta, type Settings } from '@ax/shared';
+import { ADMIN_TOKEN_HEADER, ADMIN_TOKEN_REQUIRED, type ServerMeta, type Settings, type SettingsResponse } from '@ax/shared';
 
 export const ADMIN_TOKEN_ENV = 'SETTINGS_ADMIN_TOKEN';
 export { ADMIN_TOKEN_HEADER };
@@ -27,7 +27,8 @@ export function tokenMatches(expected: string, given: unknown): boolean {
 }
 
 export interface SettingsRouteDeps {
-  settings: { get(): Settings; save(next: unknown): Promise<Settings> };
+  /** warnings: 읽은 설정 파일에서 기본값으로 바꾸거나 버린 항목 경로 (결정 #53) */
+  settings: { get(): Settings; save(next: unknown): Promise<Settings>; warnings(): string[] };
   engine: { onSettingsChanged(): void; refreshInsight(): Promise<unknown> };
   /** null이면 누구나 변경할 수 있다 */
   adminToken: string | null;
@@ -43,12 +44,13 @@ export function registerSettingsRoutes(app: FastifyInstance, { settings, engine,
   /** 설정 변경이 토큰으로 보호되는가 (토큰 값은 내보내지 않는다) */
   app.get('/api/meta', async (): Promise<ServerMeta> => ({ settingsProtected: adminToken !== null }));
 
-  app.get('/api/settings', async () => settings.get());
+  /** 설정 + 설정 파일 경고(항목 경로만, 결정 #53) */
+  app.get('/api/settings', async (): Promise<SettingsResponse> => ({ ...settings.get(), settingsWarnings: settings.warnings() }));
   app.put('/api/settings', { preHandler: guard }, async (req, reply) => {
     try {
       const saved = await settings.save(req.body);
       engine.onSettingsChanged();
-      return saved;
+      return { ...saved, settingsWarnings: settings.warnings() } satisfies SettingsResponse;
     } catch (e) {
       if (e instanceof ZodError) return reply.status(400).send({ message: e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(', ') });
       throw e;

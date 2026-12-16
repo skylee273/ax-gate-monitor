@@ -2,12 +2,13 @@
  * 원패킹 분석 라우트 (별도 분석 화면용).
  *
  * - 오늘(시뮬레이터 · Gateway 시각의 KST 날짜)은 엔진의 현재 계산, 지난 날짜는 이력의 그날 마지막 `onepack` 기록을 쓴다.
+ *   지난 날짜의 계산 조건(minSample · mergeMinPerBill)과 계산 시각(computedAt)은 기록 당시 값이다 (결정 #40 · #45).
  * - 나가는 것은 집계(`OnePackAnalysis`)와 거기서 뽑은 수치뿐이다. 고객번호 · 묶음 키 · 빌번호는 이력에도 응답에도 없다.
  * - 합치기 작업량은 추정값이다 (`workload.estimated`). 비율은 반올림하지 않은 값이다 (화면이 표시할 때 자른다).
  * - 이력 읽기 · 현재 시각 · 현재 계산은 주입받는다.
  */
 import type { FastifyInstance } from 'fastify';
-import { formatDbTime, parseDbTime, type OnePackAnalysis, type OnePackRangeRow } from '@ax/shared';
+import { formatDbTime, parseDbTime, toIsoKst, type OnePackAnalysis, type OnePackRangeRow } from '@ax/shared';
 import type { HistoryRecord } from '../history.js';
 import { isHistoryDay } from '../summary.js';
 
@@ -39,13 +40,34 @@ function usable(r: HistoryRecord): r is Extract<HistoryRecord, { kind: 'onepack'
 }
 
 /**
+ * 옛 기록(결정 #40 · #41 · #43 · #45 · #46 이전 형식)에 없는 필드를 채운다. 있는 값은 그대로 둔다 (기록 당시 값).
+ * - computedAt: 기록 시각 `t` (ISO KST)
+ * - mergeMinPerBill: 기록의 workload.minPerBill (그때 쓴 값). minSample은 남아 있지 않아 null
+ * - 그 밖의 새 집계(취소 · 일부만 도착 · 전날 접수 시간대)는 그때 계산하지 않았으므로 null
+ */
+export function withRecordDefaults(a: OnePackAnalysis, t: number): OnePackAnalysis {
+  const raw = a as Partial<OnePackAnalysis> & Pick<OnePackAnalysis, 'occurrence' | 'workload'>;
+  return {
+    ...a,
+    computedAt: raw.computedAt ?? toIsoKst(t),
+    minSample: raw.minSample ?? null,
+    mergeMinPerBill: raw.mergeMinPerBill ?? a.workload.minPerBill,
+    canceledBills: raw.canceledBills ?? null,
+    partlyCanceledCustomers: raw.partlyCanceledCustomers ?? null,
+    partial: raw.partial ?? null,
+    noneReceived: raw.noneReceived ?? null,
+    occurrence: { ...a.occurrence, byHourPrevDay: raw.occurrence.byHourPrevDay ?? null },
+  };
+}
+
+/**
  * 날짜(분석의 출국일)별 마지막 기록. 기록은 쓴 시각의 "오늘" 출국분이므로 기록 시각의 날짜와 분석 날짜가 같은 것만 쓴다.
- * 같은 날짜에 여러 건이면 시각이 가장 늦은 것 (같은 시각이면 뒤에 쓴 것).
+ * 같은 날짜에 여러 건이면 시각이 가장 늦은 것 (같은 시각이면 뒤에 쓴 것). 옛 형식 기록은 withRecordDefaults로 새 필드를 채운다.
  */
 export function lastOnePackByDay(records: HistoryRecord[]): Map<string, OnePackAnalysis> {
   const out = new Map<string, OnePackAnalysis>();
   for (const r of [...records].sort((a, b) => a.t - b.t)) {
-    if (usable(r) && formatDbTime(r.t, 8) === r.analysis.date) out.set(r.analysis.date, r.analysis);
+    if (usable(r) && formatDbTime(r.t, 8) === r.analysis.date) out.set(r.analysis.date, withRecordDefaults(r.analysis, r.t));
   }
   return out;
 }

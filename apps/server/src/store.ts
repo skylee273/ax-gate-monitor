@@ -3,7 +3,7 @@
  * 체류시간 = 현재 시각 - 현재 구간 진입 시각.
  */
 import {
-  clusterOf, GATES, inferSaleType, parseDbTime, PROCESS_STATE_BY_ID, sequenceResolver, stageOf,
+  clusterOf, GATES, inferSaleType, kstDayStart, parseDbTime, PROCESS_STATE_BY_ID, sequenceResolver, stageOf,
   type B00101HRow, type ClusterId, type GateCode, type ProcessStateDef, type ProcessStateResolver, type SaleBillHeader, type SaleType, type Stage,
 } from '@ax/shared';
 
@@ -38,6 +38,8 @@ export interface BillState {
 export type TransitionListener = (b: BillState, seg: Segment, prev: Segment | null) => void;
 
 const FINAL_BILLS = new Set(['04', '07', '08']);
+/** 미인도(05) · 반입등록(06): 종료가 아니지만 출국일이 지나면 저장소에서 정리한다 */
+const STALE_IF_DEPARTED = new Set(['05', '06']);
 
 export class BillStore {
   readonly bills = new Map<string, BillState>();
@@ -111,11 +113,19 @@ export class BillStore {
     return out;
   }
 
-  /** 하루 이상 지난 종료 빌 정리 */
+  /**
+   * 정리:
+   * - 하루 이상 지난 종료 빌(04 · 07 · 08)
+   * - 출국일(헤더 DPTR_DTTM의 KST 날짜)이 now의 KST 날짜보다 앞선 미인도(05) · 반입등록(06) 빌 (결정 #6).
+   *   헤더를 받지 못했거나 출국 시각이 없으면 지우지 않는다
+   */
   prune(now: number, keepMs = 26 * 3600_000) {
+    const today = kstDayStart(now);
     for (const [k, b] of this.bills) {
       const last = b.segments[b.segments.length - 1];
-      if (last && FINAL_BILLS.has(last.bill) && now - last.start > keepMs) this.bills.delete(k);
+      if (!last) continue;
+      if (FINAL_BILLS.has(last.bill) && now - last.start > keepMs) this.bills.delete(k);
+      else if (STALE_IF_DEPARTED.has(last.bill) && b.headerFetched && b.dep !== null && kstDayStart(b.dep) < today) this.bills.delete(k);
     }
   }
 }

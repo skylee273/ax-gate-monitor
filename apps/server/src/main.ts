@@ -7,7 +7,7 @@
  *   GATEWAY_BASE_URL=http://localhost:4100
  *   GATEWAY_AUTH_HEADER="Authorization: Bearer ..."
  *   POLL_INTERVAL_SEC=60               Gateway 증분 조회 주기 (1분 지연 허용 합의)
- *   BACKFILL_FROM=YYYYMMDDHH24MISSFF   최초 백필 시작 (기본: 오늘 06:00)
+ *   BACKFILL_FROM=YYYYMMDDHH24MISSFF   최초 백필 시작 (기본: 오늘 06:00 — mock 모드는 시뮬레이터 날짜(/_sim/info) 06:00)
  *   INSIGHT_MODE=auto | llm | rule     auto: AI 우선, 실패 시 규칙 기반
  *   INSIGHT_MODEL=claude-opus-5-5
  *   INSIGHT_EFFORT=high
@@ -15,7 +15,7 @@
  *   AI_SEND_VOC_TEXT=true | false      false면 VOC 본문을 AI로 보내지 않음 (true여도 개인정보는 가린 뒤 전송)
  *   HISTORY_DIR=apps/server/data/history   이력(JSONL) 저장 폴더
  *   HISTORY_KEEP_DAYS=35               이력 보관 일수 (하루 한 번 오래된 파일 삭제)
- *   SETTINGS_ADMIN_TOKEN=...           변경 요청(PUT /api/settings, POST /api/insight/refresh, POST /api/agents/result) 보호용 관리 토큰. 없으면 누구나 변경
+ *   SETTINGS_ADMIN_TOKEN=...           변경 요청(PUT /api/settings, POST /api/insight/refresh, POST /api/agents/result, PUT /api/sim/config) 보호용 관리 토큰. 없으면 누구나 변경
  *   ANTHROPIC_API_KEY=...              (또는 ant auth login 프로필)
  *   WEB_DIST=apps/web/dist             웹 빌드 결과 폴더. index.html이 있으면 `/`에서 화면을 함께 내려 준다 (없으면 API만)
  */
@@ -32,8 +32,10 @@ import { GatewayClient } from './gateway.js';
 import { ADMIN_TOKEN_ENV, readAdminToken, registerSettingsRoutes } from './guard.js';
 import { HistoryStore } from './history.js';
 import { InsightService } from './insight.js';
+import { registerFlowRoutes } from './flow/routes.js';
 import { registerOnePackRoutes } from './onepack/routes.js';
 import { SettingsStore } from './settings.js';
+import { registerSimRoutes } from './simRoutes.js';
 import { hasWebDist, registerStaticRoutes } from './static.js';
 import { registerSummaryRoutes } from './summary.js';
 
@@ -50,10 +52,11 @@ const HISTORY_KEEP_DAYS = env.HISTORY_KEEP_DAYS && Number.isFinite(keepDays) && 
 
 const history = new HistoryStore(env.HISTORY_DIR || new URL('../data/history', import.meta.url).pathname);
 
+const gateway = new GatewayClient({ baseUrl: BASE, authHeader: env.GATEWAY_AUTH_HEADER });
 const engine = new Engine({
   history,
   historyKeepDays: HISTORY_KEEP_DAYS,
-  gateway: new GatewayClient({ baseUrl: BASE, authHeader: env.GATEWAY_AUTH_HEADER }),
+  gateway,
   baselineGateway: MODE === 'mock' ? new GatewayClient({ baseUrl: BASE, profile: 'normal' }) : null,
   mode: MODE,
   pollMs: Number(env.POLL_INTERVAL_SEC ?? 60) * 1000,
@@ -114,6 +117,12 @@ registerSummaryRoutes(app, { history, now: () => engine.now(), targetWaitMin: ()
  */
 registerOnePackRoutes(app, { history, now: () => engine.now(), current: (date) => engine.onePack(date) });
 
+/**
+ * 흐름 분석 (#/flow 탭용): GET /api/flow/days · timeline · sankey · network. 지난 날짜는 이력, 오늘의 흐름도는 이력 + 엔진의 진행 중인 시.
+ * 건수 · 비율만 나간다 (빌번호 · 고객번호 없음). 연결망은 추정 연관(인과 아님) — 응답 estimated · label · params
+ */
+registerFlowRoutes(app, { history, now: () => engine.now(), pending: () => engine.pendingFlows() });
+
 /** 원인 추정용 파생 신호 (디버깅·검증용) */
 app.get('/api/signals', async () => engine.signals());
 
@@ -135,6 +144,12 @@ app.get('/api/agents/feed', async (req, reply) => {
  * 형식이 틀리면 400, 토큰이 설정되어 있으면 x-admin-token이 맞아야 한다(401). 받으면 바로 스냅샷을 다시 만들어 내보낸다.
  */
 registerAgentResultRoute(app, { engine, adminToken: ADMIN_TOKEN });
+
+/**
+ * 더미 데이터(시뮬레이터) 설정: GET /api/sim/config(Mock Gateway 응답 그대로), PUT /api/sim/config(관리 토큰 보호 —
+ * 적용 → 이력 sim-change → 받은 자료를 비우고 처음부터 다시 수집). 실제 Gateway 모드에서는 둘 다 404 (Gateway로 보내지 않는다)
+ */
+registerSimRoutes(app, { mode: MODE, gateway, engine, history, adminToken: ADMIN_TOKEN });
 
 /**
  * 웹 빌드 결과를 함께 서빙 (배포용: 서버 하나로 화면 + API). `/api` 외의 경로는 index.html로 돌린다.

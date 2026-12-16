@@ -96,5 +96,32 @@
 - `FLGT_STAT_CD`는 시뮬레이터 현재 시각 기준: 출발시각(변경이 있으면 변경 시각)이 지났으면 `DEP`, 아니면 `DLY`/`SCH`.
 - `profile=normal`이면 지연 없는 스케줄 (`ESTM_DPTR_DTTM`은 모두 `null`).
 
+## 시뮬레이터 전용 라우트 (Mock Gateway, 실제 Gateway에는 없음)
+Mock Gateway(`apps/mock-gateway/src/app.ts`)에만 있다. 인증 없음 — 서버만 부르는 내부 시뮬레이터이고, 변경 보호는 분석 서버가 관리 토큰으로 한다.
+시각은 ISO 8601 KST(`2026-12-14T15:20:00+09:00`), 날짜는 `YYYYMMDD`. 설정 형식(`SimConfig`) · 기본값 · 범위는 `packages/shared/src/sim.ts`.
+
+| 메서드 · 경로 | 설명 |
+|---|---|
+| `GET /_sim/info` | `{ simNow, day, speed, scenarios, totals: { bills, events, voc }, generation, appliedAt, config, dayIndex, days, ended, today: { bills, events, voc } }` |
+| `GET /_sim/config` | `{ config, defaults, generation, appliedAt, day, simNow, totals: { bills, events, voc }, dayIndex, days, ended, today: { bills, events, voc } }` — `defaults`는 `DEFAULT_SIM_CONFIG` |
+| `PUT /_sim/config` | 본문 = `SimConfig` 전체(부분 병합 없음). 검사(`validateSimConfig`) 실패 → 400 `{ code: 'BAD_REQUEST', message, errors: string[] }`(상태 · 파일 그대로). 통과 → 만든 날을 모두 버리고 날 0(실황 · 평시)을 다시 만들고, 시뮬레이터 시계를 `config.start`로 되돌리고, `generation` +1, 설정 파일에 저장(쓰기 실패는 경고만, 적용은 유지) 뒤 GET과 같은 모양으로 200 |
+
+- `generation`: 기동 시 1, 적용할 때마다 +1. `appliedAt`: 적용(또는 기동) 실제 시각.
+- 날짜: `config.date`, `null`이면 Mock Gateway를 띄운 날(KST).
+- 시뮬레이터 시각 = `날짜 + config.start + (지금 − appliedAt) × config.speed`. 기간 끝(`날짜 0시 + config.days일`)에 이르면 거기서 멈춘다 (`days` = 1이면 그날 24:00).
+- 여러 날(`config.days` > 1): 자정을 넘으면 다음 날로 이어 간다.
+  - 날 i(0부터)의 자료 = 그날(`날짜 + i일`)의 시뮬레이션. 판매량 배율 `salesScale × weekdayScale[그날 요일]`, 시드는 `config.seed`가 있으면 `seed + i`, 없으면 그날 날짜 시드. 정체 시나리오는 매일 같은 시각. 평시(`profile=normal`)도 날마다 만든다(시드 고정, 배율은 실황과 같음).
+  - 게으르게 만든다: 시뮬레이터 시각이 그날 0시 2시간 전(전날 22:00)을 지난 첫 요청에서 만든다. 메모리는 하루(실황 + 평시, 배율 1) 약 19MB — 만들 때 로그 `[sim] … 힙 +…MB`.
+  - 보관은 **어제 · 오늘 · 내일만**: 진행 중인 날 순번 − 1 이상인 날만 남기고 그 전 날은 버린다(로그 `[sim] … 버림`). 최대 배율(9) × 14일을 다 보관하면 GB 단위라서다. 서버는 첫 수집을 그날 06:00부터 하므로 어제(자정 넘은 행 · 헤더)까지면 된다. 흐름은 남긴 가장 이른 날 0시(이하 보관 시작) 이후 행만 남는다 — 버린 날의 자정 넘은 행도 보관 시작 이후면 남고 그 빌의 헤더도 찾을 수 있다. 시각이 한 번에 여러 날을 건너뛰면 그 사이 날은 만들지 않는다. `days` = 1이면 버리지 않는다.
+  - 보관 시작보다 이른 `from` 또는 커서로 `/v1/bond/bill-loc-hist` · `/v1/voc`를 부르면 400 `{ code: 'SIM_RANGE_DISCARDED', message: '요청한 범위는 이미 버린 날입니다 — … YYYYMMDD 0시 이후부터 다시 받으세요' }` (빈 페이지로 넘기지 않는다). 코드는 shared `SIM_RANGE_DISCARDED` — 분석 서버는 문장이 아니라 이 코드로 알아보고(mock 모드만) 받은 자료를 비운 뒤 진행 중인 날 06:00부터 다시 받는다(`BACKFILL_FROM`은 쓰지 않는다). 그 밖의 400은 지금처럼 `BAD_REQUEST`. 아직 버린 날이 없으면(시작일 이전 `from` 포함) 지금처럼 200.
+  - `/v1/bond/bill-loc-hist` · `/v1/voc`는 만든 날들을 시각 순으로 이어 붙인 하나의 흐름에서 키셋 페이지를 낸다 (커서 · 정렬 규칙 그대로, 날을 넘어 커서가 이어진다). 아직 만들지 않은 날 0시 이후 행은 주지 않는다 (평시 포함) — 전날의 자정 넘은 행(01시대까지)은 다음 날을 만든 뒤 나온다.
+  - `/v1/sales/bill-headers`는 보관 중인 날(과 위의 남은 자정 넘은 행의 빌)에서 찾는다. `/v1/flights?date=`는 보관 중인 날이면 그날 시뮬레이션 운항편, 기간 안의 보관하지 않은 날(아직 만들지 않았거나 버린 날)이면 그날 시드의 스케줄(같은 편 목록).
+  - 날이 바뀌어도 `generation`은 그대로다 (받는 쪽이 자료를 비우지 않게). 설정 적용(PUT)만 올린다.
+- 여러 날 필드: `day` 지금 진행 중인 날(기간이 끝났으면 마지막 날) · `dayIndex` 그 순번(0부터) · `days` 기간 · `ended` 기간이 끝나 시각이 멈췄는가 · `totals` 만든 날(실황) 전체 합계(버린 날 포함, 전날 22:00 이후에는 다음 날 포함) · `today` 진행 중인 날(실황)만의 합계. `days` = 1이면 `day`는 시뮬레이션 날짜, `totals` = `today`로 지금과 같다.
+- 다시 만든 뒤에는 `/v1/...`가 새 하루의 자료를 준다 (응답 모양은 같다). 예전 커서로 오면 새 자료 기준으로 이어 준다 — 받는 쪽이 커서를 처음부터 다시 잡아야 한다.
+- 다시 만드는 동안 들어온 요청은 예전 하루나 새 하루 중 하나만 받는다 (상태를 한 번에 바꿔 끼운다).
+- 기동 설정: `SIM_CONFIG_FILE`(기본 `apps/mock-gateway/data/sim-config.json`, git에 올리지 않음)이 있으면 그 파일, 없으면 `DEFAULT_SIM_CONFIG`에 `SIM_DATE` · `SIM_START` · `SIM_SPEED`를 덮은 값. 파일이나 환경변수가 잘못되었으면 경고 1줄과 기본값으로 뜬다.
+- `date`가 기간 밖인 `/v1/flights`는 설정 시드(없으면 날짜 시드)와 설정의 운항 지연 비율로 만든 스케줄이다.
+
 ## 타입 정의
 `packages/shared/src/types.ts` — `B00101HRow`, `SaleBillHeader`, `VocRow`, `FlightRow`, `Page<T>`

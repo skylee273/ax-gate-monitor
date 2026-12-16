@@ -41,8 +41,11 @@ export interface AgentFeedCluster {
   trend: ClusterSnapshot['trend'];
   /** 평시 같은 시간대의 체류 ÷ SLA 비율. 평시 값이 없으면 null */
   baselineRatio: number | null;
-  /** 이 구간으로 매핑된 VOC의 최근 1시간 건수와 평시 건수 (VOC 급증 판단용). 매핑은 규칙 기반 추정이다 */
-  voc: { count1h: number; baseline: number };
+  /**
+   * 이 구간으로 매핑된 VOC의 최근 1시간 건수와 평시 건수 (VOC 급증 판단용). 매핑은 규칙 기반 추정이다.
+   * 평시 기준선이 없으면 baseline은 null (결정 #7 — 0으로 채우지 않는다. 급증 판단을 하지 않는다)
+   */
+  voc: { count1h: number; baseline: number | null };
 }
 
 export interface AgentFeed {

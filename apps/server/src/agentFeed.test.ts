@@ -32,7 +32,7 @@ const FORECAST: Forecast = {
   generatedAt: toIsoKst(NOW), estimated: true, bucketMin: 30, horizonMin: 180, targetWaitMin: 10, leadSource: 'default',
   tomorrow: null, flightsMissing: true, arrivalBasis: { unknownGate: 2, fallbackUsed: 1 }, caveats: ['운항 정보를 받지 못해 헤더의 출국 시각만 썼습니다'], accuracy: null,
   gates: [{
-    gate: 'T1E', clusterId: 'gT1E', counters: 6, perCounterPerHour: 40, backlogNow: 3,
+    gate: 'T1E', clusterId: 'gT1E', counters: 6, perCounterPerHour: 40, backlogNow: 3, counterQueueNow: 1, waitingGoodsNow: 2,
     today: [{ start: toIsoKst(NOW), arrivals: 1.5, pickups: 2.5, backlog: 0, waitMin: 0, requiredCounters: 1, level: 'ok' }],
     peak: null, drivers: [{ flightNo: 'KE081', depTime: toIsoKst(NOW + 100 * MIN), delayed: false, count: 3 }], tomorrow: [],
   }],
@@ -62,7 +62,7 @@ function fixture(over: { settings?: Settings; collector?: Partial<Snapshot['coll
   const mapped = rows.map((r) => mapVoc(r, store, () => 1));
   const snapshot = aggregate({
     store, vocs: mapped, liveProfile: computeProfile(store, NOW - 8 * 60 * MIN, NOW, settings),
-    baseline: { source: 'none', profile: null, vocByHour: new Map() }, settings, now: NOW, events: [], insight: null,
+    baseline: { source: 'none', profile: null, vocs: [] }, settings, now: NOW, events: [], insight: null,
     collector: { lastPollAt: toIsoKst(NOW - 20_000), lagSec: 20, stale: false, staleMin: 0, mode: 'gateway', error: null, billsTracked: store.bills.size, ...over.collector },
   });
   snapshot.asOf = toIsoKst(NOW);

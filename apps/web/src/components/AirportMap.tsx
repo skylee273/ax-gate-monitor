@@ -1,20 +1,39 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ClusterId, ClusterSnapshot, Forecast, GateCode, Level, Settings } from '@ax/shared';
-import { timeHm } from '../format';
+import { kstHm, type ClusterId, type ClusterSnapshot, type Forecast, type GateCode, type Level, type Settings } from '@ax/shared';
+import { useLevelRing, useReducedMotion } from '../motion/hooks';
+import { levelCountPolarity, MONITOR_POLARITY as P } from '../motion/monitorPolarity';
+import { Num } from '../motion/Num';
+import { cx } from '../format';
 import { LV } from '../theme';
+import { MapViewToggle, PillarLayer, useMapView } from './MapView3D';
+import { screenToFloor, SPIN_DEG, TILT_DEG } from './mapView';
+import { hoverMatch } from '../motion/explore';
+import { hoverHandlers, useHover } from '../motion/HoverContext';
+import { useTip } from './RichTooltip';
+import { tooltipModel } from './tooltipModel';
 
 const W = 960;
 const H = 560;
 const ZOOM = 2.4;
 const MAX_ZOOM = 3.2;
+/** 마커 안 체류 빌: 쉼표 없이 정수 (굴리는 중간 값도 정수로) */
+const markerCount = (n: number) => String(Math.round(n));
+/** 라벨 평균 체류: 반올림 분 */
+const minText = (n: number) => `${Math.round(n)}분`;
 type View = { z: number; tx: number; ty: number };
 const HOME: View = { z: 1, tx: 0, ty: 0 };
 const clampView = (v: View): View => ({ z: v.z, tx: Math.min(0, Math.max(W - W * v.z, v.tx)), ty: Math.min(0, Math.max(H - H * v.z, v.ty)) });
 /** 이 배율보다 작게 축소되면(모바일) 마커를 읽을 수 있는 크기로 보정하고 라벨은 선택 시에만 */
 const MIN_MARKER = 0.7;
 
-/** 도면 예고 칩 한 개. text는 '16:00 대기 24분' (추정값) */
-export type GateNotice = { gate: GateCode; level: Level; text: string };
+/**
+ * 도면 예고 칩 한 개. text는 '16:30 기준 대기 24분' (추정값). 대기는 구간 끝 값이라 칸 끝 시각을 쓴다 (결정 #13).
+ * stale: 수집 지연 중 오래된 자료로 낸 예측 (결정 #12 — 칩을 흐리게)
+ */
+export type GateNotice = { gate: GateCode; level: Level; text: string; stale: boolean };
+
+/** 예측이 오래됐을 때 칩 툴팁 */
+export const STALE_NOTICE_TIP = '수집 지연 — 예측이 오래됨';
 
 /**
  * 인도장 구간별 정체 예고: 예측 범위 안에서 대기가 가장 긴 구간(`peak`)이 주의 이상인 인도장만 고른다.
@@ -27,7 +46,8 @@ export function gateNotices(clusters: Pick<ClusterSnapshot, 'id' | 'level'>[], f
     if (!p || p.level === 'ok') continue;
     const c = clusters.find((x) => x.id === g.clusterId);
     if (!c || c.level === 'jam') continue;
-    out[g.clusterId] = { gate: g.gate, level: p.level, text: `${timeHm(p.start)} 대기 ${Math.round(p.waitMin)}분` };
+    const end = Date.parse(p.start) + forecast!.bucketMin * 60_000;
+    out[g.clusterId] = { gate: g.gate, level: p.level, text: `${kstHm(end)} 기준 대기 ${Math.round(p.waitMin)}분`, stale: !!g.stale };
   }
   return out;
 }
@@ -62,6 +82,8 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
   }, [onHeight]);
 
   const sel = clusters.find((c) => c.id === selectedId) ?? null;
+  /** 2D | 3D 보기 (8-5): 3D는 .map.v3d에서 CSS가 바닥을 눕히고 기둥을 세운다 */
+  const is3d = useMapView() === '3d';
   const [view, setView] = useState<View>(HOME);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ x: number; y: number; v: View; moved: boolean } | null>(null);
@@ -91,11 +113,13 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
-    const dx = (e.clientX - d.x) / scale;
-    const dy = (e.clientY - d.y) / scale;
-    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    const sx = (e.clientX - d.x) / scale;
+    const sy = (e.clientY - d.y) / scale;
+    if (!d.moved && Math.hypot(sx, sy) < 4) return;
     d.moved = true;
     setDragging(true);
+    // 3D에서는 눕힌 바닥을 따라 끌리도록 화면 이동량을 도면 이동량으로 바꾼다
+    const { dx, dy } = is3d ? screenToFloor(sx, sy, TILT_DEG, SPIN_DEG) : { dx: sx, dy: sy };
     setView(clampView({ z: d.v.z, tx: d.v.tx + dx, ty: d.v.ty + dy }));
   };
   const onUp = () => {
@@ -121,9 +145,11 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
   const notices = gateNotices(clusters, forecast);
   const noticeCount = Object.keys(notices).length;
   const horizon = forecast ? horizonLabel(forecast.horizonMin) : '';
+  // 호버 연동 (step 8-3): 마커 · 히트맵 행 · 옆 패널 행 중 하나에 올리면 같은 구간만 진하게, 나머지는 0.4
+  const { hover, setHover } = useHover();
 
   return (
-    <section className="map" ref={ref} aria-label="인천공항 도면">
+    <section className={cx('map', is3d && 'v3d')} ref={ref} aria-label="인천공항 도면">
       <div style={{ height: H * scale }} />
       <div
         className="stage"
@@ -133,6 +159,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
         onPointerUp={onUp}
         onPointerLeave={onUp}
       >
+        <div className="tilt">
         <div className="zoom" style={{ transform: tf, transition: dragging ? 'none' : undefined }}>
           <Schematic lv={lv} />
           {clusters.map((c) => {
@@ -140,11 +167,14 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
             const isSel = c.id === selectedId;
             const showVoc = c.voc.count1h >= settings.vocBadgeMin;
             const notice = notices[c.id];
-            const spike = c.voc.baseline > 0 && c.voc.count1h / c.voc.baseline > settings.vocSpikeRatio;
+            const spike = c.voc.baseline != null && c.voc.baseline > 0 && c.voc.count1h / c.voc.baseline > settings.vocSpikeRatio;
+            const hv = hoverMatch(hover, { cluster: c.id });
+            // E14: 선택 · 호버 때 나머지는 투명도 0.4로 통일 (--dim-opacity)
+            const dim = (sel && !isSel) || hv === 'dim';
             return (
-              <div key={c.id} className="marker-wrap" style={{ left: c.x, top: c.y, opacity: sel && !isSel ? 0.35 : 1, zIndex: isSel ? 3 : 1 }}>
+              <div key={c.id} className={cx('marker-wrap', dim && 'hv-dim', hv === 'on' && 'hv-on')} style={{ left: c.x, top: c.y, zIndex: isSel || hv === 'on' ? 3 : 1 }}>
                 <div className="marker" style={{ transform: `scale(${k / z})` }}>
-                  <div className="ring" style={{ borderColor: L.c, animation: c.level === 'jam' ? 'pulse 1.8s ease-out infinite' : 'none' }} />
+                  <Ring level={c.level} />
                   <div
                     className="body"
                     style={{
@@ -153,7 +183,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
                       boxShadow: isSel ? '0 0 0 4px oklch(0.6 0.13 245 / 0.35)' : '0 1px 4px oklch(0.3 0.02 250 / 0.15)',
                     }}
                   >
-                    <span style={{ color: L.tc }}>{c.count}</span>
+                    <span style={{ color: L.tc }}><Num value={c.count} polarity={P.dwellCount} format={markerCount} /></span>
                   </div>
                   {showVoc && (
                     <div className="vocb" style={{ background: spike ? LV.jam.c : 'oklch(0.45 0.015 250)' }}>
@@ -165,29 +195,29 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
                       <div>
                         <span style={{ fontSize: 11, fontWeight: 600 }}>{c.name}</span>
                         <span className="mono" style={{ fontWeight: 600, fontSize: 10.5, color: L.tc }}>
-                          {Math.round(c.avgDwellMin)}분
+                          <Num value={c.avgDwellMin} polarity={P.avgDwellMin} format={minText} />
                         </span>
                       </div>
                     </div>
                   )}
                   {notice && (showLabels || isSel) && (
                     // 마커 오른쪽 아래. 라벨이 아래에 있는 구간은 라벨 밑으로 내려 옆 구간 마커 · 라벨과 겹치지 않게 한다
-                    <div className="fcb" style={{ color: LV[notice.level].tc, ...(c.labelOffset > 0 ? { left: -30, top: c.labelOffset + 21 } : null) }}>{notice.text}</div>
+                    <div className={notice.stale ? 'fcb stale' : 'fcb'} title={notice.stale ? STALE_NOTICE_TIP : undefined}
+                      style={{ color: LV[notice.level].tc, ...(c.labelOffset > 0 ? { left: -30, top: c.labelOffset + 21 } : null) }}>{notice.text}</div>
                   )}
-                  <button
-                    className="hit"
-                    onClick={() => onSelect(c.id)}
-                    title={notice ? `${horizon} 예고 (추정): ${notice.text}` : undefined}
-                    aria-label={`${c.name} ${L.t} · 체류 ${c.count}건 · 평균 ${Math.round(c.avgDwellMin)}분${notice ? ` · ${horizon} 예고(추정) ${notice.text}` : ''}`}
-                  />
+                  <MarkerHit c={c} notice={notice} horizon={horizon} selected={isSel} onSelect={onSelect} hoverOn={hoverHandlers(setHover, { cluster: c.id })}
+                    label={`${c.name} ${L.t} · 체류 ${c.count}건 · 평균 ${Math.round(c.avgDwellMin)}분${notice ? ` · ${horizon} 예고(추정) ${notice.text}${notice.stale ? ` · ${STALE_NOTICE_TIP}` : ''}` : ''}`} />
                 </div>
               </div>
             );
           })}
+          <PillarLayer clusters={clusters} selectedId={selectedId} markerScale={k / z} onSelect={onSelect} />
+        </div>
         </div>
       </div>
 
       <div className="map-ov">
+        <MapViewToggle />
         {sel ? (
           <button className="back-btn" onClick={onClear}>
             ← 전체 도면으로 <kbd>ESC</kbd>
@@ -206,7 +236,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
                 ] as [number, Level][]
               ).map(([n, l]) => (
                 <div key={l} style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
-                  <span className="n" style={{ color: LV[l].tc }}>{n}</span>
+                  <span className="n" style={{ color: LV[l].tc }}><Num value={n} polarity={levelCountPolarity(l)} /></span>
                   <span style={{ fontSize: 11.5, fontWeight: 600, color: LV[l].tc }}>{LV[l].t}</span>
                 </div>
               ))}
@@ -230,13 +260,44 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
       </div>
 
       <div className="legend">
-        <span><span className="sw" style={{ borderColor: LV.ok.c }} />원활 <b className="lg-n" style={{ color: LV.ok.tc }}>{clusters.length - jam - warn}</b>≤{Math.round(t.warn * 100)}%</span>
-        <span><span className="sw" style={{ borderColor: LV.warn.c }} />주의 <b className="lg-n" style={{ color: LV.warn.tc }}>{warn}</b>≤{Math.round(t.jam * 100)}%</span>
-        <span><span className="sw" style={{ borderColor: LV.jam.c }} />정체 <b className="lg-n" style={{ color: LV.jam.tc }}>{jam}</b>&gt;{Math.round(t.jam * 100)}%</span>
+        <span><span className="sw" style={{ borderColor: LV.ok.c }} />원활 <b className="lg-n" style={{ color: LV.ok.tc }}><Num value={clusters.length - jam - warn} polarity={levelCountPolarity('ok')} /></b>≤{Math.round(t.warn * 100)}%</span>
+        <span><span className="sw" style={{ borderColor: LV.warn.c }} />주의 <b className="lg-n" style={{ color: LV.warn.tc }}><Num value={warn} polarity={levelCountPolarity('warn')} /></b>≤{Math.round(t.jam * 100)}%</span>
+        <span><span className="sw" style={{ borderColor: LV.jam.c }} />정체 <b className="lg-n" style={{ color: LV.jam.tc }}><Num value={jam} polarity={levelCountPolarity('jam')} /></b>&gt;{Math.round(t.jam * 100)}%</span>
         {forecast && <span className="lg-fc">{fcLegend}</span>}
         <span className="hint">● 거점 ◆ 보세운송 · 숫자 = 체류 빌 · 클릭 시 확대</span>
       </div>
     </section>
+  );
+}
+
+/**
+ * 마커 둘레 고리: 등급이 나빠진 순간에만 새 등급 색으로 한 번 퍼지고 사라진다 (좋아짐은 색 전환만, 정체가 이어져도 맥박 없음).
+ * 판단은 motion/ring.ts (순수)
+ */
+function Ring({ level }: { level: Level }) {
+  const ring = useLevelRing(level);
+  return <div className={cx('ring', ring)} style={{ borderColor: LV[level].c }} />;
+}
+
+/**
+ * 마커 누름 영역: 누르면 구간 선택(옆 패널이 오른쪽에서 들어옴), 올리면 같은 구간 연동 강조 + 공용 툴팁(평균 체류 · SLA 대비 · 등급 · 예고).
+ * 기존 title 툴팁을 대신한다. 예고는 추정이라 문구에 (추정)을 그대로 둔다
+ */
+function MarkerHit({ c, notice, horizon, selected, onSelect, hoverOn, label }: {
+  c: ClusterSnapshot; notice: GateNotice | undefined; horizon: string; selected: boolean; onSelect: (id: ClusterId) => void;
+  hoverOn: ReturnType<typeof hoverHandlers>; label: string;
+}) {
+  const notes = [`체류 빌 ${c.count.toLocaleString('ko-KR')}건 · ${selected ? '선택됨' : '누르면 구간 상세'}`];
+  if (notice) notes.push(`${horizon} 예고 (추정): ${notice.text}${notice.stale ? ` · ${STALE_NOTICE_TIP}` : ''}`);
+  const tip = useTip(tooltipModel({ title: `${c.name} 평균 체류`, value: c.avgDwellMin, unit: '분', base: { label: 'SLA', value: c.sla }, ratio: c.ratio, level: c.level, notes }));
+  return (
+    <button className="hit" onClick={() => onSelect(c.id)} aria-label={label} aria-expanded={selected}
+      {...hoverOn}
+      onPointerEnter={(e) => { hoverOn.onPointerEnter(e); tip.onPointerEnter?.(e); }}
+      onPointerLeave={(e) => { hoverOn.onPointerLeave(e); tip.onPointerLeave?.(); }}
+      onFocus={(e) => { hoverOn.onFocus(); tip.onFocus?.(e); }}
+      onBlur={() => { hoverOn.onBlur(); tip.onBlur?.(); }}
+      aria-describedby={tip['aria-describedby']} />
   );
 }
 
@@ -270,9 +331,16 @@ const ROUTE = {
 };
 
 /** 인천공항 지도형 스키매틱 (북쪽이 위, 배치만 실제와 같고 축척은 아님 — 공식 도면 SVG로 교체 예정) */
+/** 흐르는 점: [경로, 상태색 구간, 점 개수] */
+const FLOW_DOTS: [keyof typeof ROUTE, ClusterId, number][] = [
+  ['shop', 'shop', 2], ['whToS2g', 's2g', 2], ['whToGateW', 's2g', 2], ['s2gToGateE', 's2g', 2],
+  ['centerToT1', 't2g1', 3], ['centerToT2', 't2g2', 3], ['whToCenter', 'tcenter', 2],
+];
+
 function Schematic({ lv }: { lv: Record<ClusterId, Level> }) {
   const rc = (id: ClusterId) => LV[lv[id] ?? 'ok'].c;
   const dash = { animation: 'dash 1.2s linear infinite' };
+  const reduce = useReducedMotion();
   const M = {
     land: 'oklch(0.955 0.012 135)', grass: 'oklch(0.925 0.035 140)', apron: 'oklch(0.925 0.006 250)',
     runway: 'oklch(0.66 0.012 250)', bld: 'oklch(0.995 0.002 250)', bldLine: 'oklch(0.8 0.012 250)',
@@ -359,6 +427,20 @@ function Schematic({ lv }: { lv: Record<ClusterId, Level> }) {
         <path d={ROUTE.centerToT1} stroke={rc('t2g1')} strokeWidth="3.5" strokeDasharray="8 4" style={dash} />
         <path d={ROUTE.centerToT2} stroke={rc('t2g2')} strokeWidth="3.5" strokeDasharray="8 4" style={dash} />
       </g>
+      {/* 물건이 흘러가는 점: 경로를 따라 이동 (정체 구간은 느리게). 움직임 줄이기에서는 그리지 않는다 */}
+      {!reduce && (
+        <g className="flow-dots">
+          {FLOW_DOTS.map(([key, seg, n], i) => {
+            const slow = lv[seg] === 'jam' ? 2.2 : lv[seg] === 'warn' ? 1.5 : 1;
+            const dur = (key === 'centerToT1' || key === 'centerToT2' || key === 'whToCenter' ? 7 : 4.5) * slow;
+            return Array.from({ length: n }, (_, k) => (
+              <circle key={`${i}-${k}`} r="3.6" fill="#fff" stroke={rc(seg)} strokeWidth="2.2">
+                <animateMotion dur={`${dur}s`} begin={`${(-dur * k) / n}s`} repeatCount="indefinite" path={ROUTE[key]} />
+              </circle>
+            ));
+          })}
+        </g>
+      )}
       {/* 축척·방위 */}
       <g transform="translate(596 60)">
         <circle r="15" fill="oklch(1 0 0 / .9)" stroke={M.bldLine} />
