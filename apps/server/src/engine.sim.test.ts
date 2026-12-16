@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_SETTINGS, DEFAULT_SIM_CONFIG, formatDbTime, kstDayStart, parseDbTime, toIsoKst,
+  DEFAULT_SETTINGS, DEFAULT_SIM_CONFIG, SIM_RANGE_DISCARDED, formatDbTime, kstDayStart, parseDbTime, toIsoKst,
   type B00101HRow, type FlightRow, type Insight, type Page, type SaleBillHeader, type SimConfig, type VocRow,
 } from '@ax/shared';
 import { Engine } from './engine.js';
@@ -144,6 +144,10 @@ const tick = (e: Engine) => (e as unknown as { tick(): Promise<void> }).tick();
 const idle = () => new Promise((r) => setTimeout(r, 0));
 const billStarts = (g: ReturnType<typeof simGateway>) => g.starts.filter((s) => s.kind === 'bill').map((s) => s.start);
 const vocStarts = (g: ReturnType<typeof simGateway>) => g.starts.filter((s) => s.kind === 'voc').map((s) => s.start);
+
+/** Mock Gateway의 버린 날 400 본문 (app.ts keyset) */
+const discardedBody = () =>
+  JSON.stringify({ code: SIM_RANGE_DISCARDED, message: '요청한 범위는 이미 버린 날입니다 — Mock Gateway는 어제 · 오늘 · 내일만 보관합니다. 20250304 0시 이후부터 다시 받으세요' });
 
 const stateA = (over: Partial<SimState> = {}): SimState => ({
   day: DAY_A, generation: 1, appliedAt: '2026-12-16T09:00:00+09:00', config: structuredClone(DEFAULT_SIM_CONFIG), bills: 10, ...over,
@@ -480,13 +484,67 @@ describe('Engine — 빨리 감기 (배속을 따르는 수집 주기 · 시계 
     Object.assign(st, {
       day: '20250305', dayIndex: 4, simNow: parseDbTime('202503051000'), bills: 3,
       failNext: new GatewayHttpError(400, '/v1/bond/bill-loc-hist',
-        JSON.stringify({ code: 'BAD_REQUEST', message: '요청한 범위는 이미 버린 날입니다 — Mock Gateway는 어제 · 오늘 · 내일만 보관합니다. 20250304 0시 이후부터 다시 받으세요' })),
+        discardedBody()),
     });
     await tick(engine);
     engine.stop();
     expect(billStarts(m.live).slice(-2)).toEqual([{ cursor: 'c1' }, { from: '2025030506000000' }]);
     expect(engine.snapshot!.collector.error).toBeNull();
     expect([...engine.store.bills.keys()].sort()).toEqual(['G1-B0', 'G1-B1', 'G1-B2']);
+  });
+
+  it('버린 날에서 다시 받을 때는 BACKFILL_FROM을 쓰지 않고 진행 중인 날 06:00부터 받는다 (BACKFILL_FROM도 이미 버린 날일 수 있다)', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const st = fast(1440, { days: 7 });
+    const m = makeEngine(st, { backfillFrom: '20250301120000000' });
+    engine = m.engine;
+    await engine.start();
+    engine.stop();
+    expect(billStarts(m.live)[0]).toEqual({ from: '20250301120000000' }); // 처음은 지금처럼 BACKFILL_FROM
+    Object.assign(st, {
+      day: '20250305', dayIndex: 4, simNow: parseDbTime('202503051000'), bills: 3,
+      failNext: new GatewayHttpError(400, '/v1/bond/bill-loc-hist', discardedBody()),
+    });
+    await tick(engine);
+    engine.stop();
+    expect(billStarts(m.live).slice(-2)).toEqual([{ cursor: 'c1' }, { from: '2025030506000000' }]);
+    expect(vocStarts(m.live).at(-1)).toEqual({ from: '20250305060000' });
+    expect(engine.snapshot!.collector.error).toBeNull();
+  });
+
+  it('버린 날은 오류 코드로만 알아본다: 문장에 "버린 날"이 있어도 코드가 다르면 지금처럼 오류로 남기고 자료를 비우지 않는다', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const st = fast(1440, { days: 7 });
+    const m = makeEngine(st);
+    engine = m.engine;
+    await engine.start();
+    engine.stop();
+    st.failNext = new GatewayHttpError(400, '/v1/bond/bill-loc-hist', JSON.stringify({ code: 'BAD_REQUEST', message: '요청한 범위는 이미 버린 날입니다' }));
+    await tick(engine);
+    engine.stop();
+    expect(engine.snapshot!.collector.error).toContain('Gateway 400');
+    expect(engine.store.bills.size).toBe(10);
+    expect(billStarts(m.live).at(-1)).toEqual({ cursor: 'c1' });
+  });
+
+  it('실제 Gateway 모드는 버린 날 400(코드 · 문장 모두)이어도 받은 자료를 비우지 않고 오류로 남긴다', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const st = fast(1440, { days: 7 });
+    const m = makeEngine(st, { mode: 'gateway' });
+    engine = m.engine;
+    await engine.start();
+    engine.stop();
+    expect(engine.store.bills.size).toBe(10);
+    const cursorBefore = billStarts(m.live).at(-1);
+    st.failNext = new GatewayHttpError(400, '/v1/bond/bill-loc-hist', discardedBody());
+    await tick(engine);
+    engine.stop();
+    expect(engine.snapshot!.collector.error).toContain('Gateway 400');
+    expect(engine.store.bills.size).toBe(10);
+    // 다시 받지 않았다 (처음부터 받는 from 요청이 새로 없다)
+    expect(billStarts(m.live).filter((s) => s.from)).toHaveLength(1);
+    expect(cursorBefore).toEqual({ from: expect.any(String) });
   });
 
   it('그 밖의 오류는 지금처럼 오류로 남기고 커서를 그대로 둔다', async () => {

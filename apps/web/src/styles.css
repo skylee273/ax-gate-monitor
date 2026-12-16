@@ -307,6 +307,8 @@ button { font-family: var(--sans); }
 /* ───── 더미 데이터 (#/sim) ───── */
 .sim-custom { background: var(--chip); color: var(--text); border: 1px solid var(--line); text-decoration: none; }
 .sim-custom:hover { background: var(--hover); }
+.sim-fast { background: oklch(0.45 0.12 295); color: #fff; text-decoration: none; font-family: var(--mono); letter-spacing: 0.2px; }
+.sim-fast.ended { background: var(--chip); color: var(--text2); border: 1px solid var(--line); font-family: var(--sans); }
 .sim-card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; }
 .sim-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .sim-card .sim-grid { gap: 12px 32px; }
@@ -314,6 +316,21 @@ button { font-family: var(--sans); }
 .sim-note { margin: 0; font-size: 11.5px; color: var(--text2); line-height: 1.5; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--bg); }
 .sim-sub { font-size: 11px; font-weight: 600; color: var(--text2); padding-top: 2px; }
 .sim-chip-custom { background: var(--dark); color: #fff; }
+.sim-progress { margin: 0; font: 600 14px var(--mono); padding: 8px 12px; border-radius: 8px; background: oklch(0.95 0.03 295); color: oklch(0.38 0.12 295); }
+.sim-progress.ended { background: var(--chip); color: var(--text2); font-family: var(--sans); }
+.sim-presets { display: flex; gap: 4px; justify-content: flex-end; padding: 2px 0 4px; }
+.sim-presets .btn { padding: 4px 8px; font: 600 11px var(--mono); }
+.sim-presets .btn.on { background: var(--dark); color: #fff; border-color: var(--dark); }
+.sim-week { padding: 5px 10px; font-size: 12px; font-weight: 700; }
+.sim-wd-wrap { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line3); }
+.sim-wd-wrap small { font-weight: 500; color: var(--muted); margin-left: 4px; }
+.sim-wd { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.sim-wd label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--text2); text-align: center; }
+.sim-wd input { width: 100%; min-width: 0; padding: 6px 4px; border-radius: 6px; border: 1px solid oklch(0.86 0.006 250); font: 600 12.5px var(--mono); text-align: center; }
+.sim-wd input:focus { outline: 2px solid var(--info); outline-offset: -1px; }
+.sim-wd input[aria-invalid='true'] { border-color: var(--jam); outline: 1px solid var(--jam); }
+.sim-wd input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
+.sim-wd input[type='number']::-webkit-inner-spin-button, .sim-wd input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .sim-stat { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 24px; }
 .sim-stat dt { font-size: 11px; color: var(--text2); }
 .sim-stat dd { margin: 2px 0 0; font: 600 15px var(--mono); white-space: nowrap; }

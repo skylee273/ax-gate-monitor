@@ -3,7 +3,10 @@
  * 폼은 입력 중 빈 칸을 허용하려고 문자열로 들고, 비율(운항 지연 · 분할 확률)은 화면에서 %로 받는다.
  * 검사는 shared `validateSimConfig`(Mock Gateway와 같은 검사)를 그대로 쓴다.
  */
-import { DEFAULT_SIM_CONFIG, GATES, describeSimChanges, validateSimConfig, type GateCode, type ScenarioId, type SimConfig } from '@ax/shared';
+import {
+  DEFAULT_SIM_CONFIG, GATES, WEEKDAYS, WEEKDAY_LABEL, describeSimChanges, formatDbTime, kstDayStart, kstWeekday, parseDbTime, toIsoKst, validateSimConfig, weekdayOf,
+  type GateCode, type ScenarioId, type SimConfig, type SimConfigState, type Snapshot, type Weekday,
+} from '@ax/shared';
 
 const GATE_CODES = Object.keys(GATES) as GateCode[];
 const BUNDLE_KEYS = ['one', 'twoToThree', 'fourToEight', 'ninePlus'] as const;
@@ -22,11 +25,15 @@ export interface SimForm {
   /** HH:MM */
   start: string;
   speed: string;
+  /** 기간(일) 1~14 */
+  days: string;
   /** 빈 칸이면 null = 날짜 시드 */
   seed: string;
   /** 이름표는 들고 있지 않는다: 화면은 id별 기본 이름표를 보여 주고, 보낼 때도 기본 이름표를 쓴다 (이력에 자유 텍스트가 남지 않게) */
   scenarios: SimFormScenario[];
   salesScale: string;
+  /** 요일별 물량 배율 (월~일) */
+  weekdayScale: Record<Weekday, string>;
   /** % (10 = 0.1) */
   flightDelayPct: string;
   gateOps: Record<GateCode, { counters: string; perCounterPerHour: string }>;
@@ -53,9 +60,11 @@ export function toForm(c: SimConfig): SimForm {
     date: c.date ? `${c.date.slice(0, 4)}-${c.date.slice(4, 6)}-${c.date.slice(6, 8)}` : '',
     start: c.start,
     speed: String(c.speed),
+    days: String(c.days),
     seed: c.seed === null ? '' : String(c.seed),
     scenarios: c.scenarios.map((s) => ({ id: s.id, from: s.from, to: s.to, enabled: s.enabled })),
     salesScale: String(c.salesScale),
+    weekdayScale: Object.fromEntries(WEEKDAYS.map((w) => [w, String(c.weekdayScale[w])])) as SimForm['weekdayScale'],
     flightDelayPct: pctText(c.flightDelayRate),
     gateOps: Object.fromEntries(
       GATE_CODES.map((g) => [g, { counters: String(c.gateOps[g].counters), perCounterPerHour: String(c.gateOps[g].perCounterPerHour) }]),
@@ -72,9 +81,11 @@ export function fromForm(f: SimForm): { ok: true; config: SimConfig } | { ok: fa
     date: f.date.trim() === '' ? null : f.date.trim().replace(/-/g, ''),
     start: f.start,
     speed: num(f.speed),
+    days: num(f.days),
     seed: f.seed.trim() === '' ? null : num(f.seed),
     scenarios: f.scenarios.map((s) => ({ id: s.id, label: scenarioLabel(s.id), from: s.from, to: s.to, enabled: s.enabled })),
     salesScale: num(f.salesScale),
+    weekdayScale: Object.fromEntries(WEEKDAYS.map((w) => [w, num(f.weekdayScale[w])])),
     flightDelayRate: fromPct(f.flightDelayPct),
     gateOps: Object.fromEntries(GATE_CODES.map((g) => [g, { counters: num(f.gateOps[g].counters), perCounterPerHour: num(f.gateOps[g].perCounterPerHour) }])),
     split: { onePackBatch: fromPct(f.splitBatchPct), other: fromPct(f.splitOtherPct) },
@@ -111,9 +122,11 @@ function pathLabel(path: string): string | null {
     date: '날짜',
     start: '시작 시각',
     speed: '배속',
+    days: '기간(일)',
     seed: '시드',
     scenarios: '정체 시나리오',
     salesScale: '판매량 배율',
+    weekdayScale: '요일별 물량 배율',
     flightDelayRate: '운항 지연 비율',
     gateOps: '인도장 창구',
     split: '분할 확률',
@@ -132,6 +145,8 @@ function pathLabel(path: string): string | null {
     const name = GATES[go[1] as GateCode];
     return go[2] === 'counters' ? `${name} 창구 수` : go[2] === 'perCounterPerHour' ? `${name} 창구당 시간당 처리 건수` : name;
   }
+  const ws = /^weekdayScale\.(\w+)$/.exec(path);
+  if (ws && ws[1]! in WEEKDAY_LABEL) return `요일별 물량 배율 ${WEEKDAY_LABEL[ws[1] as Weekday]}`;
   const bs = /^bundleSize\.(\w+)$/.exec(path);
   if (bs && bs[1]! in BUNDLE_LABEL) return `고객 묶음 크기 ${BUNDLE_LABEL[bs[1] as BundleKey]}`;
   return null;
@@ -161,4 +176,70 @@ export function errorsFor(errors: string[], prefixes: string[]): string[] {
     const path = splitPath(e)?.[0];
     return !!path && prefixes.some((p) => path === p || path.startsWith(`${p}.`) || path.startsWith(`${p}[`));
   });
+}
+
+/* ── 빨리 감기 · 진행 표시 ── */
+
+/** 배속 빠른 선택 (1 = 실시간, 1440 = 하루 1분) */
+export const SPEED_PRESETS = [1, 60, 360, 1440] as const;
+
+const DAY_MS = 86_400_000;
+
+/** 그날(YYYYMMDD)이 속한 주의 월요일 (KST, YYYYMMDD) */
+export function mondayOf(day: string): string {
+  const ms = parseDbTime(day);
+  return formatDbTime(ms - ((kstWeekday(ms) + 6) % 7) * DAY_MS, 8);
+}
+
+/**
+ * "1주 빨리 감기": 시작일 = today(YYYYMMDD)가 속한 주의 월요일, 시작 06:00, 기간 7일, 배속 1,440으로 채운 새 폼.
+ * 다른 칸은 그대로 두고, 적용은 하지 않는다 (사용자가 "적용"을 누른다). 입력 폼을 바꾸지 않는다.
+ */
+export function weekPreset(f: SimForm, today: string): SimForm {
+  const m = mondayOf(today);
+  return { ...f, date: `${m.slice(0, 4)}-${m.slice(4, 6)}-${m.slice(6, 8)}`, start: '06:00', days: '7', speed: '1440' };
+}
+
+type ProgressState = Pick<SimConfigState, 'day' | 'simNow' | 'dayIndex' | 'days' | 'ended'> & { config: Pick<SimConfig, 'speed' | 'days'> };
+
+/** 진행 중인 날 순번(1부터) · 기간. 여러 날 필드가 없는 Mock Gateway(이전 버전)는 1일째 · 설정의 기간으로 읽는다 */
+const progressOf = (s: ProgressState) => ({ n: (s.dayIndex ?? 0) + 1, m: s.days ?? s.config.days, ended: s.ended ?? false });
+const weekdayText = (day: string) => WEEKDAY_LABEL[weekdayOf(parseDbTime(day))];
+
+/**
+ * 더미 데이터 탭 상태 영역의 진행 문장: "진행: 3/7일째 (수) · 시뮬레이터 10:24 · ×1440".
+ * 기간이 끝났으면 "기간 끝 — 시각이 멈췄습니다" (그때 simNow는 기간 다음 날 0시라 날짜 · 시각을 쓰지 않는다).
+ */
+export function simProgressText(s: ProgressState): string {
+  const p = progressOf(s);
+  if (p.ended) return '기간 끝 — 시각이 멈췄습니다';
+  return `진행: ${p.n}/${p.m}일째 (${weekdayText(s.day)}) · 시뮬레이터 ${s.simNow.slice(11, 16)} · ×${s.config.speed}`;
+}
+
+/** 시뮬레이터 현재 시각 HH:MM:SS. 기간이 끝났으면 다음 날 00:00 대신 마지막 날 "24:00:00 (멈춤)" */
+export function simClockText(s: Pick<SimConfigState, 'simNow' | 'ended'>): string {
+  return s.ended ? '24:00:00 (멈춤)' : s.simNow.slice(11, 19);
+}
+
+/** 상태를 다시 읽는 주기: 배속 > 1(빨리 감기 중)이면 1초, 1배 · 기간 끝이면 10초 */
+export function statusPollMs(speed: number, ended: boolean): number {
+  return speed > 1 && !ended ? 1_000 : 10_000;
+}
+
+/**
+ * 머리 배지 (mock 모드): 배속 > 1이면 "×1440 · 3/7일째(수)", 기간이 끝났으면 "기간 끝", 그 밖(1배 진행 중 · 정보 없음)은 null.
+ * today: 스냅샷의 서버 오늘(YYYYMMDD) — 진행 중인 날의 요일. 끝난 뒤의 today(기간 다음 날)는 쓰지 않는다.
+ */
+export function simBadgeText(sim: Snapshot['collector']['sim'], today: string): string | null {
+  if (!sim) return null;
+  if (sim.ended) return '기간 끝';
+  if (sim.speed <= 1) return null;
+  return `×${sim.speed} · ${sim.dayIndex + 1}/${sim.days}일째(${weekdayText(today)})`;
+}
+
+/** 머리 시계 "YYYY-MM-DD HH:MM:SS" (KST). 기간 끝에서 멈춘 시각(다음 날 0시)은 마지막 날 "24:00:00"으로 쓴다 */
+export function headerClockText(now: number, ended: boolean): string {
+  if (ended && kstDayStart(now) === now) return `${toIsoKst(now - DAY_MS).slice(0, 10)} 24:00:00`;
+  const iso = toIsoKst(now);
+  return `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
 }

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { GATES, SIM_CONFIG_RANGE, isDefaultSimConfig, type GateCode, type SimConfig, type SimConfigState, type Snapshot } from '@ax/shared';
+import { GATES, SIM_CONFIG_RANGE, WEEKDAYS, WEEKDAY_LABEL, isDefaultSimConfig, type GateCode, type SimConfig, type SimConfigState, type Snapshot } from '@ax/shared';
 import { clearAdminToken, isSendableToken, readAdminToken, tokenErrorText, writeAdminToken } from '../adminToken';
 import { api, ApiError } from '../api';
 import { nextDayDateText } from './forecastText';
-import { bundleSum, changesOf, errorText, errorsFor, fromForm, pctText, scenarioLabel, toForm, type SimForm } from './simForm';
+import {
+  SPEED_PRESETS, bundleSum, changesOf, errorText, errorsFor, fromForm, pctText, scenarioLabel, simClockText, simProgressText, statusPollMs, toForm, weekPreset,
+  type SimForm,
+} from './simForm';
 
 const same = (a: SimConfig, b: SimConfig) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -12,21 +15,19 @@ const num = (n: number) => n.toLocaleString('ko-KR');
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** '2026-12-16T15:20:00+09:00' → '2026-12-16 15:20:00' */
 const isoText = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
-/** 지금 상태를 다시 읽는 주기 (시뮬레이터 현재 시각 · 다른 사람이 적용한 세대) */
-const STATUS_POLL_MS = 10_000;
 const R = SIM_CONFIG_RANGE;
 const pctSpan = (r: { min: number; max: number }) => `${r.min * 100}~${r.max * 100}%`;
 
 /** 입력 칸 묶음: 어느 오류 경로가 어느 칸 묶음 아래에 보이는가 */
 const SECTION = {
-  time: ['date', 'start', 'speed', 'seed'],
+  time: ['date', 'start', 'speed', 'days', 'seed'],
   scenarios: ['scenarios'],
-  volume: ['salesScale', 'flightDelayRate', 'gateOps'],
+  volume: ['salesScale', 'weekdayScale', 'flightDelayRate', 'gateOps'],
   split: ['split', 'bundleSize'],
 };
 const ALL_SECTION_PATHS = Object.values(SECTION).flat();
 
-const APPLY_WARNING = '오늘 하루를 다시 만들고 서버가 받은 자료를 비웁니다. 예측 정확도 · 원패킹 이력에 바꾸기 전 자료가 섞일 수 있습니다.';
+const APPLY_WARNING = '시작일부터 다시 만들고 서버가 받은 자료를 비웁니다. 예측 정확도 · 원패킹 이력에 바꾸기 전 자료가 섞일 수 있습니다.';
 
 type Load = { state: SimConfigState | null; error: string | null; status: number | null };
 
@@ -67,9 +68,15 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
   useEffect(() => {
     if (mode === 'gateway') return;
     void refresh(true);
-    const id = setInterval(() => void refresh(false), STATUS_POLL_MS);
-    return () => clearInterval(id);
   }, [mode, refresh]);
+
+  /** 지금 상태를 다시 읽는 주기 (시뮬레이터 현재 시각 · 진행 · 다른 사람이 적용한 세대): 빨리 감기 중이면 1초, 아니면 10초 */
+  const pollMs = load.state ? statusPollMs(load.state.config.speed, load.state.ended ?? false) : statusPollMs(1, false);
+  useEffect(() => {
+    if (mode === 'gateway') return;
+    const id = setInterval(() => void refresh(false), pollMs);
+    return () => clearInterval(id);
+  }, [mode, refresh, pollMs]);
 
   // 다른 곳에서 적용해 설정이 바뀌었는데 폼을 고치지 않았으면 새 설정으로 채운다 (고치던 폼은 그대로 둔다)
   useEffect(() => {
@@ -155,7 +162,7 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
       setAskToken(false);
       setPw('');
       setDone(
-        `적용했습니다 (${next.generation}세대, 시뮬레이터 ${isoText(next.simNow)}). 서버가 받은 자료를 비우고 새 하루를 처음부터 받고 있습니다 — 관제 화면 수치는 첫 수집이 끝나면 바뀝니다.`,
+        `적용했습니다 (${next.generation}세대, 시뮬레이터 ${isoText(next.simNow)}${next.config.days > 1 ? `, ${next.config.days}일` : ''}). 서버가 받은 자료를 비우고 시작일을 처음부터 받고 있습니다 — 관제 화면 수치는 첫 수집이 끝나면 바뀝니다.`,
       );
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
@@ -206,6 +213,8 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
   );
 
   const d = state.defaults;
+  /** "1주 빨리 감기"의 기준 날: 서버의 오늘(스냅샷 today). 기간이 끝나면 today가 기간 다음 날이 되므로 그때 · 스냅샷이 없을 때는 시뮬레이터의 진행 중인 날(마지막 날) */
+  const weekBase = snap && !snap.collector.sim?.ended ? snap.today : state.day;
 
   return (
     <div className="full fc sim">
@@ -216,7 +225,7 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
         </div>
       </div>
       <p className="nd-note">
-        시뮬레이터(Mock Gateway)가 만드는 하루치 더미 자료의 조건입니다. "적용"을 누르면 시뮬레이터가 하루를 다시 만들고, 분석 서버는 받은 자료를 비운 뒤 처음부터 다시 받습니다.
+        시뮬레이터(Mock Gateway)가 만드는 더미 자료의 조건입니다. 기간이 2일 이상이면 자정마다 다음 날로 이어 갑니다. "적용"을 누르면 시뮬레이터가 시작일부터 다시 만들고, 분석 서버는 받은 자료를 비운 뒤 처음부터 다시 받습니다.
       </p>
 
       {/* 지금 상태 */}
@@ -226,17 +235,19 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
             지금 상태
             <span className={isDefault ? 'chip' : 'chip sim-chip-custom'}>{isDefault ? '기본 데이터' : '사용자 설정'}</span>
           </span>
-          <span className="sub">10초마다 다시 읽음 · 기본 여부는 날짜 · 시작 시각 · 배속을 빼고 비교</span>
+          <span className="sub">{pollMs / 1000}초마다 다시 읽음 · 기본 여부는 날짜 · 시작 시각 · 배속을 빼고 비교</span>
         </div>
+        <p className={state.ended ? 'sim-progress ended' : 'sim-progress'} aria-live="polite">{simProgressText(state)}</p>
         <dl className="sim-stat">
-          <div><dt>시뮬레이터 날짜</dt><dd>{nextDayDateText(state.day)}{state.config.date === null && <small>띄운 날</small>}</dd></div>
-          <div><dt>시뮬레이터 현재 시각</dt><dd>{state.simNow.slice(11, 19)}</dd></div>
-          <div><dt>배속</dt><dd>×{state.config.speed}</dd></div>
+          <div><dt>시뮬레이터 날짜{(state.days ?? state.config.days) > 1 && ' (진행 중인 날)'}</dt><dd>{nextDayDateText(state.day)}{state.config.date === null && <small>띄운 날</small>}</dd></div>
+          <div><dt>시뮬레이터 현재 시각</dt><dd>{simClockText(state)}</dd></div>
+          <div><dt>배속 · 기간</dt><dd>×{state.config.speed}<small>· {state.days ?? state.config.days}일</small></dd></div>
           <div><dt>적용 세대</dt><dd>{state.generation}<small>세대</small></dd></div>
           <div><dt>마지막 적용 (실제 시각)</dt><dd>{isoText(state.appliedAt)}</dd></div>
-          <div><dt>만든 빌 (하루 전체)</dt><dd>{num(state.totals.bills)}<small>건</small></dd></div>
-          <div><dt>만든 이벤트</dt><dd>{num(state.totals.events)}<small>건</small></dd></div>
-          <div><dt>만든 VOC</dt><dd>{num(state.totals.voc)}<small>건</small></dd></div>
+          <div><dt>만든 빌 (진행 중인 날)</dt><dd>{num((state.today ?? state.totals).bills)}<small>건</small></dd></div>
+          <div><dt>만든 이벤트 (진행 중인 날)</dt><dd>{num((state.today ?? state.totals).events)}<small>건</small></dd></div>
+          <div><dt>만든 VOC (진행 중인 날)</dt><dd>{num((state.today ?? state.totals).voc)}<small>건</small></dd></div>
+          {(state.days ?? state.config.days) > 1 && <div><dt>만든 빌 (만든 날 누계)</dt><dd>{num(state.totals.bills)}<small>건</small></dd></div>}
         </dl>
         {load.error && <span className="err">상태를 다시 읽지 못했습니다 (위 값은 마지막으로 읽은 값): {load.error}</span>}
       </section>
@@ -251,7 +262,13 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
       <div className="sim-grid">
         {/* 시간 */}
         <section className="card sim-card" aria-label="시간">
-          <span className="fc-ttl">시간</span>
+          <div className="hd">
+            <span className="fc-ttl">시간</span>
+            <button type="button" className="btn sim-week" onClick={() => { set(weekPreset(form, weekBase)); setErrors([]); }}
+              title="시작일 = 이번 주 월요일 · 06:00 · 7일 · 1,440배로 채웁니다 (적용은 아래 '적용'을 눌러서)">
+              1주 빨리 감기
+            </button>
+          </div>
           <label className="field">
             <span>
               날짜
@@ -269,7 +286,15 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
             </span>
             <input type="time" aria-label="시작 시각" aria-invalid={bad('start') || undefined} value={form.start} onChange={(e) => set({ start: e.target.value })} />
           </label>
-          {field('speed', '배속', `1 = 실시간 · ${R.speed.min}~${R.speed.max} · 기본 ${d.speed}`, form.speed, '배', (v) => set({ speed: v }), { min: R.speed.min, max: R.speed.max })}
+          {field('speed', '배속', `1 = 실시간 · 1440 = 하루 1분 · ${R.speed.min}~${num(R.speed.max)} · 기본 ${d.speed}`, form.speed, '배', (v) => set({ speed: v }), { min: R.speed.min, max: R.speed.max })}
+          <div className="sim-presets" role="group" aria-label="배속 빠른 선택">
+            {SPEED_PRESETS.map((v) => (
+              <button key={v} type="button" className={form.speed === String(v) ? 'btn on' : 'btn'} aria-pressed={form.speed === String(v)} onClick={() => set({ speed: String(v) })}>
+                ×{num(v)}
+              </button>
+            ))}
+          </div>
+          {field('days', '기간(일)', `1 = 그날 하루만 · ${R.days.min}~${R.days.max} · 자정마다 다음 날로 · 기본 ${d.days}`, form.days, '일', (v) => set({ days: v }), { min: R.days.min, max: R.days.max, step: 1 })}
           {field('seed', '시드', '비우면 날짜 시드 · 같은 시드면 같은 하루', form.seed, '', (v) => set({ seed: v }), { min: 1, step: 1, placeholder: '날짜 시드' })}
           {errList(SECTION.time)}
         </section>
@@ -278,6 +303,18 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
         <section className="card sim-card" aria-label="물량 · 운항 · 창구">
           <span className="fc-ttl">물량 · 운항 · 창구</span>
           {field('salesScale', '판매량 배율', `1 = 지금 · ${R.salesScale.min}~${R.salesScale.max} · 기본 ${d.salesScale}`, form.salesScale, '배', (v) => set({ salesScale: v }), { min: R.salesScale.min, max: R.salesScale.max })}
+          <div className="sim-wd-wrap">
+            <span className="sim-sub">요일별 물량 배율 <small>그날 배율 = 판매량 배율 × 요일 배율 · {R.weekdayScale.min}~{R.weekdayScale.max} · 기본 모두 1</small></span>
+            <div className="sim-wd">
+              {WEEKDAYS.map((w) => (
+                <label key={w}>
+                  <span>{WEEKDAY_LABEL[w]}</span>
+                  <input type="number" inputMode="decimal" min={R.weekdayScale.min} max={R.weekdayScale.max} step="any" aria-label={`요일별 물량 배율 ${WEEKDAY_LABEL[w]}`}
+                    aria-invalid={bad(`weekdayScale.${w}`) || undefined} value={form.weekdayScale[w]} onChange={(e) => set({ weekdayScale: { ...form.weekdayScale, [w]: e.target.value } })} />
+                </label>
+              ))}
+            </div>
+          </div>
           {field('flightDelayRate', '운항 지연 비율', `${pctSpan(R.flightDelayRate)} · 기본 ${pctText(d.flightDelayRate)}%`, form.flightDelayPct, '%', (v) => set({ flightDelayPct: v }), { min: 0, max: R.flightDelayRate.max * 100 })}
           <p className="sim-note">시뮬레이터가 흉내 내는 현장 실제 운영입니다. 예측이 가정하는 창구 수는 설정(톱니바퀴)에서 바꿉니다.</p>
           <div className="scroll-x">
@@ -401,7 +438,7 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
               {confirm.changes.length ? (
                 <ul className="sim-changes">{confirm.changes.map((c) => <li key={c}>{c}</li>)}</ul>
               ) : (
-                <p className="nd-note">바뀌는 항목이 없습니다. 같은 설정으로 하루를 다시 만듭니다.</p>
+                <p className="nd-note">바뀌는 항목이 없습니다. 같은 설정으로 시작일부터 다시 만듭니다.</p>
               )}
               <p className="sim-warn">{APPLY_WARNING}</p>
             </div>

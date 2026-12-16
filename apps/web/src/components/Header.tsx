@@ -1,7 +1,8 @@
-import { toIsoKst, type Snapshot } from '@ax/shared';
+import type { Snapshot } from '@ax/shared';
 import type { Conn } from '../api';
 import { num } from '../format';
 import { tabsFor, toHash, type ViewId } from '../views/route';
+import { headerClockText, simBadgeText } from '../views/simForm';
 
 export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot | null; now: number; conn: Conn; view: ViewId; onSettings: () => void }) {
   const col = snap?.collector;
@@ -9,7 +10,9 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
   const stale = !!col && (!!col.error || col.stale);
   const disconnected = conn === 'error' || conn === 'connecting';
   const live = !!snap && !stale && !disconnected;
-  const iso = toIsoKst(now);
+  /** mock 빨리 감기 배지: "×1440 · 3/7일째(수)" · "기간 끝" */
+  const fast = col?.mode === 'mock' && snap ? simBadgeText(col.sim, snap.today) : null;
+  const ended = !!col?.sim?.ended;
   const tip = col?.error
     ? `수집 오류: ${col.error}`
     : stale
@@ -33,6 +36,12 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
               사용자 설정
             </a>
           )}
+          {fast && (
+            <a className={ended ? 'badge sim-fast ended' : 'badge sim-fast'} href={toHash('sim')}
+              title={ended ? '더미 데이터 기간이 끝나 시뮬레이터 시각이 멈췄습니다 (마지막 날 24:00)' : '더미 데이터를 빨리 감는 중입니다 (배속 · 진행 중인 날 / 기간)'}>
+              {fast}
+            </a>
+          )}
         </div>
         <div className="subtitle">주문 → 창고작업 → 보세운송신고 → 인도장 대기 → 수령 · 빌상태 × 상품위치 기준 실시간 집계</div>
       </div>
@@ -46,7 +55,7 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
             {live ? 'LIVE' : stale ? `수집 지연 ${col?.lagSec ?? '?'}초` : col?.error ? '수집 오류' : '연결 중'}
           </span>
           <span className="mono" style={{ fontWeight: 500, fontSize: 13 }}>
-            {iso.slice(0, 10)} {iso.slice(11, 19)}
+            {headerClockText(now, col?.mode === 'mock' && ended)}
           </span>
         </div>
         <button className="gear" onClick={onSettings} aria-label="설정" title="정체 기준 · SLA 설정">

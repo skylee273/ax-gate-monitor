@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type OnePackAnalysis, type OnePackRangeRow, type Settings, type SimConfig, type SimConfigState, type Snapshot } from '@ax/shared';
 import { adminHeaders, readAdminToken } from './adminToken';
+import { clockAnchorOf, clockNow, type ClockAnchor } from './clock';
 
 export const isFixture = () => new URLSearchParams(location.search).has('fixture');
 
@@ -103,11 +104,11 @@ export function useSnapshot() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [conn, setConn] = useState<Conn>('connecting');
   const [demo, setDemo] = useState(false);
-  /** 서버(시뮬레이터) 시각 - 브라우저 시각 */
-  const offsetRef = useRef(0);
+  /** 화면 시계 기준: 마지막 스냅샷 시각 · 받은 실제 시각 · 배속(mock 빨리 감기) */
+  const clockRef = useRef<ClockAnchor | null>(null);
 
   const accept = useCallback((s: Snapshot) => {
-    offsetRef.current = Date.parse(s.asOf) - Date.now();
+    clockRef.current = clockAnchorOf(s, Date.now());
     setSnap(s);
   }, []);
 
@@ -162,15 +163,22 @@ export function useSnapshot() {
     };
   }, [accept]);
 
-  return { snap, setSnap, conn, demo, offsetRef };
+  return { snap, setSnap, conn, demo, clockRef };
 }
 
-/** 1초마다 갱신되는 서버 기준 현재 시각(ms) */
-export function useServerClock(offsetRef: React.RefObject<number>) {
-  const [now, setNow] = useState(() => Date.now() + (offsetRef.current ?? 0));
+/**
+ * 1초마다 갱신되는 서버 기준 현재 시각(ms). 스냅샷 시각 사이를 늘린다 — mock 빨리 감기면 배속을 곱하고 기간이 끝났으면 멈춘다 (clock.ts).
+ * 스냅샷을 받기 전에는 브라우저 시계.
+ */
+export function useServerClock(clockRef: React.RefObject<ClockAnchor | null>, asOf: string | null) {
+  const [now, setNow] = useState(() => clockNow(clockRef.current, Date.now()));
+  // 스냅샷을 받으면 다음 1초를 기다리지 않고 맞춘다 (첫 스냅샷 전에는 브라우저 시계라 시뮬레이터 날짜와 다르게 보인다)
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now() + (offsetRef.current ?? 0)), 1000);
+    setNow(clockNow(clockRef.current, Date.now()));
+  }, [clockRef, asOf]);
+  useEffect(() => {
+    const id = setInterval(() => setNow(clockNow(clockRef.current, Date.now())), 1000);
     return () => clearInterval(id);
-  }, [offsetRef]);
+  }, [clockRef]);
   return now;
 }

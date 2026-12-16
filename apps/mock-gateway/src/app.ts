@@ -24,7 +24,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
-  DEFAULT_SIM_CONFIG, formatDbTime, kstDayStart, parseDbTime, simDayOf, toIsoKst, validateSimConfig, weekdayOf, WEEKDAY_LABEL,
+  DEFAULT_SIM_CONFIG, formatDbTime, kstDayStart, parseDbTime, SIM_RANGE_DISCARDED, simDayOf, toIsoKst, validateSimConfig, weekdayOf, WEEKDAY_LABEL,
   type FlightRow, type Page, type SaleBillHeader, type SimConfig,
 } from '@ax/shared';
 import { flightsAsOf, scheduleFor, simDayOptionsOf, simOptionsOf, simulateDay, type SimResult } from './sim.js';
@@ -325,7 +325,7 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
           `요청한 범위는 이미 버린 날입니다 — Mock Gateway는 어제 · 오늘 · 내일만 보관합니다. ` +
             `${formatDbTime(s.keptFrom, 8)} 0시 이후부터 다시 받으세요`,
         ),
-        { statusCode: 400 },
+        { statusCode: 400, apiCode: SIM_RANGE_DISCARDED },
       );
     }
 
@@ -346,8 +346,9 @@ export function createApp(opts: CreateAppOptions): FastifyInstance {
     return { items, nextCursor: enc(last), hasMore, asOf: toIsoKst(simNowOf(s)) };
   }
 
-  app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
-    reply.status(err.statusCode ?? 500).send({ code: err.statusCode === 400 ? 'BAD_REQUEST' : 'INTERNAL', message: err.message });
+  // apiCode: 받는 쪽이 문장 대신 알아볼 고정 코드 (버린 날 SIM_RANGE_DISCARDED). 없으면 지금처럼 BAD_REQUEST · INTERNAL
+  app.setErrorHandler((err: Error & { statusCode?: number; apiCode?: string }, _req, reply) => {
+    reply.status(err.statusCode ?? 500).send({ code: err.apiCode ?? (err.statusCode === 400 ? 'BAD_REQUEST' : 'INTERNAL'), message: err.message });
   });
 
   app.get('/health', async () => ({ ok: true, simNow: toIsoKst(simNowOf(current())) }));

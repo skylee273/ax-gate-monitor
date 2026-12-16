@@ -25,8 +25,8 @@ const newer = (a: Insight | null, b: Insight | null) => {
 };
 
 export function App() {
-  const { snap, setSnap, conn, demo, offsetRef } = useSnapshot();
-  const now = useServerClock(offsetRef);
+  const { snap, setSnap, conn, demo, clockRef } = useSnapshot();
+  const now = useServerClock(clockRef, snap?.asOf ?? null);
   const { view } = useRoute();
   const [selId, setSelId] = useState<ClusterId | null>(null);
   const [mapH, setMapH] = useState(560);

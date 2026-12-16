@@ -247,6 +247,12 @@ export interface SimConfigState {
   today?: { bills: number; events: number; voc: number };
 }
 
+/**
+ * Mock Gateway 오류 코드: 요청한 범위(from · 커서)가 이미 버린 날이다 (400 `{ code, message }`, 어제 · 오늘 · 내일만 보관).
+ * 받는 쪽(서버)은 문장이 아니라 이 코드로 알아보고 진행 중인 날 06:00부터 다시 받는다. 실제 Gateway에는 없는 코드다.
+ */
+export const SIM_RANGE_DISCARDED = 'SIM_RANGE_DISCARDED';
+
 /** 시나리오를 id로 찾는다 (하루 만들기가 id로만 찾으므로 순서 · 이름표는 결과에 영향이 없다) */
 const scenarioById = (c: SimConfig) => new Map(c.scenarios.map((s) => [s.id, s]));
 

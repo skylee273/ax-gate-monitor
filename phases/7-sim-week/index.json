@@ -23,7 +23,8 @@
     {
       "step": 3,
       "name": "web-sim-week",
-      "status": "pending"
+      "status": "completed",
+      "summary": "웹 빨리 감기: simForm.ts SimForm에 days(문자열)·weekdayScale(Record<Weekday,string>) 추가, toForm/fromForm 양방향(적용해도 기본값으로 돌아가지 않음), errorText에 '기간(일)'·'요일별 물량 배율 X'. 새 순수 export: SPEED_PRESETS[1,60,360,1440], mondayOf(YYYYMMDD), weekPreset(form,today)(이번 주 월요일·06:00·7일·1440, 다른 칸 그대로·적용 안 함), simProgressText(state)('진행: 3/7일째 (수) · 시뮬레이터 10:24 · ×1440', 끝나면 '기간 끝 — 시각이 멈췄습니다', 여러 날 필드 없는 Mock은 1일째·설정 기간), simClockText(끝나면 '24:00:00 (멈춤)'), statusPollMs(speed,ended)(배속>1·진행 중 1초, 아니면 10초), simBadgeText(collector.sim, snap.today)('×1440 · 3/7일째(수)', ended면 '기간 끝', 1배 진행 중·없음 null), headerClockText(now,ended)(끝나서 멈춘 다음 날 0시는 'YYYY-MM-DD 24:00:00'(마지막 날)). 새 apps/web/src/clock.ts: clockAnchorOf(snap, 받은 시각)·clockNow(anchor, wall) — mock이면 collector.sim.speed 곱, 끝=진행 중인 날 0시+(days−dayIndex)일 상한, ended 멈춤, gateway·sim 없음 1배(서버 simClock.clockNow와 같은 규칙). api.ts useSnapshot은 offsetRef 대신 clockRef 반환, useServerClock(clockRef, snap.asOf)는 스냅샷을 받으면 바로 맞춤. SimView: 1주 빨리 감기 버튼(기준 날 = snap.today, 기간 끝이면 state.day), 배속 빠른 선택, 기간(일), 요일별 배율 7칸, 진행 문장, 진행 중인 날·누계 빌 수. Header 배지 .sim-fast. 다른 탭: 인도장 예측·다음 날은 SSE 스냅샷을 따르고, 일일 요약·원패킹은 주기 새로고침이 없어 바꾸지 않음. dataCatalog /api/sim/config 설명에 새 필드. step2 후속: shared SIM_RANGE_DISCARDED 상수, Mock 버린 날 400 code='SIM_RANGE_DISCARDED'(그 밖 400은 BAD_REQUEST), 서버 isDiscardedRange는 본문 JSON code로만 판단(mock만), 복구 시 BACKFILL_FROM 무시하고 진행 중인 날 06:00(테스트: 코드 다르면 비우지 않음, gateway 모드 비우지 않음). Playwright(4098/4198): 1주 빨리 감기→적용→96초, 1/7(월)→2/7(화) 약 45초, KPI·인도장 예측 갱신, 페이지 오류 0(favicon 404 콘솔만); 2일 기간 끝까지 '기간 끝'·시계 멈춤 확인. 관찰: 자정 이후 06시 무렵까지 관제 KPI 0(오늘 기준 집계, 미수정, plan.md). 테스트 875 통과, backtest 도착 24.1%·수령 18.7% 불변. 위험 경로 packages/shared/src/sim.ts → prepare.py 실행."
     }
   ]
 }

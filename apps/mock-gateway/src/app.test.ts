@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_SIM_CONFIG, kstDayStart, toIsoKst, type B00101HRow, type SimConfig, type VocRow } from '@ax/shared';
+import { DEFAULT_SIM_CONFIG, SIM_RANGE_DISCARDED, kstDayStart, toIsoKst, type B00101HRow, type SimConfig, type VocRow } from '@ax/shared';
 import { configFromEnv, createApp, loadSimConfig } from './app.js';
 
 const MIN = 60_000;
@@ -415,7 +415,9 @@ describe('만든 날 보관: 어제 · 오늘 · 내일만 (days > 1)', () => {
     ]) {
       const res = await app.inject({ method: 'GET', url });
       expect(res.statusCode, url).toBe(400);
-      expect(res.json().code).toBe('BAD_REQUEST');
+      // 받는 쪽(서버)은 문장이 아니라 이 코드로 알아본다
+      expect(res.json().code).toBe(SIM_RANGE_DISCARDED);
+      expect(SIM_RANGE_DISCARDED).toBe('SIM_RANGE_DISCARDED');
       expect(res.json().message).toMatch(/버린/);
       expect(res.json().message).toContain('20261215');
     }
@@ -443,7 +445,11 @@ describe('만든 날 보관: 어제 · 오늘 · 내일만 (days > 1)', () => {
     const made = logs.filter((m) => m.startsWith('[sim]') && / 날 \d+\/5 /.test(m)).map((m) => m.match(/ 날 (\d+)\/5 /)![1]);
     // 날 0(기동) · 날 2(어제) · 날 3(오늘)만 만든다. 날 1은 건너뛴다
     expect(made).toEqual(['1', '3', '4']);
-    expect((await app.inject({ method: 'GET', url: '/v1/bond/bill-loc-hist?from=2026121512000000' })).statusCode).toBe(400);
+    const gone = await app.inject({ method: 'GET', url: '/v1/bond/bill-loc-hist?from=2026121512000000' });
+    expect([gone.statusCode, gone.json().code]).toEqual([400, SIM_RANGE_DISCARDED]);
+    // 그 밖의 400(시작점 없음)은 지금처럼 BAD_REQUEST
+    const noStart = await app.inject({ method: 'GET', url: '/v1/bond/bill-loc-hist' });
+    expect([noStart.statusCode, noStart.json().code]).toEqual([400, 'BAD_REQUEST']);
     const ok = await app.inject({ method: 'GET', url: '/v1/bond/bill-loc-hist?from=2026121600000000&limit=5000' });
     expect(ok.statusCode).toBe(200);
     expect(ok.json().items.length).toBeGreaterThan(0);

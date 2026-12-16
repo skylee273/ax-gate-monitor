@@ -4,7 +4,7 @@
  */
 import { EventEmitter } from 'node:events';
 import {
-  CLUSTER_BY_ID, formatDbTime, GATES, isDefaultSimConfig, kstDayStart, LEVEL_LABEL, toIsoKst,
+  CLUSTER_BY_ID, formatDbTime, GATES, isDefaultSimConfig, kstDayStart, LEVEL_LABEL, SIM_RANGE_DISCARDED, toIsoKst,
   type ClusterId, type EventItem, type FlightRow, type Forecast, type ForecastAccuracy, type Insight, type Level, type OnePackAnalysis, type Snapshot,
 } from '@ax/shared';
 import { agentResultTiming, isFresh, toInsight, type AgentResult, type AgentResultOutcome } from './agentResult.js';
@@ -170,11 +170,12 @@ export class Engine extends EventEmitter {
   /**
    * 첫 수집 시작점(커서가 비었을 때만): BACKFILL_FROM이 있으면 그 값, 없으면
    * mock 모드는 시뮬레이터 날짜(/_sim/info의 day) 06:00, 실제 Gateway 모드는 실제 오늘(KST) 06:00.
+   * skipBackfill: 버린 날에서 다시 받을 때 — BACKFILL_FROM도 이미 버린 날일 수 있어 진행 중인 날 06:00부터 받는다.
    */
-  private ensureCursor() {
+  private ensureCursor(skipBackfill = false) {
     if (this.billCursor.from || this.billCursor.cursor) return;
     const day = this.cfg.mode === 'mock' && this.simInfo ? this.simInfo.day : formatDbTime(kstDayStart(Date.now()), 8);
-    const from = this.cfg.backfillFrom ?? `${day}06000000`;
+    const from = (skipBackfill ? null : this.cfg.backfillFrom) ?? `${day}06000000`;
     this.billCursor = { from };
     this.vocCursor = { from: from.slice(0, 14) };
     this.baselineFrom = this.cfg.baselineGateway ? from : null;
@@ -206,9 +207,15 @@ export class Engine extends EventEmitter {
   /**
    * mock 모드: Mock Gateway가 이미 버린 날 범위라고 400을 줬는가 (어제 · 오늘 · 내일만 보관 — 서버가 하루 넘게 수집하지 못했다).
    * 이 커서로는 다시 받을 수 없으므로 처음부터 다시 받는다. 실제 Gateway 모드는 해당 없음.
+   * 문장이 아니라 고정 오류 코드(SIM_RANGE_DISCARDED)로 알아본다 — 문장은 바뀔 수 있다.
    */
   private isDiscardedRange(e: unknown) {
-    return this.cfg.mode === 'mock' && e instanceof GatewayHttpError && e.status === 400 && e.body.includes('버린 날');
+    if (this.cfg.mode !== 'mock' || !(e instanceof GatewayHttpError) || e.status !== 400) return false;
+    try {
+      return (JSON.parse(e.body) as { code?: unknown } | null)?.code === SIM_RANGE_DISCARDED;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -302,7 +309,7 @@ export class Engine extends EventEmitter {
         if (!this.isDiscardedRange(e)) throw e;
         console.log(`[sim] Mock Gateway가 이미 버린 날 범위입니다 — 받은 자료를 비우고 ${this.simInfo?.day ?? ''} 06:00부터 다시 받습니다`);
         this.clearCollected(); // 시뮬레이터 정보(simInfo)는 그대로 — 같은 세대의 진행 중인 날부터 받는다
-        this.ensureCursor();
+        this.ensureCursor(true);
         await this.poll();
       }
       this.error = null;
