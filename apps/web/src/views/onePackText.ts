@@ -61,7 +61,7 @@ export function workloadLine(w: OnePackAnalysis['workload']): string {
  */
 export function bucketDiffText(row: BucketRow, minSample: number): { short: boolean; text: string } {
   const d = row.undeliveredDiff;
-  if (!d || row.onePack.customers < minSample || row.split.customers < minSample) return { short: true, text: '표본 부족' };
+  if (!d || row.onePack.customers < minSample || row.split.customers < minSample) return { short: true, text: ONEPACK_TERMS.shortSample };
   if (d.low === null || d.high === null) return { short: false, text: noIntervalText(row.onePack.undeliveredRate) };
   return { short: false, text: `${one(d.value)}%p (95% 구간 ${one(d.low)}~${one(d.high)}%p)` };
 }
@@ -88,6 +88,22 @@ export function barPct(n: number, max: number): number {
 /** 늦은 빌의 라벨 · 설명 (결정 #42). 실제로 다시 합친 건수가 아니다 */
 export const LATE_BILLS_LABEL = '늦게 도착한 빌';
 export const LATE_BILLS_DESC = '첫 회차보다 늦게 접수된 빌 — 출국 전 · 미인도 고객 포함, 실제로 합친 건수가 아님';
+
+/**
+ * 화면과 "원패킹 분석이란?" 설명 카드(OnePackExplainer)가 함께 쓰는 용어 (phase 8 step 6).
+ * 설명 그림의 이름표는 이 값만 쓴다 — 화면에 없는 말로 설명하지 않게 onePackHelp.test.ts가 맞춰 본다
+ */
+export const ONEPACK_TERMS = {
+  splitRate: '분할 고객 비율',
+  lateBills: LATE_BILLS_LABEL,
+  undeliveredRate: '미인도 비율',
+  diff: '차이',
+  interval: '95% 구간',
+  partial: '일부만 도착',
+  noneReceived: '한 건도 안 옴',
+  shortSample: '표본 부족',
+  workload: '합치기 작업량',
+} as const;
 
 /** 머리의 계산 · 기록 시각 (결정 #45): 오늘은 'HH:MM 계산', 지난 날짜는 'HH:MM 기록' (KST). 읽을 수 없으면 null */
 export function stampText(computedAt: string, isToday: boolean): string | null {
@@ -117,8 +133,8 @@ export function canceledText(a: Pick<OnePackAnalysis, 'canceledBills' | 'partlyC
  */
 export function extraGroups(a: Pick<OnePackAnalysis, 'partial' | 'noneReceived'>): { name: string; customers: number; rate: string | null }[] {
   const out: { name: string; customers: number; rate: string | null }[] = [];
-  if (a.partial) out.push({ name: '일부만 도착', customers: a.partial.customers, rate: pct(a.partial.undeliveredRate) });
-  if (a.noneReceived !== null) out.push({ name: '한 건도 안 옴', customers: a.noneReceived, rate: null });
+  if (a.partial) out.push({ name: ONEPACK_TERMS.partial, customers: a.partial.customers, rate: pct(a.partial.undeliveredRate) });
+  if (a.noneReceived !== null) out.push({ name: ONEPACK_TERMS.noneReceived, customers: a.noneReceived, rate: null });
   return out;
 }
 

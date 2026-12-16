@@ -5,8 +5,9 @@ import { cx } from '../format';
 import { nextDayDateText } from './forecastText';
 import {
   barPct, bucketDiffText, bucketLabel, canceledText, extraGroups, LATE_BILLS_DESC, LATE_BILLS_LABEL, lateHours, minText, oldRecordNote, pct, pickDate,
-  sampleOf, stampText, trendRange, verdictLine, workloadLine,
+  ONEPACK_TERMS, sampleOf, stampText, trendRange, verdictLine, workloadLine,
 } from './onePackText';
+import { OnePackExplainer } from './OnePackExplainer';
 import { useRoute } from './route';
 
 const num = (n: number) => n.toLocaleString('ko-KR');
@@ -87,6 +88,7 @@ export function OnePackView({ snap }: { snap: Snapshot }) {
           <button type="button" className="btn" disabled={!current?.data} onClick={() => window.print()}>인쇄</button>
         </div>
       </div>
+      <OnePackExplainer />
       <p className="nd-note">
         출국일 기준 · 빌 2건 이상 고객 · 접수일시(분 단위)가 다르면 분할, 하나면 원패킹.
         {date === today
@@ -144,7 +146,7 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
         </div>
         <div className="op-kpis">
           <div className="sm-kpi">
-            <span className="l">분할 고객 비율</span>
+            <span className="l">{ONEPACK_TERMS.splitRate}</span>
             <span className="v mono op-big">{pct(occ.splitRate)}</span>
             <span className="sub">분할 {num(occ.splitCustomers)}명 / 대상 {num(occ.customers)}명</span>
           </div>
@@ -309,7 +311,7 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
 
       <section className="card op-card" data-section="workload">
         <div className="hd">
-          <span className="fc-ttl">합치기 작업량 <span className="chip">추정</span></span>
+          <span className="fc-ttl">{ONEPACK_TERMS.workload} <span className="chip">추정</span></span>
           <span className="sub">실제로 잰 작업시간이 아닙니다</span>
         </div>
         <p className="op-work" data-testid="op-workload">{workloadLine(a.workload)}</p>

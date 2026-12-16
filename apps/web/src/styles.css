@@ -643,3 +643,74 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   .op-notes { padding: 4px 0 0; gap: 2px; }
   .op-notes ul { font-size: 8.5px; line-height: 1.35; color: var(--text); padding-left: 14px; }
 }
+
+/* === 8-6 원패킹 설명 === */
+/* "원패킹 분석이란?" 접히는 설명 카드 (views/OnePackExplainer.tsx). 높이는 grid-template-rows 0fr ↔ 1fr로 펼친다 —
+   OS 동작 줄이기 · 서랍 "움직임 줄이기"는 위 공통 규칙이 transition을 꺼서 바로 열리고 닫힌다 */
+.oph { padding: 0; overflow: hidden; }
+.oph-hd { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 12px 18px; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; border-radius: 12px; }
+.oph-hd:hover { background: var(--hover); }
+.oph-hd:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.oph-ttl { font-size: 14px; font-weight: 700; }
+.oph-hd .sub { flex: 1; }
+.oph-chev { align-self: center; color: var(--text2); transform: rotate(-90deg); transition: transform var(--dur-base) var(--ease-out); }
+.oph.open .oph-chev { transform: rotate(0deg); }
+.oph-wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-base) var(--ease-out); }
+.oph.open .oph-wrap { grid-template-rows: 1fr; }
+.oph-in { min-height: 0; overflow: hidden; }
+.oph-in > * { margin-left: 18px; margin-right: 18px; }
+.oph-figs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; border-top: 1px solid var(--hairline); padding-top: 14px; }
+.oph-fig { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.oph-fig.wide { grid-column: 1 / -1; }
+.oph-fig figcaption { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; line-height: 1.55; color: var(--text2); }
+.oph-fig figcaption b { font-size: 13px; color: var(--text); }
+.oph-svg { display: block; width: 100%; max-width: 440px; height: auto; font-family: var(--sans); }
+.oph-svg.read { max-width: 760px; }
+.oph-foot { margin-top: 12px; margin-bottom: 14px; }
+/* SVG 그림: 기본은 흑백, 원패킹 = 강조 파랑, 분할 = 시스템 주황 */
+.oph-svg .oph-t { font-size: 11px; fill: var(--text); }
+.oph-svg .oph-t.c { text-anchor: middle; }
+.oph-svg .oph-t.s { font-size: 10px; }
+.oph-svg .oph-t.mute { fill: var(--text3); }
+.oph-svg .oph-t.term { font-size: 13px; font-weight: 700; }
+.oph-svg .oph-t.note { fill: var(--text2); font-size: 11px; }
+.oph-svg .one-t { fill: var(--accent); font-weight: 600; }
+.oph-svg .split-t { fill: #c56a00; font-weight: 600; }
+.oph-svg .oph-head { fill: var(--text2); }
+.oph-svg .oph-arrow { fill: none; stroke: var(--text2); stroke-width: 1.4; }
+.oph-svg .oph-arrow.one { stroke: var(--accent); }
+.oph-svg .oph-arrow.split { stroke: #ff9500; }
+.oph-svg .oph-arrow.dash { stroke-dasharray: 4 3; }
+.oph-svg .oph-arrow.lab { stroke: var(--text3); stroke-width: 1; }
+.oph-svg .oph-person circle, .oph-svg .oph-person path { fill: var(--text3); }
+.oph-svg .oph-person.one circle, .oph-svg .oph-person.one path { fill: var(--accent); }
+.oph-svg .oph-person.split circle, .oph-svg .oph-person.split path { fill: #ff9500; }
+.oph-svg .oph-bill > path:first-child { fill: var(--panel); stroke: var(--text2); stroke-width: 1; }
+.oph-svg .oph-bill.split > path:first-child { stroke: #ff9500; stroke-width: 1.4; }
+.oph-svg .oph-bill-line { fill: none; stroke: var(--text3); stroke-width: 0.9; }
+.oph-svg .oph-box rect { fill: var(--chip); stroke: var(--text2); stroke-width: 1; }
+.oph-svg .oph-box.one rect { fill: rgb(0 122 255 / 0.12); stroke: var(--accent); }
+.oph-svg .oph-box.split rect { fill: rgb(255 149 0 / 0.16); stroke: #ff9500; }
+.oph-svg .oph-tape { stroke: var(--text3); stroke-width: 1; }
+.oph-svg .oph-house { fill: none; stroke: var(--text2); stroke-width: 1.2; stroke-linejoin: round; }
+.oph-svg .oph-counter path, .oph-svg .oph-counter rect { fill: var(--panel); stroke: var(--text2); stroke-width: 1.2; stroke-linejoin: round; }
+.oph-svg .oph-counter .oph-win { fill: var(--chip); stroke-width: 0.8; }
+.oph-svg .oph-check circle { fill: var(--accent); }
+.oph-svg .oph-check path, .oph-svg .oph-clock path { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.oph-svg .oph-clock circle { fill: #ff9500; }
+.oph-svg .oph-screen { fill: var(--bg); stroke: var(--line); }
+.oph-svg .oph-blk { fill: var(--text3); }
+.oph-svg .oph-blk.lite { fill: var(--panel); stroke: var(--line); }
+.oph-svg .oph-blk.out { fill: var(--line2); }
+.oph-svg .oph-blk.dashed { fill: none; stroke: var(--text3); stroke-dasharray: 3 2; }
+.oph-svg .oph-chip { fill: var(--chip); stroke: var(--text3); stroke-width: 0.8; }
+.oph-svg .oph-bar.late { fill: var(--text2); }
+.oph-svg .oph-bar.one { fill: var(--accent); }
+.oph-svg .oph-bar.split { fill: #ff9500; }
+.oph-svg .oph-axis { stroke: var(--text3); stroke-width: 1; }
+.oph-svg .oph-zero { stroke: var(--text); stroke-width: 1.2; stroke-dasharray: 2 2; }
+.oph-svg .oph-ci { stroke: var(--text); stroke-width: 3; stroke-linecap: round; opacity: 0.35; }
+.oph-svg .oph-dot { fill: var(--text); }
+@media (max-width: 760px) { .oph-figs { grid-template-columns: minmax(0, 1fr); } }
+/* 인쇄 장표에는 설명 카드를 넣지 않는다 (화면 도움말) */
+@media print { .oph { display: none; } }

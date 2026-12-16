@@ -36,7 +36,8 @@
     {
       "step": 6,
       "name": "onepack-explainer",
-      "status": "pending"
+      "status": "completed",
+      "summary": "모듈: views/OnePackExplainer.tsx(<OnePackExplainer/> — 원패킹 탭 머리 바로 아래 '원패킹 분석이란?' 접히는 카드, 인라인 SVG 그림 3장: 원패킹 · 분할 · 이 화면 읽는 법(화면 숫자 이름 → 줄인 화면 영역 화살표)), views/onePackHelp.ts(ONEPACK_HELP_KEY='ax.onepackHelp' · readHelpOpen(처음/값 없음=펼침, '0'만 접힘) · writeHelpOpen('1'/'0') · HELP_FIGURES 문구 · 그림 3 이름표), onePackText.ts ONEPACK_TERMS(분할 고객 비율 · 늦게 도착한 빌=LATE_BILLS_LABEL · 미인도 비율 · 차이 · 95% 구간 · 일부만 도착 · 한 건도 안 옴 · 표본 부족 · 합치기 작업량) — extraGroups · bucketDiffText · KPI 라벨 · 작업량 제목이 같은 상수를 씀, onePackHelp.test.ts가 화면과 그림 이름표 일치 확인. CSS: styles.css 끝 '/* === 8-6 원패킹 설명 === */' 한 덩어리 — .oph(.open) · .oph-hd(button, aria-expanded · aria-controls, Enter/Space) · .oph-chev · .oph-wrap(grid-template-rows 0fr↔1fr, --dur-base --ease-out, 접힘은 inert + aria-hidden) · .oph-figs · .oph-fig(.wide) · .oph-svg(.read) 및 SVG 조각 클래스, 인쇄 때 숨김. 움직임 줄이기는 공통 규칙(OS · data-reduce-motion)이 transition을 꺼서 바로 열리고 닫힘. step 1~5보다 먼저 병렬 실행 — 새 표 클래스 · 세그먼트 단추는 쓰지 않음(step 7이 통일할 때 .oph-hd 모양 확인). 좁은 화면에서 그림 3 글자가 작음(note 기록)."
     },
     {
       "step": 7,
