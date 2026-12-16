@@ -16,7 +16,8 @@
     {
       "step": 2,
       "name": "monitor-motion",
-      "status": "pending"
+      "status": "completed",
+      "summary": "모듈: motion/monitorPolarity.ts(MONITOR_POLARITY 극성 표 — 처리 중 · 리드타임 · 체류 빌 · 평균 체류 · SLA 대비 · 히트맵 칸 · VOC · 미인도 · 출국 임박 = higherWorse, 1시간 인도 · 수령 = higherBetter, 상관 r · 매핑 건수 · 빌상태×상품위치 칸 = neutral; stagePolarity(4단계만 higherBetter) · levelCountPolarity(원활 수만 higherBetter)), motion/ring.ts(nextRing(s, change, reduced): 나빠짐만 고리, 진행 중이면 차례만 올림 · ringClass → 'ring-worse ring-a|ring-b'), hooks.ts useLevelRing(level)(--dur-ring 뒤 뗌, 처음 등급 · 좋아짐 · 줄이기 중 없음), tokens.ts DUR_RING_MS=900. 화면: 지도 마커 <Ring>(정체 무한 pulse 삭제 → 나빠진 순간 한 번 0.9초) · 마커 체류 빌/라벨 분 · 등급별 구간 수(요약 카드 · 범례) <Num>; 히트맵 HeatCell(useChangeFlash + 칸 색 전환), 빌상태×상품위치 칸 <Num neutral>; 옆 패널 단계별 건 · SLA 대비, TOP5 건 · 평균 체류, 상세 KPI · 표 건/분 <Num>(Detail key=구간 id로 구간 바꿀 때 빛나지 않음); 아래 패널 판매형태 처리 중 · 리드타임, 미인도 전체 · 인도장별 · 반입면장, 출국 임박 합계 · 편별 건; VOC 건수 · 평시 대비 · 연관 % · 상관 r · 매핑 · 구간별 건 · SLA 대비; 머리 리드타임 KPI. CSS(styles.css 끝 '/* === 8-2 관제 모션 === */' 블록): --dur-ring, @keyframes ring-out-a/b, .marker .ring.ring-worse.ring-a|b, 흐름선 stroke · 히트맵 칸 · mx-cell · 관제 막대(.side/.row4/.voc-grid .track .fill) 전환. @keyframes pulse 삭제. 데모: dev/fixtureTick.ts가 히트맵 현재 시각 칸도 회차마다 바꿈. Playwright(목업 file://): 고리는 원활→주의 · 주의→정체에서만(5.1s · 10.1s · 25.1s), 정체→주의 · 주의→원활 없음; 마커 테두리 0.4s 색 전환 중간값 확인; 머리 KPI 920→930 사이 중간값 굴림; 한 회차 하이라이트 38~44개 같은 시각(차이 0ms); 첫 로드 하이라이트 없음; reducedMotion · 서랍 토글: 고리 0 · 굴림 없음 · transition 0s; page error 0. 다음 step이 쓸 것: 관제 외 숫자도 MONITOR_POLARITY처럼 화면별 극성 표를 순수 모듈로; 고리 · 하이라이트 클래스 이름 그대로."
     },
     {
       "step": 3,

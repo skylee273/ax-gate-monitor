@@ -58,4 +58,14 @@ describe('데모 스냅샷 진행 — 목업에서 수집이 새로 온 것처�
     expect(cl(advanceFixture(base, 2, settings), 'gT1W').level).toBe('jam');
     expect(s1.settings).toBe(settings);
   });
+  it('히트맵: 현재 시각 칸만 [1, 1.15, 0.9, 1.25, 0.95, 1.1][(회차 + 행 순번) % 6]배 — 다른 시각 칸 · 빈 칸은 그대로', () => {
+    const ci = base.heatmap.hours.indexOf(base.heatmap.currentHour);
+    const s1 = advanceFixture(base, 1);
+    const r0 = base.heatmap.rows[0].cells[ci]!;
+    expect(s1.heatmap.rows[0].cells[ci]).toBeCloseTo(r0 * 1.15, 10);
+    const r1 = base.heatmap.rows[1].cells[ci]!;
+    expect(s1.heatmap.rows[1].cells[ci]).toBeCloseTo(r1 * 0.9, 10);
+    s1.heatmap.rows.forEach((r, j) => r.cells.forEach((v, i) => i !== ci && expect(v).toBe(base.heatmap.rows[j].cells[i])));
+    expect(base.heatmap.rows[0].cells[ci]).toBe(r0);
+  });
 });

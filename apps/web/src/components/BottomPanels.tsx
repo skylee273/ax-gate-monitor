@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { EventItem, Insight, Snapshot } from '@ax/shared';
 import type { Conn } from '../api';
-import { num, timeHm, timeHms } from '../format';
+import { timeHm, timeHms } from '../format';
+import { MONITOR_POLARITY as P } from '../motion/monitorPolarity';
+import { Num } from '../motion/Num';
 import { C, LV } from '../theme';
 import { causeRows, leadText, liveStatus, stageCompareView } from './monitorText';
 import { SourceTag } from './SidePanel';
@@ -135,7 +137,7 @@ export function SaleTypesUndelivered({ snap }: { snap: Snapshot }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
               <span style={{ fontWeight: 600 }}>{s.saleType}</span>
               <span style={{ color: 'oklch(0.5 0.012 250)' }}>
-                처리 중 <b className="mono" style={{ color: 'oklch(0.25 0.015 250)' }}>{num(s.inProcess)}</b> · <b className="mono" style={{ color: 'oklch(0.25 0.015 250)' }}>{leadText(s.avgLeadMin)}</b>
+                처리 중 <b className="mono" style={{ color: 'oklch(0.25 0.015 250)' }}><Num value={s.inProcess} polarity={P.saleInProcess} /></b> · <b className="mono" style={{ color: 'oklch(0.25 0.015 250)' }}><Num value={s.avgLeadMin} polarity={P.saleLeadMin} format={leadText} /></b>
               </span>
             </div>
             <div className="track"><div className="fill" style={{ width: `${(s.avgLeadMin / smax) * 100}%`, background: NEUTRAL }} /></div>
@@ -145,17 +147,17 @@ export function SaleTypesUndelivered({ snap }: { snap: Snapshot }) {
       <div className="card col" style={{ gap: 9, flex: 1 }}>
         <div className="hd">
           <span className="ttl">미인도 현황</span>
-          <span className="mono" style={{ fontWeight: 700, fontSize: 13, color: LV.jam.tc }}>{num(u.total)}건</span>
+          <span className="mono" style={{ fontWeight: 700, fontSize: 13, color: LV.jam.tc }}><Num value={u.total} polarity={P.undelivered} />건</span>
         </div>
         {u.byGate.map((g) => (
           <div key={g.clusterId} style={{ display: 'grid', gridTemplateColumns: '86px 1fr 26px', gap: 8, alignItems: 'center', fontSize: 11.5 }}>
             <span>{g.name}</span>
             <div className="track"><div className="fill" style={{ width: `${(g.count / umax) * 100}%`, background: LV.jam.c }} /></div>
-            <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right' }}>{g.count}</span>
+            <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right' }}><Num value={g.count} polarity={P.undelivered} /></span>
           </div>
         ))}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', paddingTop: 8, borderTop: '1px solid var(--line2)', fontSize: 10.5, color: 'oklch(0.5 0.012 250)' }}>
-          <span>반입면장 처리 중 · 06 등록 {u.returnRegistered} / 07 확정 {u.returnConfirmed}</span>
+          <span>반입면장 처리 중 · 06 등록 <Num value={u.returnRegistered} polarity={P.returnPending} /> / 07 확정 <Num value={u.returnConfirmed} polarity={P.returnPending} /></span>
         </div>
       </div>
     </div>
@@ -167,7 +169,7 @@ export function DepartureRisk({ risk }: { risk: Snapshot['departureRisk'] }) {
     <div className="card col" style={{ gap: 6 }}>
       <div className="hd">
         <span className="ttl">출국 임박 리스크</span>
-        <span style={{ fontSize: 11, fontWeight: 700, color: LV.jam.tc }}>{risk.windowMin}분 내 미도착 {num(risk.total)}건</span>
+        <span style={{ fontSize: 11, fontWeight: 700, color: LV.jam.tc }}>{risk.windowMin}분 내 미도착 <Num value={risk.total} polarity={P.departureRisk} />건</span>
       </div>
       {risk.items.length === 0 && <div className="empty">출국 임박 미도착 빌이 없습니다.</div>}
       {risk.items.map((f) => {
@@ -182,7 +184,7 @@ export function DepartureRisk({ risk }: { risk: Snapshot['departureRisk'] }) {
               <span style={{ fontSize: 11.5, fontWeight: 600 }}>{f.dest} · {f.gate}</span>
               <span style={{ fontSize: 10.5, color: C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>현재 {f.location}</span>
             </div>
-            <span className="mono" style={{ fontWeight: 700, fontSize: 12, textAlign: 'right', color: tc }}>{f.count}</span>
+            <span className="mono" style={{ fontWeight: 700, fontSize: 12, textAlign: 'right', color: tc }}><Num value={f.count} polarity={P.departureRisk} /></span>
           </div>
         );
       })}

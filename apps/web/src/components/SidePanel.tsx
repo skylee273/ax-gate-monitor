@@ -1,6 +1,11 @@
 import { BILL_STATUS, GATE_CLUSTER, GOODS_LOC, STAGES, type ClusterId, type GateCode, type ClusterSnapshot, type Insight, type Snapshot } from '@ax/shared';
-import { num, pct } from '../format';
+import { pct } from '../format';
+import { MONITOR_POLARITY as P, stagePolarity } from '../motion/monitorPolarity';
 import { Num } from '../motion/Num';
+
+/** 반올림 정수 (쉼표 없음 — 분 · 표의 분 칸) */
+const int = (n: number) => String(Math.round(n));
+const minText = (n: number) => `${Math.round(n)}분`;
 import { C, LV, STAGE_C } from '../theme';
 import { toHash } from '../views/route';
 import { insightSource } from './insightSource';
@@ -8,7 +13,7 @@ import { insightSource } from './insightSource';
 type Props = { snap: Snapshot; insight: Insight | null; selected: ClusterSnapshot | null; onSelect: (id: ClusterId) => void; onClear: () => void };
 
 export function SidePanel({ snap, insight, selected, onSelect, onClear }: Props) {
-  return <aside className="side">{selected ? <Detail c={selected} insight={insight} onClear={onClear} /> : <Overview snap={snap} onSelect={onSelect} />}</aside>;
+  return <aside className="side">{selected ? <Detail key={selected.id} c={selected} insight={insight} onClear={onClear} /> : <Overview snap={snap} onSelect={onSelect} />}</aside>;
 }
 
 function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId) => void }) {
@@ -30,8 +35,8 @@ function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId
               <span className="mono" style={{ fontWeight: 600, fontSize: 10.5, color: C.text3 }}>0{s.stage + 1}</span>
               <span style={{ fontSize: 12.5, fontWeight: 600 }}>{s.name}</span>
               <div className="track"><div className="fill" style={{ width: `${recv ? 100 : (s.count / maxCnt) * 100}%`, background: L.c }} /></div>
-              <span className="mono" style={{ fontWeight: 600, fontSize: 12, textAlign: 'right' }}><Num value={s.count} polarity={recv ? 'higherBetter' : 'higherWorse'} /></span>
-              <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right', color: recv ? C.muted : L.tc }}>{recv ? '1h' : pct(s.ratio)}</span>
+              <span className="mono" style={{ fontWeight: 600, fontSize: 12, textAlign: 'right' }}><Num value={s.count} polarity={stagePolarity(s.stage)} /></span>
+              <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right', color: recv ? C.muted : L.tc }}>{recv ? '1h' : <Num value={s.ratio} polarity={P.slaRatio} format={pct} />}</span>
             </div>
           );
         })}
@@ -48,14 +53,14 @@ function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId
               <span className="mono" style={{ fontWeight: 600, fontSize: 11, color: C.text3 }}>{i + 1}</span>
               <div className="col" style={{ gap: 1 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 600 }}>{c.name}</span>
-                <span style={{ fontSize: 10.5, color: 'oklch(0.58 0.01 250)' }}>{STAGES[c.stage]} · <Num value={c.count} polarity="higherWorse" />건</span>
+                <span style={{ fontSize: 10.5, color: 'oklch(0.58 0.01 250)' }}>{STAGES[c.stage]} · <Num value={c.count} polarity={P.dwellCount} />건</span>
               </div>
               <div className="track">
                 <div className="fill" style={{ width: `${Math.min(100, (c.avgDwellMin / scale) * 100)}%`, background: L.c }} />
                 <div className="mark" style={{ left: `${(c.sla / scale) * 100}%` }} />
               </div>
               <span className="mono" style={{ fontWeight: 500, fontSize: 11.5, textAlign: 'right' }}>
-                <span style={{ fontWeight: 700, color: L.tc }}>{Math.round(c.avgDwellMin)}</span> / {c.sla}
+                <span style={{ fontWeight: 700, color: L.tc }}><Num value={c.avgDwellMin} polarity={P.avgDwellMin} format={int} /></span> / {c.sla}
               </span>
             </div>
           );
@@ -93,10 +98,10 @@ function Detail({ c, insight, onClear }: { c: ClusterSnapshot; insight: Insight 
           {gate && <a className="fc-go" href={toHash('gate', { g: gate })}>예측 보기 →</a>}
         </div>
         <div className="kpi4">
-          <div><span className="l">체류 빌</span><span className="v">{num(c.count)}</span></div>
-          <div><span className="l">평균 체류</span><span className="v">{Math.round(c.avgDwellMin)}분</span></div>
+          <div><span className="l">체류 빌</span><span className="v"><Num value={c.count} polarity={P.dwellCount} /></span></div>
+          <div><span className="l">평균 체류</span><span className="v"><Num value={c.avgDwellMin} polarity={P.avgDwellMin} format={minText} /></span></div>
           <div><span className="l">SLA</span><span className="v">{c.sla}분</span></div>
-          <div><span className="l">SLA 대비</span><span className="v" style={{ color: L.tc }}>{pct(c.ratio)}</span></div>
+          <div><span className="l">SLA 대비</span><span className="v" style={{ color: L.tc }}><Num value={c.ratio} polarity={P.slaRatio} format={pct} /></span></div>
         </div>
         <div className="col" style={{ gap: 5 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: C.muted }}>
@@ -136,8 +141,8 @@ function Detail({ c, insight, onClear }: { c: ClusterSnapshot; insight: Insight 
               <span style={{ color: 'oklch(0.45 0.012 250)' }}>{r.saleType}</span>
               <span className="mono" style={{ fontSize: 10.5, fontWeight: 500 }}>{r.bill}<span className="nm"> {(BILL_STATUS as Record<string, string>)[r.bill]}</span></span>
               <span className="mono" style={{ fontSize: 10.5, fontWeight: 500 }}>{r.loc}<span className="nm"> {(GOODS_LOC as Record<string, string>)[r.loc]}</span></span>
-              <span className="mono" style={{ fontSize: 11, fontWeight: 600, textAlign: 'right' }}>{num(r.count)}</span>
-              <span className="mono" style={{ fontSize: 11, fontWeight: 700, textAlign: 'right', color: rl ? rl.tc : C.text3 }}>{r.avgDwellMin == null ? '—' : Math.round(r.avgDwellMin)}</span>
+              <span className="mono" style={{ fontSize: 11, fontWeight: 600, textAlign: 'right' }}><Num value={r.count} polarity={P.dwellCount} /></span>
+              <span className="mono" style={{ fontSize: 11, fontWeight: 700, textAlign: 'right', color: rl ? rl.tc : C.text3 }}><Num value={r.avgDwellMin} polarity={P.avgDwellMin} format={int} /></span>
             </div>
           );
         })}

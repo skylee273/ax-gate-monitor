@@ -1,5 +1,5 @@
 /**
- * 데모 스냅샷 진행 (순수 함수). 목업 · ?fixture 화면에서 FIXTURE_TICK_MS마다 수집이 새로 온 것처럼 숫자 · 등급을 조금씩 바꿔
+ * 데모 스냅샷 진행 (순수 함수). 목업 · ?fixture 화면에서 FIXTURE_TICK_MS마다 수집이 새로 온 것처럼 숫자 · 등급 · 히트맵 현재 칸을 조금씩 바꿔
  * 바뀐 칸 하이라이트 · 숫자 굴리기를 볼 수 있게 한다. 무작위 없이 회차(tick)만으로 정해진다. 실제 집계가 아니다.
  * 회차마다 원본(tick 0)에서 다시 계산하므로 오래 켜 두어도 값이 한쪽으로 흘러가지 않는다.
  */
@@ -8,6 +8,8 @@ import { levelOf, toIsoKst, type ClusterId, type Settings, type Snapshot } from 
 export const FIXTURE_TICK_MS = 5000;
 /** 체류 빌 증감표: (회차 + 구간 순번) % 6 */
 const COUNT_DELTA = [0, 3, -2, 4, -1, 2];
+/** 히트맵 현재 시각 칸 배율: (회차 + 행 순번) % 6 — 칸 하이라이트 · 색 전환을 볼 수 있게 */
+const HEAT_FACTOR = [1, 1.15, 0.9, 1.25, 0.95, 1.1];
 /** 1시간 인도 증감: 회차 % 4 */
 const DELIVERED_DELTA = [0, 2, 5, 3];
 /** 등급이 원활 → 주의 → 정체 → 주의 → 원활로 도는 구간 */
@@ -44,9 +46,19 @@ export function advanceFixture(base: Snapshot, tick: number, settings: Settings 
     return next;
   });
 
+  const ci = base.heatmap.hours.indexOf(base.heatmap.currentHour);
+  const heatmap = {
+    ...base.heatmap,
+    rows: base.heatmap.rows.map((r, j) => ({
+      ...r,
+      cells: r.cells.map((v, i) => (i === ci && v != null ? v * HEAT_FACTOR[(tick + j) % HEAT_FACTOR.length] : v)),
+    })),
+  };
+
   return {
     ...base,
     settings,
+    heatmap,
     asOf: iso(base.asOf),
     collector: { ...base.collector, lastPollAt: base.collector.lastPollAt && iso(base.collector.lastPollAt) },
     kpi: { ...base.kpi, inProcess: base.kpi.inProcess + total, delivered1h: base.kpi.delivered1h + DELIVERED_DELTA[tick % DELIVERED_DELTA.length] },

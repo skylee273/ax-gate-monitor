@@ -1,5 +1,8 @@
 import { STAGE_SHORT, STAGES, type Settings, type Snapshot, type Stage } from '@ax/shared';
-import { num } from '../format';
+import { cx, num } from '../format';
+import { useChangeFlash } from '../motion/hooks';
+import { MONITOR_POLARITY as P } from '../motion/monitorPolarity';
+import { Num } from '../motion/Num';
 import { C, HEAT_PAL, LV, STAGE_C } from '../theme';
 import { heatBin, heatCellTitle, heatLegend } from './monitorText';
 
@@ -46,15 +49,13 @@ export function Heatmap({ heat, thresholds }: { heat: Snapshot['heatmap']; thres
               {r.cells.map((v, i) => {
                 const h = heat.hours[i];
                 return (
-                  <div
+                  <HeatCell
                     key={h}
-                    className="cell"
+                    v={v}
                     title={heatCellTitle(r.processStateId, r.processState, h, v, h > heat.currentHour)}
-                    style={{
-                      background: v == null ? 'oklch(0.985 0.002 250)' : HEAT_PAL[heatBin(v, thresholds)],
-                      opacity: h > heat.currentHour ? 0.5 : 1,
-                      outline: h === heat.currentHour ? '1.5px solid oklch(0.25 0.015 250)' : 'none',
-                    }}
+                    background={v == null ? 'oklch(0.985 0.002 250)' : HEAT_PAL[heatBin(v, thresholds)]}
+                    future={h > heat.currentHour}
+                    current={h === heat.currentHour}
                   />
                 );
               })}
@@ -64,6 +65,21 @@ export function Heatmap({ heat, thresholds }: { heat: Snapshot['heatmap']; thres
       </div>
       <StageKeys />
     </div>
+  );
+}
+
+/**
+ * 히트맵 칸 한 개: 값이 바뀌면 칸 배경이 잔잔히 빛나고(나빠짐 주황 · 좋아짐 회색) 칸 색(등급)은 --dur-base로 전환된다.
+ * 처음 값은 빛나지 않는다. 값 · 색 판정은 그대로 (heatBin)
+ */
+function HeatCell({ v, title, background, future, current }: { v: number | null; title: string; background: string; future: boolean; current: boolean }) {
+  const flash = useChangeFlash(v, P.heatCell);
+  return (
+    <div
+      className={cx('cell', flash)}
+      title={title}
+      style={{ background, opacity: future ? 0.5 : 1, outline: current ? '1.5px solid oklch(0.25 0.015 250)' : 'none' }}
+    />
   );
 }
 
@@ -119,7 +135,7 @@ export function Matrix({ mx }: { mx: Snapshot['matrix'] }) {
                     title={`${code} ${name} × ${lc} ${lname} · ${num(a.count)}건${L ? ` · ${L.t}` : ''}`}
                     style={{ background: L ? L.bg : 'oklch(0.97 0.004 250)', border: L ? `1.5px solid ${L.c}` : '1px solid oklch(0.88 0.005 250)' }}
                   >
-                    <span className="mono" style={{ fontWeight: 700, fontSize: 10.5, lineHeight: 1, color: 'oklch(0.22 0.015 250)' }}>{num(a.count)}</span>
+                    <span className="mono" style={{ fontWeight: 700, fontSize: 10.5, lineHeight: 1, color: 'oklch(0.22 0.015 250)' }}><Num value={a.count} polarity={P.matrixCount} /></span>
                     <span style={{ fontSize: 8.5, lineHeight: 1, color: STAGE_C[a.stage] }}>{STAGE_SHORT[a.stage]}</span>
                   </div>
                 );

@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { kstHm, type ClusterId, type ClusterSnapshot, type Forecast, type GateCode, type Level, type Settings } from '@ax/shared';
+import { useLevelRing } from '../motion/hooks';
+import { levelCountPolarity, MONITOR_POLARITY as P } from '../motion/monitorPolarity';
 import { Num } from '../motion/Num';
+import { cx } from '../format';
 import { LV } from '../theme';
 
 const W = 960;
@@ -9,6 +12,8 @@ const ZOOM = 2.4;
 const MAX_ZOOM = 3.2;
 /** 마커 안 체류 빌: 쉼표 없이 정수 (굴리는 중간 값도 정수로) */
 const markerCount = (n: number) => String(Math.round(n));
+/** 라벨 평균 체류: 반올림 분 */
+const minText = (n: number) => `${Math.round(n)}분`;
 type View = { z: number; tx: number; ty: number };
 const HOME: View = { z: 1, tx: 0, ty: 0 };
 const clampView = (v: View): View => ({ z: v.z, tx: Math.min(0, Math.max(W - W * v.z, v.tx)), ty: Math.min(0, Math.max(H - H * v.z, v.ty)) });
@@ -153,7 +158,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
             return (
               <div key={c.id} className="marker-wrap" style={{ left: c.x, top: c.y, opacity: sel && !isSel ? 0.35 : 1, zIndex: isSel ? 3 : 1 }}>
                 <div className="marker" style={{ transform: `scale(${k / z})` }}>
-                  <div className="ring" style={{ borderColor: L.c, animation: c.level === 'jam' ? 'pulse 1.8s ease-out infinite' : 'none' }} />
+                  <Ring level={c.level} />
                   <div
                     className="body"
                     style={{
@@ -162,7 +167,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
                       boxShadow: isSel ? '0 0 0 4px oklch(0.6 0.13 245 / 0.35)' : '0 1px 4px oklch(0.3 0.02 250 / 0.15)',
                     }}
                   >
-                    <span style={{ color: L.tc }}><Num value={c.count} polarity="higherWorse" format={markerCount} /></span>
+                    <span style={{ color: L.tc }}><Num value={c.count} polarity={P.dwellCount} format={markerCount} /></span>
                   </div>
                   {showVoc && (
                     <div className="vocb" style={{ background: spike ? LV.jam.c : 'oklch(0.45 0.015 250)' }}>
@@ -174,7 +179,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
                       <div>
                         <span style={{ fontSize: 11, fontWeight: 600 }}>{c.name}</span>
                         <span className="mono" style={{ fontWeight: 600, fontSize: 10.5, color: L.tc }}>
-                          {Math.round(c.avgDwellMin)}분
+                          <Num value={c.avgDwellMin} polarity={P.avgDwellMin} format={minText} />
                         </span>
                       </div>
                     </div>
@@ -216,7 +221,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
                 ] as [number, Level][]
               ).map(([n, l]) => (
                 <div key={l} style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
-                  <span className="n" style={{ color: LV[l].tc }}>{n}</span>
+                  <span className="n" style={{ color: LV[l].tc }}><Num value={n} polarity={levelCountPolarity(l)} /></span>
                   <span style={{ fontSize: 11.5, fontWeight: 600, color: LV[l].tc }}>{LV[l].t}</span>
                 </div>
               ))}
@@ -240,14 +245,23 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
       </div>
 
       <div className="legend">
-        <span><span className="sw" style={{ borderColor: LV.ok.c }} />원활 <b className="lg-n" style={{ color: LV.ok.tc }}>{clusters.length - jam - warn}</b>≤{Math.round(t.warn * 100)}%</span>
-        <span><span className="sw" style={{ borderColor: LV.warn.c }} />주의 <b className="lg-n" style={{ color: LV.warn.tc }}>{warn}</b>≤{Math.round(t.jam * 100)}%</span>
-        <span><span className="sw" style={{ borderColor: LV.jam.c }} />정체 <b className="lg-n" style={{ color: LV.jam.tc }}>{jam}</b>&gt;{Math.round(t.jam * 100)}%</span>
+        <span><span className="sw" style={{ borderColor: LV.ok.c }} />원활 <b className="lg-n" style={{ color: LV.ok.tc }}><Num value={clusters.length - jam - warn} polarity={levelCountPolarity('ok')} /></b>≤{Math.round(t.warn * 100)}%</span>
+        <span><span className="sw" style={{ borderColor: LV.warn.c }} />주의 <b className="lg-n" style={{ color: LV.warn.tc }}><Num value={warn} polarity={levelCountPolarity('warn')} /></b>≤{Math.round(t.jam * 100)}%</span>
+        <span><span className="sw" style={{ borderColor: LV.jam.c }} />정체 <b className="lg-n" style={{ color: LV.jam.tc }}><Num value={jam} polarity={levelCountPolarity('jam')} /></b>&gt;{Math.round(t.jam * 100)}%</span>
         {forecast && <span className="lg-fc">{fcLegend}</span>}
         <span className="hint">● 거점 ◆ 보세운송 · 숫자 = 체류 빌 · 클릭 시 확대</span>
       </div>
     </section>
   );
+}
+
+/**
+ * 마커 둘레 고리: 등급이 나빠진 순간에만 새 등급 색으로 한 번 퍼지고 사라진다 (좋아짐은 색 전환만, 정체가 이어져도 맥박 없음).
+ * 판단은 motion/ring.ts (순수)
+ */
+function Ring({ level }: { level: Level }) {
+  const ring = useLevelRing(level);
+  return <div className={cx('ring', ring)} style={{ borderColor: LV[level].c }} />;
 }
 
 /** 180 → '3시간 내', 90 → '90분 내' */

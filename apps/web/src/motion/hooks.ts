@@ -2,9 +2,11 @@
  * 모션 훅. 판단은 순수 함수(change.ts · tween.ts · reduceMotion.ts)에 있고, 여기는 시각 · 타이머 · 구독만 맡는다.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { changeOf, nextFlash, type FlashState, type Polarity } from './change';
+import { changeOf, levelChange, nextFlash, type FlashState, type Polarity } from './change';
+import type { Level } from '@ax/shared';
+import { nextRing, ringClass, type RingState } from './ring';
 import { isReduced, readReduceToggle, writeReduceToggle } from './reduceMotion';
-import { DUR_BASE_MS, DUR_FLASH_MS } from './tokens';
+import { DUR_BASE_MS, DUR_FLASH_MS, DUR_RING_MS } from './tokens';
 import { retarget, tweenAt, tweenDone, type Tween } from './tween';
 
 // ───── 움직임 줄이기 (OS 미디어쿼리 OR 서랍 토글) ─────
@@ -83,6 +85,34 @@ export function useChangeFlash(value: number | null, polarity: Polarity): string
   }, [st.cls, st.gen]);
 
   return st.cls ? `${st.cls} ${st.gen % 2 ? 'flash-a' : 'flash-b'}` : '';
+}
+
+// ───── 지도 마커 고리 ─────
+
+/**
+ * 등급이 나빠진 순간 'ring-worse ring-a|ring-b'를 붙였다 --dur-ring 뒤 뗀다 (한 번만).
+ * 좋아짐 · 같음 · 처음 등급 · 움직임 줄이기 중에는 붙이지 않는다 (색 전환만).
+ */
+export function useLevelRing(level: Level): string {
+  const reduce = useReducedMotion();
+  const prev = useRef<Level | null>(null);
+  const [st, setSt] = useState<RingState>({ on: false, gen: 0 });
+
+  useEffect(() => {
+    const c = levelChange(prev.current, level);
+    prev.current = level;
+    setSt((s) => nextRing(s, c, reduce));
+    // reduce가 바뀐 것만으로는 다시 판단하지 않는다 (등급 변화가 없으면 고리 없음)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [level]);
+
+  useEffect(() => {
+    if (!st.on) return;
+    const t = setTimeout(() => setSt({ on: false, gen: st.gen }), DUR_RING_MS);
+    return () => clearTimeout(t);
+  }, [st.on, st.gen]);
+
+  return ringClass(st);
 }
 
 // ───── 숫자 굴리기 ─────

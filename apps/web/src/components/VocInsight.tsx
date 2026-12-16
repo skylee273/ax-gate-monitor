@@ -1,7 +1,13 @@
 import { CLUSTER_BY_ID, type ClusterId, type Insight, type Snapshot, type VocItem } from '@ax/shared';
 import type { Conn } from '../api';
 import { pct, timeHm, timeHms } from '../format';
+import { MONITOR_POLARITY as P } from '../motion/monitorPolarity';
+import { Num } from '../motion/Num';
 import { C, CARD_TONE, LV } from '../theme';
+
+/** 상관 r: 소수 둘째 자리 */
+const r2 = (n: number) => n.toFixed(2);
+const pctInt = (n: number) => `${Math.round(n)}%`;
 import { LiveDot } from './BottomPanels';
 import { vocBaselineTitle, vsBaselineText } from './monitorText';
 import { SourceTag } from './SidePanel';
@@ -28,13 +34,13 @@ export function VocInsight({ snap, insight, conn, onSelect }: Props) {
           <span style={{ fontSize: 11, color: C.muted }}>앱 리뷰 · 콜센터 · 챗봇 · 인도장 현장 VOC · 최근 1시간</span>
         </div>
         <div className="voc-kpis">
-          <span>VOC <b>{v.total1h}</b>건</span>
+          <span>VOC <b><Num value={v.total1h} polarity={P.vocCount} /></b>건</span>
           {/* 평시 기준선이 없으면 "+0%"가 아니라 평시 없음 (결정 #7) */}
-          <span>평시 대비 <b style={{ color: v.vsBaselinePct == null ? C.muted : v.vsBaselinePct > 0 ? LV.jam.tc : LV.ok.tc }}>{vsBaselineText(v.vsBaselinePct)}</b></span>
-          <span>주의 · 정체 구간 연관 (현재 등급 기준) <b>{v.congestedSharePct}%</b></span>
-          <span title="구간별 (체류/SLA) 와 (VOC/평시) 의 Pearson 상관계수">체류–VOC 상관 r <b>{v.correlationR == null ? '—' : v.correlationR.toFixed(2)}</b></span>
+          <span>평시 대비 <b style={{ color: v.vsBaselinePct == null ? C.muted : v.vsBaselinePct > 0 ? LV.jam.tc : LV.ok.tc }}><Num value={v.vsBaselinePct} polarity={P.vocVsBaselinePct} format={vsBaselineText} empty={vsBaselineText(null)} /></b></span>
+          <span>주의 · 정체 구간 연관 (현재 등급 기준) <b><Num value={v.congestedSharePct} polarity={P.vocCongestedSharePct} format={pctInt} /></b></span>
+          <span title="구간별 (체류/SLA) 와 (VOC/평시) 의 Pearson 상관계수">체류–VOC 상관 r <b><Num value={v.correlationR} polarity={P.correlationR} format={r2} /></b></span>
           <span style={{ fontSize: 10.5 }} title="VOC → 구간 매핑 방식별 건수">
-            매핑 · 빌 {v.mapping.bill} · 추정 {v.mapping.inferred} · 미매핑 {v.mapping.none}
+            매핑 · 빌 <Num value={v.mapping.bill} polarity={P.vocMapping} /> · 추정 <Num value={v.mapping.inferred} polarity={P.vocMapping} /> · 미매핑 <Num value={v.mapping.none} polarity={P.vocMapping} />
           </span>
         </div>
       </div>
@@ -57,9 +63,9 @@ export function VocInsight({ snap, insight, conn, onSelect }: Props) {
                     <span className="fill" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${(r.count / vmax) * 100}%`, background: spike ? LV.jam.c : 'oklch(0.55 0.015 250)' }} />
                     {r.baseline != null && <span className="mark" style={{ left: `${(r.baseline / vmax) * 100}%` }} title={vocBaselineTitle(r.baseline)} />}
                   </span>
-                  <span className="mono" style={{ fontWeight: 700, fontSize: 11, minWidth: 18, textAlign: 'right' }}>{r.count}</span>
+                  <span className="mono" style={{ fontWeight: 700, fontSize: 11, minWidth: 18, textAlign: 'right' }}><Num value={r.count} polarity={P.vocCount} /></span>
                 </span>
-                <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right', color: L.tc }}>{pct(r.ratio)}</span>
+                <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right', color: L.tc }}><Num value={r.ratio} polarity={P.slaRatio} format={pct} /></span>
                 <span className="kw">
                   {r.keywords.slice(0, 3).map((k) => <span key={k} className="chip">{k}</span>)}
                 </span>
