@@ -107,6 +107,15 @@ describe('HistoryStore', () => {
     expect(await store.read('20261214', '20261214')).toEqual([clusters(t), rec]);
   });
 
+  it('sim-change 기록(시뮬레이터 설정 적용)을 쓰고 kind로 골라 읽는다', async () => {
+    const t = kst('2026-12-14T15:20:00');
+    const rec: HistoryRecord = { kind: 'sim-change', t, generation: 2, changes: ['판매량 배율 1 → 1.5'] };
+    await store.append(clusters(t - MIN));
+    await store.append(rec);
+    expect(await store.read('20261214', '20261214', 'sim-change')).toEqual([rec]);
+    expect(await store.read('20261214', '20261214')).toHaveLength(2);
+  });
+
   it('날짜 범위 밖 파일과 이력 파일이 아닌 것은 읽지 않는다', async () => {
     for (const d of ['12', '13', '14', '15']) await store.append(insight(kst(`2026-12-${d}T09:00:00`), d));
     await writeFile(join(dir, 'notes.txt'), '{"kind":"insight","t":1,"headline":"x","source":"rule"}\n');

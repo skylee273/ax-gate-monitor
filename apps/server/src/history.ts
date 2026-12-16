@@ -18,9 +18,15 @@ export type HistoryRecord =
   /** 새로 만들어진 인사이트의 머리 문장 */
   | { kind: 'insight'; t: number; headline: string; source: string }
   /** 원패킹 분석 집계 (10분마다, 그 시각의 오늘 출국분). 집계 수치뿐이다 — 고객 단위 자료(고객번호 · 묶음 키 · 빌번호)는 쓰지 않는다 */
-  | { kind: 'onepack'; t: number; analysis: OnePackAnalysis };
+  | { kind: 'onepack'; t: number; analysis: OnePackAnalysis }
+  /**
+   * 시뮬레이터(더미 데이터) 설정 적용. t는 적용 직후의 시뮬레이터 시각, generation은 적용 뒤 세대,
+   * changes는 "판매량 배율 1 → 1.5" 같은 변경 문장(describeSimChanges)이다. 설정 값뿐이다 — 개인정보 없음.
+   * 화면 · 원패킹 · 예측 정확도 읽기는 이 종류를 쓰지 않는다 (정확도는 적용 전후 기록이 섞일 수 있다)
+   */
+  | { kind: 'sim-change'; t: number; generation: number; changes: string[] };
 
-const KINDS: ReadonlySet<string> = new Set<HistoryRecord['kind']>(['clusters', 'forecast', 'actual', 'insight', 'onepack']);
+const KINDS: ReadonlySet<string> = new Set<HistoryRecord['kind']>(['clusters', 'forecast', 'actual', 'insight', 'onepack', 'sim-change']);
 const FILE_RE = /^(\d{8})\.jsonl$/;
 const DAY_MS = 24 * 3600_000;
 

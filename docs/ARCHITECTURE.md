@@ -6,7 +6,7 @@ packages/shared/src/      # 서버·웹 공용: 타입(types.ts), 코드표(code
                           # 도면 구간(clusters.ts), 등급·기본 설정(levels.ts), 시각(time.ts)
 apps/mock-gateway/src/    # Gateway 규격대로 응답하는 시뮬레이터 (sim.ts 생성, main.ts HTTP)
 apps/server/src/          # 분석 서버
-├── gateway.ts            #   Gateway 클라이언트 (증분 · 키셋 페이지)
+├── gateway.ts            #   Gateway 클라이언트 (증분 · 키셋 페이지, 시뮬레이터 전용 /_sim/info · /_sim/config)
 ├── store.ts              #   BillStore: 빌별 구간 타임라인
 ├── engine.ts             #   수집 주기 · 스냅샷 재계산 · SSE 발행
 ├── aggregate.ts          #   스냅샷 집계 (순수 함수)
@@ -21,6 +21,7 @@ apps/server/src/          # 분석 서버
 ├── agentResult.ts        #   에이전트 결과 받기: 형식 검사 · 화면용 변환 · 신선도 (순수 함수), POST /api/agents/result 라우트
 ├── summary.ts            #   일일 요약: 이력 → 하루 집계 (순수 함수), /api/summary 라우트
 ├── onepack/              #   원패킹 분할 분석: split.ts(고객 묶음 · 회차) analysis.ts(비교 · 발생 현황 · 작업량 추정) — 순수 함수, routes.ts(/api/onepack 라우트)
+├── simRoutes.ts          #   더미 데이터 설정 전달: GET · PUT /api/sim/config (mock 모드만, PUT은 관리 토큰 · 이력 sim-change · 수집 초기화)
 ├── static.ts             #   웹 빌드 결과 서빙 (배포용): 경로 탈출 차단 · Content-Type, `/api` 외에는 index.html
 └── main.ts               #   Fastify 라우트
 apps/web/src/             # 대시보드
@@ -73,6 +74,10 @@ Gateway(실제 or Mock) ──60초 증분──▶ engine.poll ──▶ BillSt
 
 ## 상태 관리
 - 서버: 메모리(BillStore, 최근 26시간) + 파일(설정, 이력). 재시작하면 Gateway에서 당일분을 다시 받는다.
+- 첫 수집 시작점: `BACKFILL_FROM`, 없으면 mock 모드는 시뮬레이터 날짜(`/_sim/info`의 `day`) 06:00, 실제 Gateway 모드는 실제 오늘 06:00.
+- 더미 데이터 설정 적용(`PUT /api/sim/config`): Mock Gateway가 하루를 다시 만들면 서버는 이력에 `sim-change`를 남기고 `engine.resetForSim()`으로
+  수집 타이머를 멈춘 뒤(진행 중인 수집은 끝난 뒤) 받은 자료 · 커서 · 기준선 · 운항 정보 · 예측 모델 · 정확도 · 정체 단계 · 인사이트 · 에이전트 결과 · 이력 칸 상태를 비우고 처음부터 다시 받는다.
+  mock 모드는 수집 주기마다 `/_sim/info`의 세대(`generation` · `appliedAt`)를 보고, 서버를 거치지 않은 적용이나 Mock Gateway 재기동도 같은 방식으로 비운다. 상태는 스냅샷 `collector.sim`.
 - 웹: 서버 스냅샷은 `useSnapshot` 하나로 구독. 화면 상태(선택 구간, 열린 화면)는 `useState`와 URL 해시.
 
 ## 에이전트 파이프라인

@@ -4,7 +4,7 @@
  */
 import { EventEmitter } from 'node:events';
 import {
-  CLUSTER_BY_ID, formatDbTime, GATES, kstDayStart, kstHour, LEVEL_LABEL, toIsoKst,
+  CLUSTER_BY_ID, formatDbTime, GATES, isDefaultSimConfig, kstDayStart, kstHour, LEVEL_LABEL, toIsoKst,
   type ClusterId, type EventItem, type FlightRow, type Forecast, type ForecastAccuracy, type Insight, type Level, type OnePackAnalysis, type Snapshot,
 } from '@ax/shared';
 import { agentResultTiming, isFresh, toInsight, type AgentResult, type AgentResultOutcome } from './agentResult.js';
@@ -14,7 +14,7 @@ import {
   ACCURACY_REFRESH_MIN, ACCURACY_WINDOW_HOURS, actualHistoryRecords, bucketFloor, forecastAccuracy, forecastHistoryRecords,
 } from './forecast/accuracy.js';
 import { buildForecast, buildForecastModels, FORECAST_BUCKET_MIN, type ForecastModels } from './forecast/index.js';
-import type { GatewayClient } from './gateway.js';
+import type { GatewayClient, SimInfo } from './gateway.js';
 import { isStale } from './health.js';
 import { clustersSlot, type HistoryRecord, type HistoryStore } from './history.js';
 import type { InsightService } from './insight.js';
@@ -64,8 +64,12 @@ interface FlightCache { date: string; rows: FlightRow[]; fetchedAt: number }
 
 interface RawEvent { t: number; tag: EventItem['tag']; billNo?: string; stateId?: string; loc?: string; text?: string }
 
+/** 스냅샷 collector.sim */
+type SimStatus = NonNullable<Snapshot['collector']['sim']>;
+
 export class Engine extends EventEmitter {
-  readonly store = new BillStore();
+  /** 받은 빌 상태. 시뮬레이터 설정을 적용하면(resetForSim) 새 저장소로 바뀐다 */
+  store = this.newStore();
   private vocs: MappedVoc[] = [];
   private rawEvents: RawEvent[] = [];
   private baselineStore: BillStore | null = null;
@@ -103,10 +107,23 @@ export class Engine extends EventEmitter {
   private accuracySlot: number | null = null;
   /** 최근 24시간 예측 정확도. 비교한 구간이 모자라거나 이력을 읽을 수 없으면 null (집계 중) */
   private accuracy: ForecastAccuracy | null = null;
+  /** mock 모드: 마지막으로 받은 /_sim/info (시뮬레이터 날짜 · 세대). 실제 Gateway 모드는 늘 null */
+  private simInfo: SimInfo | null = null;
+  private simStatus: SimStatus | null = null;
+  /** 초기화할 때마다 +1. 초기화 전에 시작한 비동기 작업(인사이트 · 정확도)의 결과를 버리는 데 쓴다 */
+  private epoch = 0;
+  /** 진행 중인 수집 주기 (초기화가 겹치지 않게 기다린다) */
+  private running: Promise<void> | null = null;
+  /** 초기화를 한 줄로 세운다 (동시에 두 번 적용해도 차례로) */
+  private resetQueue: Promise<void> = Promise.resolve();
 
   constructor(private cfg: EngineConfig) {
     super();
-    this.store.onTransition((b, seg, prev) => {
+  }
+
+  private newStore(): BillStore {
+    const store = new BillStore();
+    store.onTransition((b, seg, prev) => {
       const tag: EventItem['tag'] | null =
         seg.stateId === 'P13' ? '도착' : seg.stateId === 'P14' ? '인도' : seg.stateId === 'P15' ? '미인도'
         : seg.stateId === 'P12' || (seg.stateId === 'P11' && prev?.stateId === 'P10') || (seg.stateId === 'P07' && seg.loc === '21') ? '이동' : null;
@@ -114,18 +131,97 @@ export class Engine extends EventEmitter {
       this.rawEvents.push({ t: seg.start, tag, billNo: b.billNo, stateId: seg.stateId!, loc: seg.loc });
       if (this.rawEvents.length > 400) this.trimEvents();
     });
+    return store;
   }
 
   now() {
     return this.asOfMs ? this.asOfMs + (Date.now() - this.asOfAt) : Date.now();
   }
 
+  /** 수집을 시작한다. 첫 수집 시작점은 첫 주기에 정한다 (ensureCursor) */
   async start() {
-    const from = this.cfg.backfillFrom ?? `${formatDbTime(kstDayStart(Date.now()), 8)}06000000`;
+    await this.tick();
+  }
+
+  /**
+   * 첫 수집 시작점(커서가 비었을 때만): BACKFILL_FROM이 있으면 그 값, 없으면
+   * mock 모드는 시뮬레이터 날짜(/_sim/info의 day) 06:00, 실제 Gateway 모드는 실제 오늘(KST) 06:00.
+   */
+  private ensureCursor() {
+    if (this.billCursor.from || this.billCursor.cursor) return;
+    const day = this.cfg.mode === 'mock' && this.simInfo ? this.simInfo.day : formatDbTime(kstDayStart(Date.now()), 8);
+    const from = this.cfg.backfillFrom ?? `${day}06000000`;
     this.billCursor = { from };
     this.vocCursor = { from: from.slice(0, 14) };
     this.baselineFrom = this.cfg.baselineGateway ? from : null;
-    await this.tick();
+  }
+
+  /**
+   * mock 모드: 시뮬레이터 상태를 받는다. 세대 · 적용 시각이 바뀌었으면(서버를 거치지 않은 적용 · Mock Gateway 재기동)
+   * 예전 커서는 새 하루 기준으로 이어지므로 받은 자료를 비우고 처음부터 다시 받는다.
+   */
+  private async syncSim() {
+    if (this.cfg.mode !== 'mock') return;
+    const info = await this.cfg.gateway.simInfo();
+    const prev = this.simInfo;
+    if (prev && (prev.generation !== info.generation || prev.appliedAt !== info.appliedAt)) {
+      console.log(`[sim] 시뮬레이터 설정이 바뀌어(세대 ${prev.generation} → ${info.generation}) 받은 자료를 비우고 ${info.day} 06:00부터 다시 받습니다`);
+      this.clearCollected();
+    }
+    this.simInfo = info;
+    this.simStatus = { generation: info.generation, appliedAt: info.appliedAt, isDefault: isDefaultSimConfig(info.config) };
+  }
+
+  /**
+   * 시뮬레이터 설정을 적용한 뒤(PUT /api/sim/config) 받은 자료를 모두 비우고 처음부터 다시 받는다.
+   * 수집 타이머를 멈추고, 진행 중인 수집이 있으면 끝난 뒤 비운다. 다시 시작한 첫 수집이 끝나면 돌아온다.
+   */
+  resetForSim(): Promise<void> {
+    const run = async () => {
+      this.stop();
+      while (this.running) await this.running;
+      this.stop(); // 기다린 수집이 다음 주기를 예약했으면 취소
+      this.clearCollected();
+      this.simInfo = null; // 새 세대를 처음 보는 것으로 다시 받는다
+      this.simStatus = null;
+      console.log('[sim] 시뮬레이터 설정 적용: 받은 자료를 비우고 처음부터 다시 받습니다');
+      await this.start();
+    };
+    const done = this.resetQueue.then(run);
+    this.resetQueue = done.catch(() => {});
+    return done;
+  }
+
+  /** 받은 자료와 거기서 나온 상태를 모두 비운다 (설정 · 이력 파일은 그대로) */
+  private clearCollected() {
+    this.epoch++;
+    this.rawEvents = [];
+    this.store = this.newStore();
+    this.vocs = [];
+    this.baselineStore = null;
+    this.baseline = { source: 'none', profile: null, vocByHour: new Map() };
+    this.baselineFrom = null;
+    this.billCursor = {};
+    this.vocCursor = {};
+    this.asOfMs = 0;
+    this.asOfAt = 0;
+    this.lastPollAt = null;
+    this.error = null;
+    this.levels = new Map();
+    this.snapshot = null;
+    this.insight = null;
+    this.agent = null;
+    this.lastInsightAt = 0;
+    this.lastJamKey = '';
+    this.flightsToday = null;
+    this.flightsTomorrow = null;
+    this.baselineFlights = null;
+    this.forecastModels = null;
+    this.historySlot = null;
+    this.historyPrunedDay = null;
+    this.accuracyBucket = null;
+    this.accuracySlot = null;
+    this.accuracy = null;
   }
 
   /** 평시 기준선을 아직 못 받았으면 받는다. Gateway가 늦게 뜨는 경우가 있어 수집 주기마다 다시 시도 */
@@ -142,13 +238,27 @@ export class Engine extends EventEmitter {
 
   stop() {
     if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
   }
 
   private async tick() {
-    await this.ensureBaseline();
+    const p = this.runTick();
+    this.running = p;
     try {
+      await p;
+    } finally {
+      if (this.running === p) this.running = null;
+    }
+  }
+
+  private async runTick() {
+    try {
+      await this.syncSim();
+      this.ensureCursor();
       await this.poll();
       this.error = null;
+      // 수집 뒤에 받는다: 기준선 프로필의 날짜(this.now())가 시뮬레이터 날짜가 되도록. 실패는 안에서 경고만 남긴다
+      await this.ensureBaseline();
     } catch (e) {
       this.error = e instanceof Error ? e.message : String(e);
       console.warn('[collector]', this.error);
@@ -159,6 +269,11 @@ export class Engine extends EventEmitter {
     this.recordHistory();
     this.maybeInsight();
     this.timer = setTimeout(() => void this.tick(), this.cfg.pollMs);
+  }
+
+  /** 스냅샷 collector.sim: mock 모드에서 /_sim/info를 받았으면 그 값, 아니면 null */
+  private simCollector(): SimStatus | null {
+    return this.cfg.mode === 'mock' ? this.simStatus : null;
   }
 
   /** Gateway 증분 수집 1회 */
@@ -284,7 +399,7 @@ export class Engine extends EventEmitter {
         lastPollAt: this.lastPollAt ? new Date(this.lastPollAt).toISOString() : null,
         lagSec: this.lastPollAt ? Math.round((wall - this.lastPollAt) / 1000) : 0,
         stale: health.stale, staleMin: health.staleMin,
-        mode: this.cfg.mode, error: this.error, billsTracked: this.store.bills.size,
+        mode: this.cfg.mode, error: this.error, billsTracked: this.store.bills.size, sim: this.simCollector(),
       },
     });
     // 구간 상태 변화 이벤트
@@ -410,7 +525,9 @@ export class Engine extends EventEmitter {
     try {
       const [fromDay, toDay] = [formatDbTime(from - 2 * 3600_000, 8), formatDbTime(now, 8)];
       // 2시간 전 예측은 범위 시작보다 2시간 앞서 쓰였으므로 그 날짜 파일부터 읽는다
+      const epoch = this.epoch;
       const [forecasts, actuals] = await Promise.all([h.read(fromDay, toDay, 'forecast'), h.read(fromDay, toDay, 'actual')]);
+      if (epoch !== this.epoch) return; // 읽는 사이에 시뮬레이터 설정이 적용됐다
       this.accuracy = forecastAccuracy([...forecasts, ...actuals], this.cfg.settings.get().targetWaitMin, from, now);
     } catch (e) {
       console.warn('[history] 예측 정확도 계산 실패 (직전 값 유지):', e instanceof Error ? e.message : e);
@@ -497,10 +614,13 @@ export class Engine extends EventEmitter {
     if (!this.snapshot) this.rebuild();
     const snap = this.snapshot!;
     this.lastInsightAt = Date.now();
+    const epoch = this.epoch;
     this.insightRunning = (async () => {
       try {
         const signals = computeSignals(this.store, this.baselineStore, this.now());
         const ins = await this.cfg.insight.generate(snap, signals);
+        // 만드는 사이에 시뮬레이터 설정이 적용됐으면 예전 자료로 만든 문구이므로 쓰지 않는다
+        if (epoch !== this.epoch) return ins;
         this.insight = ins;
         // 이력은 장기 보관되므로 머리 문장도 가리기를 거친다 (AI 문구에 번호 · 이름이 섞였을 때 대비)
         this.writeHistory({ kind: 'insight', t: this.now(), headline: maskPii(ins.headline.title).text, source: ins.source });

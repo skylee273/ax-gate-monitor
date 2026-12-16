@@ -76,6 +76,8 @@ npm start
 | GET | `/api/signals` | 원인 추정용 파생 신호 (검증용) |
 | GET | `/api/agents/feed?windowMin=` | 에이전트 파이프라인용 자료. VOC 본문은 개인정보를 가린 것만 |
 | POST | `/api/agents/result` | 에이전트 파이프라인 결과 받기 (토큰이 있으면 `x-admin-token` 필요) |
+| GET | `/api/sim/config` | 더미 데이터(시뮬레이터) 설정 상태 — Mock Gateway `GET /_sim/config` 응답 그대로 `{ config, defaults, generation, appliedAt, day, simNow, totals }`. 실제 Gateway 모드면 404, Mock Gateway에 닿지 않으면 502 |
+| PUT | `/api/sim/config` | 더미 데이터 설정 적용 (본문 = `SimConfig` 전체, `packages/shared/src/sim.ts`). 토큰이 있으면 `x-admin-token` 필요(401). 잘못된 값 400 `{ message, errors }`. 성공하면 이력 `sim-change`를 남기고 받은 자료를 모두 비운 뒤 시뮬레이터 날짜 06:00부터 다시 받고 200(GET과 같은 모양). 실제 Gateway 모드 404, Gateway 꺼짐 502 |
 | GET | `/` 등 `/api` 외 | 웹 빌드 결과(`WEB_DIST`, 기본 `apps/web/dist`). 빌드 결과가 없으면 404 |
 
 ### 실제 Gateway로 전환

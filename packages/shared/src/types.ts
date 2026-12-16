@@ -302,6 +302,13 @@ export interface Snapshot {
     mode: 'mock' | 'gateway';
     error: string | null;
     billsTracked: number;
+    /**
+     * 시뮬레이터(Mock Gateway) 상태. mock 모드가 아니거나 아직 /_sim/info를 받지 못했으면 null.
+     * generation: 시뮬레이터 설정 세대 (적용할 때마다 +1), appliedAt: 적용(또는 기동) 시각 ISO KST,
+     * isDefault: 하루를 만드는 설정이 기본값과 같은가 (날짜 · 시작 시각 · 배속은 빼고 비교 — isDefaultSimConfig)
+     * 서버는 늘 채운다(값 또는 null). 선택 필드인 것은 이 필드가 생기기 전의 화면 개발용 예제 자료와 맞추기 위해서다 — 없으면 null로 읽는다.
+     */
+    sim?: { generation: number; appliedAt: string; isDefault: boolean } | null;
   };
   kpi: { inProcess: number; avgLeadMin: number; delivered1h: number };
   clusters: ClusterSnapshot[];

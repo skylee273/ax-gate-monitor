@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SIM_CONFIG, SIM_CONFIG_RANGE, validateSimConfig, type SimConfig } from './sim.js';
+import { DEFAULT_SIM_CONFIG, describeSimChanges, isDefaultSimConfig, SIM_CONFIG_RANGE, validateSimConfig, type SimConfig } from './sim.js';
 
 /** 기본값의 깊은 사본에 변경을 적용한 원본 입력 */
 const withChange = (f: (c: any) => void): unknown => {
@@ -205,5 +205,101 @@ describe('validateSimConfig', () => {
     const r = validateSimConfig(DEFAULT_SIM_CONFIG);
     const c: SimConfig | null = r.ok ? r.config : null;
     expect(c?.scenarios).toHaveLength(5);
+  });
+});
+
+describe('isDefaultSimConfig — 날짜 · 시작 시각 · 배속은 빼고 기본값과 같은가', () => {
+  const cfg = (f: (c: SimConfig) => void): SimConfig => {
+    const c = structuredClone(DEFAULT_SIM_CONFIG);
+    f(c);
+    return c;
+  };
+  it('기본값은 기본', () => {
+    expect(isDefaultSimConfig(DEFAULT_SIM_CONFIG)).toBe(true);
+  });
+  it('시간(날짜 · 시작 · 배속)만 바꾼 것은 기본으로 본다', () => {
+    expect(isDefaultSimConfig(cfg((c) => Object.assign(c, { date: '20261201', start: '08:00', speed: 10 })))).toBe(true);
+  });
+  it('시나리오 순서 · 이름표가 달라도 같은 시나리오면 기본 (하루 만들기는 id로만 찾는다)', () => {
+    expect(isDefaultSimConfig(cfg((c) => {
+      c.scenarios.reverse();
+      c.scenarios[0].label = '다른 이름';
+    }))).toBe(true);
+  });
+  it('시드 · 시나리오 · 물량 · 창구 · 분할 · 묶음 중 하나라도 다르면 기본이 아니다', () => {
+    const changes: ((c: SimConfig) => void)[] = [
+      (c) => { c.seed = 42; },
+      (c) => { c.scenarios[1].enabled = false; },
+      (c) => { c.scenarios[2].from = '13:10'; },
+      (c) => { c.scenarios[3].to = '16:10'; },
+      (c) => { c.salesScale = 1.5; },
+      (c) => { c.flightDelayRate = 0.2; },
+      (c) => { c.gateOps.T2.counters = 6; },
+      (c) => { c.gateOps.CON.perCounterPerHour = 45; },
+      (c) => { c.split.onePackBatch = 0.4; },
+      (c) => { c.split.other = 0; },
+      (c) => { c.bundleSize = { one: 50, twoToThree: 30, fourToEight: 17, ninePlus: 3 }; },
+    ];
+    for (const f of changes) expect(isDefaultSimConfig(cfg(f))).toBe(false);
+  });
+});
+
+describe('describeSimChanges — 적용 이력에 남길 한국어 변경 문장', () => {
+  const next = (f: (c: SimConfig) => void): SimConfig => {
+    const c = structuredClone(DEFAULT_SIM_CONFIG);
+    f(c);
+    return c;
+  };
+  it('같으면 빈 목록', () => {
+    expect(describeSimChanges(DEFAULT_SIM_CONFIG, structuredClone(DEFAULT_SIM_CONFIG))).toEqual([]);
+  });
+  it('시간 · 시드', () => {
+    expect(describeSimChanges(DEFAULT_SIM_CONFIG, next((c) => Object.assign(c, { date: '20261201', start: '08:00', speed: 10, seed: 42 })))).toEqual([
+      '날짜 띄운 날 → 20261201',
+      '시작 시각 15:20 → 08:00',
+      '배속 1 → 10',
+      '시드 날짜 시드 → 42',
+    ]);
+  });
+  it('물량 · 운항 · 창구 (비율은 %로)', () => {
+    expect(describeSimChanges(DEFAULT_SIM_CONFIG, next((c) => {
+      c.salesScale = 1.5;
+      c.flightDelayRate = 0.25;
+      c.gateOps.T1W.counters = 8;
+      c.gateOps.T2.perCounterPerHour = 32.5;
+    }))).toEqual([
+      '판매량 배율 1 → 1.5',
+      '운항 지연 비율 10% → 25%',
+      '시뮬레이터 창구 수(T1 인도장 서) 4 → 8',
+      '시뮬레이터 창구당 시간당 처리(T2 인도장) 40 → 32.5',
+    ]);
+  });
+  it('시나리오 켜기/끄기 · 시간대 (id로 짝짓고 순서는 기본값 순)', () => {
+    const n = next((c) => {
+      c.scenarios.reverse();
+      c.scenarios.find((s) => s.id === 'customsSlow')!.enabled = false;
+      Object.assign(c.scenarios.find((s) => s.id === 'shuttleCon')!, { from: '14:00', to: '15:00' });
+    });
+    expect(describeSimChanges(DEFAULT_SIM_CONFIG, n)).toEqual([
+      '정체 시나리오 「세관 면장확정 처리 지연 (1.5배)」 켬 → 끔',
+      '정체 시나리오 「탑승동 셔틀트레인 연계 지연 (+6분)」 시간대 13:40~15:20 → 14:00~15:00',
+    ]);
+  });
+  it('분할 확률 · 묶음 크기', () => {
+    expect(describeSimChanges(DEFAULT_SIM_CONFIG, next((c) => {
+      c.split = { onePackBatch: 0.5, other: 0.05 };
+      c.bundleSize = { one: 40, twoToThree: 40, fourToEight: 17, ninePlus: 3 };
+    }))).toEqual([
+      '분할 확률(원패킹 일괄 처리 시간대) 30% → 50%',
+      '고객 묶음 크기 1건 45% → 40%',
+      '고객 묶음 크기 2~3건 35% → 40%',
+    ]);
+  });
+  it('입력을 바꾸지 않는다', () => {
+    const a = structuredClone(DEFAULT_SIM_CONFIG);
+    const b = next((c) => { c.salesScale = 2; });
+    const [a0, b0] = [JSON.stringify(a), JSON.stringify(b)];
+    describeSimChanges(a, b);
+    expect([JSON.stringify(a), JSON.stringify(b)]).toEqual([a0, b0]);
   });
 });

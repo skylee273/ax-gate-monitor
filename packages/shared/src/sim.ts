@@ -200,3 +200,74 @@ export function validateSimConfig(raw: unknown): { ok: true; config: SimConfig }
   if (errors.length) return { ok: false, errors };
   return { ok: true, config: { date, start, speed, seed, scenarios, salesScale, flightDelayRate, gateOps, split, bundleSize } };
 }
+
+/** 시뮬레이터 설정 상태 — Mock Gateway GET/PUT /_sim/config 응답 (서버 GET/PUT /api/sim/config도 그대로 전달) */
+export interface SimConfigState {
+  config: SimConfig;
+  /** DEFAULT_SIM_CONFIG */
+  defaults: SimConfig;
+  /** 기동 시 1, 적용할 때마다 +1 */
+  generation: number;
+  /** 적용(또는 기동) 실제 시각 (ISO KST) */
+  appliedAt: string;
+  /** 시뮬레이션 날짜 YYYYMMDD */
+  day: string;
+  /** 시뮬레이터 현재 시각 (ISO KST) */
+  simNow: string;
+  totals: { bills: number; events: number; voc: number };
+}
+
+/** 시나리오를 id로 찾는다 (하루 만들기가 id로만 찾으므로 순서 · 이름표는 결과에 영향이 없다) */
+const scenarioById = (c: SimConfig) => new Map(c.scenarios.map((s) => [s.id, s]));
+
+/**
+ * 하루를 만드는 설정이 기본값과 같은가. 날짜 · 시작 시각 · 배속은 빼고 비교한다 (시간만 바꾼 것은 "기본 데이터").
+ * 시나리오는 id로 짝지어 시간대 · 켜짐만 본다 (순서 · 이름표는 하루 만들기에 쓰이지 않는다).
+ */
+export function isDefaultSimConfig(config: SimConfig): boolean {
+  return dataChanges(DEFAULT_SIM_CONFIG, config).length === 0;
+}
+
+const pct = (v: number) => `${Math.round(v * 10_000) / 100}%`;
+const BUNDLE_LABEL: Record<(typeof BUNDLE_KEYS)[number], string> = { one: '1건', twoToThree: '2~3건', fourToEight: '4~8건', ninePlus: '9~15건' };
+
+/** 하루를 만드는 값(시간 제외)의 변경 문장 */
+function dataChanges(prev: SimConfig, next: SimConfig): string[] {
+  const out: string[] = [];
+  const diff = (name: string, a: unknown, b: unknown, fmt: (v: never) => string = String) => {
+    if (a !== b) out.push(`${name} ${fmt(a as never)} → ${fmt(b as never)}`);
+  };
+  diff('시드', prev.seed, next.seed, (v: number | null) => (v === null ? '날짜 시드' : String(v)));
+  const pm = scenarioById(prev);
+  const nm = scenarioById(next);
+  for (const id of SCENARIO_IDS) {
+    const a = pm.get(id);
+    const b = nm.get(id);
+    if (!a || !b) continue;
+    const name = `정체 시나리오 「${b.label}」`;
+    diff(name, a.enabled, b.enabled, (v: boolean) => (v ? '켬' : '끔'));
+    if (a.from !== b.from || a.to !== b.to) out.push(`${name} 시간대 ${a.from}~${a.to} → ${b.from}~${b.to}`);
+  }
+  diff('판매량 배율', prev.salesScale, next.salesScale);
+  diff('운항 지연 비율', prev.flightDelayRate, next.flightDelayRate, pct);
+  for (const g of GATE_CODES) {
+    diff(`시뮬레이터 창구 수(${GATES[g]})`, prev.gateOps[g].counters, next.gateOps[g].counters);
+    diff(`시뮬레이터 창구당 시간당 처리(${GATES[g]})`, prev.gateOps[g].perCounterPerHour, next.gateOps[g].perCounterPerHour);
+  }
+  diff('분할 확률(원패킹 일괄 처리 시간대)', prev.split.onePackBatch, next.split.onePackBatch, pct);
+  diff('분할 확률(그 밖)', prev.split.other, next.split.other, pct);
+  for (const k of BUNDLE_KEYS) diff(`고객 묶음 크기 ${BUNDLE_LABEL[k]}`, prev.bundleSize[k], next.bundleSize[k], (v: number) => `${v}%`);
+  return out;
+}
+
+/**
+ * 적용 이력(sim-change)에 남길 변경 문장 목록 ("판매량 배율 1 → 1.5"). 같으면 빈 목록. 입력을 바꾸지 않는 순수 함수.
+ * 순서: 시간(날짜 · 시작 · 배속) → 시드 → 시나리오(기본값 순) → 물량 · 운항 · 창구 → 분할 → 묶음.
+ */
+export function describeSimChanges(prev: SimConfig, next: SimConfig): string[] {
+  const out: string[] = [];
+  if (prev.date !== next.date) out.push(`날짜 ${prev.date ?? '띄운 날'} → ${next.date ?? '띄운 날'}`);
+  if (prev.start !== next.start) out.push(`시작 시각 ${prev.start} → ${next.start}`);
+  if (prev.speed !== next.speed) out.push(`배속 ${prev.speed} → ${next.speed}`);
+  return [...out, ...dataChanges(prev, next)];
+}

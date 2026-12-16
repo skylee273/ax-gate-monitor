@@ -1,4 +1,31 @@
-import type { B00101HRow, FlightRow, Page, SaleBillHeader, VocRow } from '@ax/shared';
+import type { B00101HRow, FlightRow, Page, SaleBillHeader, SimConfig, SimConfigState, VocRow } from '@ax/shared';
+
+/** Gateway가 2xx가 아닌 응답을 줬다. 메시지 형식은 `Gateway {상태} {경로}: {본문 앞 200자}` */
+export class GatewayHttpError extends Error {
+  constructor(readonly status: number, readonly path: string, readonly body: string) {
+    super(`Gateway ${status} ${path}: ${body.slice(0, 200)}`);
+    this.name = 'GatewayHttpError';
+  }
+}
+
+/** 시뮬레이터가 설정을 받지 않았다 (Mock Gateway PUT /_sim/config 400). errors는 '필드 경로: 이유' 목록 */
+export class SimConfigRejectedError extends Error {
+  constructor(message: string, readonly errors: string[]) {
+    super(message);
+    this.name = 'SimConfigRejectedError';
+  }
+}
+
+/** 시뮬레이터 상태 (Mock Gateway GET /_sim/info, 실제 Gateway에는 없음). 서버가 쓰는 필드만 */
+export interface SimInfo {
+  simNow: string;
+  /** 시뮬레이션 날짜 YYYYMMDD */
+  day: string;
+  generation: number;
+  /** 적용(또는 기동) 시각 ISO KST */
+  appliedAt: string;
+  config: SimConfig;
+}
 
 export interface GatewayOptions {
   baseUrl: string;
@@ -32,7 +59,7 @@ export class GatewayClient {
         await new Promise((r) => setTimeout(r, wait));
         continue;
       }
-      if (!res.ok) throw new Error(`Gateway ${res.status} ${url.pathname}: ${(await res.text()).slice(0, 200)}`);
+      if (!res.ok) throw new GatewayHttpError(res.status, url.pathname, await res.text());
       return (await res.json()) as T;
     }
   }
@@ -63,6 +90,33 @@ export class GatewayClient {
   /** 하루 운항 정보 (date: YYYYMMDD, KST). 페이지 없음 — ⚠ 가정 스키마 */
   flights(date: string): Promise<FlightRow[]> {
     return this.req<FlightRow[]>(`/v1/flights?${new URLSearchParams({ date })}`);
+  }
+
+  /* 시뮬레이터 전용 (Mock Gateway만. 실제 Gateway 모드에서는 부르지 않는다) */
+
+  simInfo(): Promise<SimInfo> {
+    return this.req<SimInfo>('/_sim/info');
+  }
+
+  simConfig(): Promise<SimConfigState> {
+    return this.req<SimConfigState>('/_sim/config');
+  }
+
+  /** 설정 적용. 시뮬레이터가 400을 주면 SimConfigRejectedError(메시지 · errors) */
+  async putSimConfig(config: unknown): Promise<SimConfigState> {
+    try {
+      return await this.req<SimConfigState>('/_sim/config', { method: 'PUT', body: JSON.stringify(config ?? null) });
+    } catch (e) {
+      if (!(e instanceof GatewayHttpError) || e.status !== 400) throw e;
+      let body: { message?: unknown; errors?: unknown } = {};
+      try {
+        body = JSON.parse(e.body) as typeof body;
+      } catch {
+        // 본문이 JSON이 아니면 기본 문구
+      }
+      const errors = Array.isArray(body.errors) ? body.errors.filter((x): x is string => typeof x === 'string') : [];
+      throw new SimConfigRejectedError(typeof body.message === 'string' ? body.message : '시뮬레이터 설정이 올바르지 않습니다', errors);
+    }
   }
 
   /** 커서가 끝날 때까지 페이지를 모두 읽는다 */
