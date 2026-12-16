@@ -1,5 +1,7 @@
 import { GATES, type Forecast, type GateForecast } from '@ax/shared';
 import { timeHm } from '../format';
+import { NumCell } from '../motion/NumCell';
+import { FORECAST_POLARITY as P } from '../motion/tablePolarity';
 import { capacityText, horizonText } from './forecastText';
 
 /** 건수 기댓값: 소수 첫째 자리까지 (예측 화면의 다른 건수와 같은 자릿수) */
@@ -28,12 +30,12 @@ export function ForecastEvidence({ f, g }: { f: Forecast; g: GateForecast }) {
           {g.drivers.length === 0 ? (
             <p className="empty">수요가 큰 편이 없습니다</p>
           ) : (
-            <table className="fc-tbl fc-ev-tbl">
+            <table className="tbl fc-ev-tbl">
               <thead>
                 <tr>
                   <th scope="col">편명</th>
                   <th scope="col">출발 시각</th>
-                  <th scope="col">건수 (추정)</th>
+                  <th scope="col">건수 <small>(추정)</small></th>
                 </tr>
               </thead>
               <tbody>
@@ -44,7 +46,7 @@ export function ForecastEvidence({ f, g }: { f: Forecast; g: GateForecast }) {
                       {d.delayed && <span className="chip fc-ev-delay">지연</span>}
                       {timeHm(d.depTime)}
                     </td>
-                    <td>{cnt(d.count)}<small>건</small></td>
+                    <NumCell value={d.count} polarity={P.driverCount} format={cnt}><small>건</small></NumCell>
                   </tr>
                 ))}
               </tbody>

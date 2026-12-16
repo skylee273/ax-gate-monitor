@@ -60,7 +60,7 @@ export function DataCatalogView() {
           </svg>
         </div>
         <div className="tbl-wrap">
-          <table className="dc-tbl">
+          <table className="tbl tbl-text dc-tbl">
             <thead><tr><th>관계</th><th>연결 키</th><th>대응</th><th>설명</th></tr></thead>
             <tbody>
               {RELATIONS.map((r, i) => (
@@ -79,7 +79,7 @@ export function DataCatalogView() {
       <div className="card col" style={{ gap: 10 }}>
         <span className="ttl">테이블별 쓰임</span>
         <div className="tbl-wrap">
-          <table className="dc-tbl">
+          <table className="tbl tbl-text dc-tbl">
             <thead><tr><th>테이블</th><th>상태</th><th>이 시스템에서 쓰는 곳</th><th>확인이 필요한 점</th></tr></thead>
             <tbody>
               {TABLES.map((t) => (
@@ -109,7 +109,7 @@ function ApiTable({ title, note, apis, withTable }: { title: string; note: strin
         <span className="set-note">{note}</span>
       </div>
       <div className="tbl-wrap">
-        <table className="dc-tbl">
+        <table className="tbl tbl-text dc-tbl">
           <thead><tr><th>방식</th><th>경로</th><th>내용</th>{withTable && <th>테이블</th>}<th>설명</th></tr></thead>
           <tbody>
             {apis.map((a) => (

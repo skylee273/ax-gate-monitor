@@ -1,8 +1,10 @@
 import { Fragment } from 'react';
 import { GATES, type Snapshot } from '@ax/shared';
 import { cx, timeHm } from '../format';
-import { LV } from '../theme';
 import { STALE_FORECAST_NOTE } from '../components/staleBanner';
+import { NumCell } from '../motion/NumCell';
+import { NEXT_DAY_POLARITY as P } from '../motion/tablePolarity';
+import { presenceTone, shortTone } from '../motion/tone';
 import { counterGap, knownShareText, nextDayDateText, nextDayRows, nextDayStale, nextDaySummary } from './forecastText';
 
 /** 건수 기댓값: 소수 첫째 자리까지 (인도장 예측 화면과 같은 규칙) */
@@ -10,6 +12,8 @@ const cnt = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 
 const hh = (h: number) => `${String(h).padStart(2, '0')}시`;
 /** 물량이 없는 칸 · 값 (결정 #31) */
 const NONE = '—';
+/** 표 칸 표시용 정수 (굴리는 중간 값도 정수로) */
+const intText = (n: number) => String(Math.round(n));
 
 /**
  * 다음 날 계획 화면 (전날에 다음 날 근무를 짤 때 쓴다, 인쇄 가능).
@@ -27,7 +31,6 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
   }
   const share = knownShareText(f.tomorrow.knownShare);
   const rows = nextDayRows(f.gates);
-  const warn = LV.warn;
   // 결정 #38: 인도장 예측 탭과 같은 흐림 · 문구 (수집 이상 중 오래된 자료로 낸 예측)
   const stale = nextDayStale(f.gates);
   return (
@@ -49,7 +52,7 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
         <div className="hd">
           <span className="fc-ttl">시간대별 수령 예상과 권고 창구 수 <span className="chip">추정</span></span>
           <span className="sub nd-key">
-            <i className="nd-sw" style={{ background: warn.bg }} />
+            <i className="nd-sw tone-warn" />
             <b>굵게 +N</b> = 권고 창구 수가 현재 설정 창구 수보다 큼
           </span>
         </div>
@@ -57,7 +60,7 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
           <p className="empty">다음 날 수령 예상 물량이 없습니다</p>
         ) : (
           <div className="scroll-x">
-            <table className="fc-tbl nd-tbl">
+            <table className="tbl tbl-compact nd-tbl">
               <thead>
                 <tr>
                   <th scope="col" rowSpan={2}>시간대</th>
@@ -85,11 +88,11 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
                       const gap = counterGap(c.required, g.counters);
                       return (
                         <Fragment key={g.gate}>
-                          <td>{c.none ? NONE : cnt(c.pickups)}</td>
-                          <td className={cx(c.over && 'nd-over')} style={c.over ? { background: warn.bg, color: warn.tc } : undefined}>
-                            {c.none ? NONE : c.required}
+                          <NumCell value={c.none ? null : c.pickups} polarity={P.pickups} format={cnt} empty={NONE} />
+                          <NumCell value={c.none ? null : c.required} polarity={P.required} format={intText} empty={NONE}
+                            tone={c.none ? 'none' : shortTone(c.required, g.counters)} className={cx(c.over && 'nd-over')}>
                             {!c.none && gap && <small>{gap}</small>}
-                          </td>
+                          </NumCell>
                         </Fragment>
                       );
                     })}
@@ -104,7 +107,7 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
 
       <section className="card nd-card">
         <span className="fc-ttl">인도장별 하루 요약 <span className="chip">추정</span></span>
-        <table className="fc-tbl nd-sum">
+        <table className="tbl nd-sum">
           <thead>
             <tr>
               <th scope="col">인도장</th>
@@ -126,16 +129,16 @@ export function NextDayView({ snap }: { snap: Snapshot }) {
               return (
                 <tr key={g.gate}>
                   <th scope="row">{GATES[g.gate]}</th>
-                  <td>{cnt(s.total)}</td>
-                  <td>{s.peakHour == null ? '–' : hh(s.peakHour)}</td>
-                  <td>{peak ? cnt(peak.pickups) : '–'}</td>
-                  <td>{s.peakHour == null ? '–' : s.peakRequired}</td>
-                  <td>{s.maxHour == null ? '–' : hh(s.maxHour)}</td>
-                  <td className={cx(over && 'nd-over')} style={over ? { background: warn.bg, color: warn.tc } : undefined}>
-                    {s.maxHour == null ? '–' : s.maxRequired}
+                  <NumCell value={s.total} polarity={P.pickups} format={cnt} />
+                  <td>{s.peakHour == null ? <span className="aux">–</span> : hh(s.peakHour)}</td>
+                  <NumCell value={peak ? peak.pickups : null} polarity={P.pickups} format={cnt} empty="–" />
+                  <NumCell value={s.peakHour == null ? null : s.peakRequired} polarity={P.required} format={intText} empty="–" />
+                  <td>{s.maxHour == null ? <span className="aux">–</span> : hh(s.maxHour)}</td>
+                  <NumCell value={s.maxHour == null ? null : s.maxRequired} polarity={P.required} format={intText} empty="–"
+                    tone={presenceTone(s.shortBy, 'warn')} className={cx(over && 'nd-over')}>
                     {over && <small>+{s.shortBy}</small>}
-                  </td>
-                  <td>{g.counters}</td>
+                  </NumCell>
+                  <td className="num">{g.counters}</td>
                 </tr>
               );
             })}

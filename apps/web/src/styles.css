@@ -154,17 +154,7 @@ button { font-family: var(--sans); }
 .fc-rec-stale { margin: 0; font-size: 13px; font-weight: 600; color: var(--jam-t); }
 .fc-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }
 .fc-row > .card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; }
-.fc-tbl { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 13px; }
-.fc-tbl th, .fc-tbl td { padding: 8px 6px; border-bottom: 1px solid var(--line2); text-align: right; white-space: nowrap; }
-.fc-tbl tbody tr:last-child > * { border-bottom: 0; }
-.fc-tbl thead th { font-size: 11px; font-weight: 500; color: var(--text2); border-bottom-color: var(--line); }
-.fc-tbl th:first-child { text-align: left; font-weight: 500; }
-.fc-tbl tbody th small { font-size: 10.5px; color: var(--text3); margin-left: 3px; }
-.fc-tbl td { font-family: var(--mono); }
-.fc-tbl td.fc-wait { padding: 4px 0 4px 6px; }
-.fc-tbl td.fc-wait span { display: block; padding: 4px 6px; border-radius: 4px; font-weight: 700; }
-.fc-tbl td.fc-short { font-weight: 800; }
-.fc-tbl td.fc-short small { font-size: 10.5px; font-weight: 700; margin-left: 3px; }
+.fc-tl { min-width: 520px; }
 .fc-foot { margin: 0; }
 .fc-chart { width: 100%; height: auto; max-height: 240px; display: block; }
 .fc-legend { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text2); }
@@ -176,9 +166,6 @@ button { font-family: var(--sans); }
 .fc-ev-row { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px 32px; }
 .fc-ev-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .fc-ev-ttl { font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
-.fc-ev-tbl { min-width: 0; }
-.fc-ev-tbl tbody th { font-weight: 600; }
-.fc-ev-tbl td small { font: 500 10.5px var(--sans); color: var(--text2); margin-left: 2px; }
 .fc-ev-delay { font-family: var(--sans); margin-right: 6px; }
 .fc-ev-basis { margin: 0; display: flex; flex-direction: column; font-size: 13px; }
 .fc-ev-basis > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line2); }
@@ -199,16 +186,12 @@ button { font-family: var(--sans); }
 .nd-key b { color: var(--text); }
 .nd-sw { width: 12px; height: 10px; border-radius: 2px; display: inline-block; }
 .nd-tbl { width: auto; min-width: 760px; }
-.nd-tbl th, .nd-tbl td { padding: 5px 6px; width: 104px; }
+.nd-tbl th, .nd-tbl td { width: 104px; }
 .nd-tbl th:first-child { width: 64px; }
-.nd-tbl thead th small, .nd-sum thead th small { font-size: 10.5px; color: var(--text3); margin-left: 2px; }
 .nd-tbl th.nd-gate { border-bottom: 0; padding-bottom: 0; font-size: 13px; font-weight: 700; color: var(--text); }
 .nd-tbl th.nd-gate small { font-weight: 500; margin-left: 6px; }
 .nd-tbl tbody td:nth-child(2n), .nd-tbl thead tr:last-child th:nth-child(2n + 1), .nd-tbl th.nd-gate { padding-left: 32px; width: 130px; }
 .nd-sum { min-width: 0; max-width: 860px; }
-.nd-sum tbody th { font-weight: 600; }
-.fc-tbl td.nd-over { font-weight: 800; }
-.fc-tbl td.nd-over small { font-size: 10.5px; font-weight: 700; margin-left: 3px; }
 /* 일일 요약 */
 .sm-ctl { display: flex; align-items: center; gap: 8px; }
 .sm-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text2); }
@@ -224,9 +207,6 @@ button { font-family: var(--sans); }
 .sm-kpi .sub { line-height: 1.45; }
 .sm-acc .t { font-size: 13px; font-weight: 600; line-height: 1.5; padding-top: 5px; }
 .sm-tbl { min-width: 500px; }
-.sm-tbl thead th small { font-size: 10.5px; color: var(--text3); margin-left: 4px; }
-.sm-tbl tbody th { font-weight: 600; }
-.sm-tbl td.sm-jam { font-weight: 700; }
 .sm-tbl .sm-zero { color: var(--text3); }
 .sm-tbl .sm-w { display: inline-block; min-width: 104px; margin-left: 8px; color: var(--text2); }
 .sm-tbl .sm-w.sm-miss { min-width: 0; font: 500 11px var(--sans); white-space: nowrap; color: var(--jam-t); }
@@ -400,7 +380,7 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .sim-in-wrap input { min-width: 0; }
 .sim-clear { padding: 4px 6px; font-size: 10.5px; }
 .sim-tbl { min-width: 0; }
-.sim-tbl tbody th { font-weight: 600; white-space: normal; }
+.sim-tbl tbody th { white-space: normal; }
 .sim-tbl tbody th small { display: block; margin: 2px 0 0; }
 .sim-tbl input { width: 96px; padding: 5px 6px; border-radius: 6px; border: 1px solid oklch(0.86 0.006 250); font: 600 13px var(--mono); text-align: right; }
 .sim-tbl input[type='time'] { width: 110px; text-align: left; }
@@ -484,9 +464,6 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .op-batches li:last-child { border-bottom: 0; }
 .op-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px 32px; align-items: start; }
 .op-tbl { min-width: 420px; }
-.op-tbl thead th small { font-size: 10.5px; color: var(--text3); margin-left: 3px; }
-.op-tbl tbody th { font-weight: 600; }
-.op-tbl td small { font: 500 10.5px var(--sans); color: var(--text2); margin-left: 2px; }
 .op-tbl td.op-short { font-family: var(--sans); color: var(--text2); }
 .op-hours-wrap { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .op-hours { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: repeat(12, auto); gap: 2px 20px; }
@@ -545,9 +522,8 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .dc-edge { fill: none; stroke: var(--info); stroke-width: 1.5; }
 .dc-edge.soft { stroke-dasharray: 5 4; stroke: oklch(0.6 0.02 250); }
 .dc-dot { fill: var(--panel); stroke: var(--info); stroke-width: 1.5; }
-.dc-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.dc-tbl th, .dc-tbl td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); line-height: 1.5; }
-.dc-tbl thead th { font-size: 11.5px; font-weight: 600; color: var(--text2); white-space: nowrap; }
+.dc-tbl { font-size: 12.5px; }
+.dc-tbl th, .dc-tbl td { padding: 7px 10px; line-height: 1.5; }
 .dc-tbl tbody th { font-weight: 600; white-space: nowrap; }
 .dc-tbl tbody th small { display: block; font-weight: 500; font-size: 11px; color: var(--muted); white-space: normal; }
 .dc-tbl td.mono { font-size: 11.5px; white-space: nowrap; }
@@ -572,11 +548,11 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   .nd-share, .nd-note, .nd .sub { font-size: 10px; color: var(--text); }
   .nd-sw { display: none; }
   .nd .scroll-x { overflow: visible; }
-  .nd .fc-tbl { min-width: 0; font-size: 10px; }
-  .nd .fc-tbl th, .nd .fc-tbl td { padding-top: 1.5px; padding-bottom: 1.5px; border-bottom-color: var(--text3); }
-  .nd .fc-tbl thead th, .nd .fc-tbl thead th small, .nd-tbl th.nd-gate { font-size: 10px; color: var(--text); }
-  .nd .fc-tbl td.nd-over { background: none !important; color: var(--text) !important; text-decoration: underline; }
-  .nd .fc-tbl td.nd-over small { font-size: 9px; }
+  .nd .tbl { min-width: 0; font-size: 10px; }
+  .nd .tbl th, .nd .tbl td { padding-top: 1.5px; padding-bottom: 1.5px; border-bottom-color: var(--text3); }
+  .nd .tbl thead th, .nd .tbl thead th small, .nd-tbl th.nd-gate { font-size: 10px; color: var(--text); }
+  .nd .tbl td.nd-over { background: none !important; color: var(--text) !important; text-decoration: underline; }
+  .nd .tbl td.nd-over small { font-size: 9px; }
   /* 일일 요약 */
   .sm { gap: 6px; font-size: 10px; }
   .sm .view-title { font-size: 15px; }
@@ -593,9 +569,9 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   .sm-acc .t { font-size: 10.5px; padding-top: 0; }
   .sm-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .sm .scroll-x { overflow: visible; }
-  .sm .fc-tbl { min-width: 0; font-size: 10px; }
-  .sm .fc-tbl th, .sm .fc-tbl td { padding-top: 2px; padding-bottom: 2px; border-bottom-color: var(--text3); }
-  .sm .fc-tbl thead th, .sm .fc-tbl thead th small { font-size: 9.5px; color: var(--text); }
+  .sm .tbl { min-width: 0; font-size: 10px; }
+  .sm .tbl th, .sm .tbl td { padding-top: 2px; padding-bottom: 2px; border-bottom-color: var(--text3); }
+  .sm .tbl thead th, .sm .tbl thead th small { font-size: 9.5px; color: var(--text); }
   .sm-tbl .sm-w { color: var(--text); }
   .sm-bands { gap: 3px; }
   .sm-band .nm { font-size: 10px; }
@@ -627,9 +603,9 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
   .op-batches li { padding: 0; border-bottom-color: var(--text3); }
   .op-row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 4px 16px; }
   .op .scroll-x { overflow: visible; }
-  .op .fc-tbl { min-width: 0; font-size: 9.5px; }
-  .op .fc-tbl th, .op .fc-tbl td { padding-top: 1.5px; padding-bottom: 1.5px; border-bottom-color: var(--text3); }
-  .op .fc-tbl thead th, .op .fc-tbl thead th small, .op-tbl td small, .op-tbl td.op-short { font-size: 9px; color: var(--text); }
+  .op .tbl { min-width: 0; font-size: 9.5px; }
+  .op .tbl th, .op .tbl td { padding-top: 1.5px; padding-bottom: 1.5px; border-bottom-color: var(--text3); }
+  .op .tbl thead th, .op .tbl thead th small, .op-tbl td small, .op-tbl td.op-short { font-size: 9px; color: var(--text); }
   .op-hours { gap: 0 12px; }
   .op-hours li { font-size: 8px; gap: 4px; }
   .op-hours .h, .op-hours li.zero .h { color: var(--text); }
@@ -733,3 +709,49 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .side .track .fill, .row4 .track .fill, .voc-grid .track .fill { transition: width var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out); }
 /* <Num>이 글자 칸 안에 들어가도 하이라이트 덮개가 글자에 붙어 보이게 살짝 둥글게 */
 .kpi .num, .kpi4 .num, .voc-kpis .num { border-radius: 3px; }
+
+/* === 8-1 표 시스템 === */
+/*
+ * 공용 표 .tbl (인도장 예측 · 근거 · 다음 날 · 일일 요약 · 원패킹 · 받는 자료 · 더미 데이터).
+ * 세로선 없음, 행 사이 얇은 --hairline, 머리글은 작은 회색 글자 · 중간 굵기, 숫자 열 오른쪽 + tabular-nums, 첫 열(글자) 왼쪽.
+ * 기본 규칙은 :where()로 감싸 특이도를 0으로 둔다 — 화면 고유 규칙(.nd-tbl · .dc-tbl · 인쇄 규칙 등)이 파일 순서와 관계없이 이긴다.
+ * 강조는 주의 · 정체 칸만(.tone-warn · .tone-crit, motion/tone.ts가 설정 경계로 고름): 연한 배경 + 굵은 글자. 나머지는 흑백.
+ */
+:root {
+  /* theme.ts LV.warn · LV.jam의 bg · tc와 같은 값 */
+  --tone-warn-bg: oklch(0.96 0.05 85);
+  --tone-warn-t: oklch(0.56 0.13 65);
+  --tone-crit-bg: oklch(0.95 0.035 25);
+  --tone-crit-t: oklch(0.52 0.19 25);
+}
+:where(.tbl) { width: 100%; border-collapse: collapse; font-size: 13px; }
+:where(.tbl) :where(th, td) {
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--hairline);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+:where(.tbl) :where(tbody tr:last-child) > * { border-bottom: 0; }
+:where(.tbl) :where(thead th) { font-size: 11px; font-weight: 500; color: var(--text2); border-bottom-color: var(--line); }
+:where(.tbl) :where(th:first-child) { text-align: left; }
+:where(.tbl) :where(tbody th) { font-weight: 600; }
+/* 단위 · 보조 글자: 머리글은 연한 회색, 칸 안은 회색 */
+:where(.tbl) :where(th small) { font: 500 10.5px var(--sans); color: var(--text3); margin-left: 3px; }
+:where(.tbl) :where(td small) { font: 500 10.5px var(--sans); color: var(--text2); margin-left: 3px; }
+/* 행 호버: 아주 연한 배경 (강조 칸은 제 색 유지) */
+:where(.tbl) :where(tbody tr:hover) > * { background-color: var(--hover); }
+/* 촘촘한 표 (다음 날 계획처럼 행이 많은 표) */
+:where(.tbl-compact) :where(th, td) { padding: 5px 6px; }
+/* 글자 위주 표 (받는 자료): 모두 왼쪽 · 위 맞춤 · 줄바꿈 */
+:where(.tbl-text) :where(th, td) { text-align: left; vertical-align: top; white-space: normal; }
+:where(.tbl-text) :where(thead th) { white-space: nowrap; }
+/* 값 없음('—' · '–') · 추정 · 범위 같은 보조 글자 */
+.tbl .aux { color: var(--text3); font-weight: 400; }
+/* 주의 · 정체 칸: 색만으로 뜻을 전하지 않게 굵은 글자를 함께 쓴다 */
+.tone-warn { background-color: var(--tone-warn-bg); }
+.tone-crit { background-color: var(--tone-crit-bg); }
+.tbl td.tone-warn { background-color: var(--tone-warn-bg); color: var(--tone-warn-t); font-weight: 700; }
+.tbl td.tone-crit { background-color: var(--tone-crit-bg); color: var(--tone-crit-t); font-weight: 700; }
+.tbl td.tone-warn small, .tbl td.tone-crit small { color: inherit; font-weight: 700; }

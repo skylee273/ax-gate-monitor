@@ -318,7 +318,7 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
           {field('flightDelayRate', '운항 지연 비율', `${pctSpan(R.flightDelayRate)} · 기본 ${pctText(d.flightDelayRate)}%`, form.flightDelayPct, '%', (v) => set({ flightDelayPct: v }), { min: 0, max: R.flightDelayRate.max * 100 })}
           <p className="sim-note">시뮬레이터가 흉내 내는 현장 실제 운영입니다. 예측이 가정하는 창구 수는 설정(톱니바퀴)에서 바꿉니다.</p>
           <div className="scroll-x">
-            <table className="fc-tbl sim-tbl">
+            <table className="tbl sim-tbl">
               <thead>
                 <tr>
                   <th scope="col">인도장</th>
@@ -357,7 +357,7 @@ export function SimView({ snap }: { snap: Snapshot | null }) {
           <span className="sub">끄면 그 시간대에 정체를 일부러 만들지 않습니다 · 시간은 당일 HH:MM, 시작이 끝보다 앞서야 함</span>
         </div>
         <div className="scroll-x">
-          <table className="fc-tbl sim-tbl sim-sc">
+          <table className="tbl sim-tbl sim-sc">
             <thead>
               <tr>
                 <th scope="col">켬</th>

@@ -1,7 +1,10 @@
-import { GATES, type Forecast, type GateForecast, type Snapshot } from '@ax/shared';
+import { GATES, type Forecast, type GateForecast, type Settings, type Snapshot } from '@ax/shared';
 import { cx, timeHm } from '../format';
 import { C, LV } from '../theme';
 import { STALE_FORECAST_NOTE } from '../components/staleBanner';
+import { NumCell } from '../motion/NumCell';
+import { FORECAST_POLARITY as P } from '../motion/tablePolarity';
+import { cellTone, shortTone } from '../motion/tone';
 import { ForecastEvidence } from './ForecastEvidence';
 import { accuracyText, bucketHeads, counterGap, firstBucketNote, horizonText, longestWait, nowQueueText, pickGate, recommendation, targetText, waitBasisText } from './forecastText';
 import { toHash, useRoute } from './route';
@@ -10,6 +13,8 @@ import { toHash, useRoute } from './route';
 const cnt = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 1 });
 /** 대기시간: 분 단위 반올림 (권고 문장과 같은 자릿수) */
 const wait = (n: number) => Math.round(n);
+/** 표 칸 표시용 (굴리는 중간 값도 정수로) */
+const intText = (n: number) => String(Math.round(n));
 
 /** ① 인도장 선택 카드 */
 function GateCard({ g, on }: { g: GateForecast; on: boolean }) {
@@ -79,7 +84,7 @@ function Recommend({ g, targetWaitMin }: { g: GateForecast; targetWaitMin: numbe
 }
 
 /** ③ 30분 단위 타임라인 표 */
-function Timeline({ g, bucketMin, generatedAt }: { g: GateForecast; bucketMin: number; generatedAt: string }) {
+function Timeline({ g, bucketMin, generatedAt, thresholds }: { g: GateForecast; bucketMin: number; generatedAt: string; thresholds: Settings['thresholds'] }) {
   const heads = bucketHeads(g, generatedAt);
   const partial = firstBucketNote(g, generatedAt, bucketMin);
   return (
@@ -89,7 +94,7 @@ function Timeline({ g, bucketMin, generatedAt }: { g: GateForecast; bucketMin: n
         <span className="sub">열 = 구간 시작 시각 (:00 · :30){partial && ` · ${partial}`} · 현재 창구 {g.counters}개</span>
       </div>
       <div className="scroll-x">
-        <table className="fc-tbl">
+        <table className="tbl fc-tl">
           <thead>
             <tr>
               <th scope="col">구간 시작</th>
@@ -99,22 +104,21 @@ function Timeline({ g, bucketMin, generatedAt }: { g: GateForecast; bucketMin: n
           <tbody>
             <tr>
               <th scope="row">물건 도착 <small>건</small></th>
-              {g.today.map((b) => <td key={b.start}>{cnt(b.arrivals)}</td>)}
+              {g.today.map((b) => <NumCell key={b.start} value={b.arrivals} polarity={P.arrivals} format={cnt} />)}
             </tr>
             <tr>
               <th scope="row">고객 수령 <small>건</small></th>
-              {g.today.map((b) => <td key={b.start}>{cnt(b.pickups)}</td>)}
+              {g.today.map((b) => <NumCell key={b.start} value={b.pickups} polarity={P.pickups} format={cnt} />)}
             </tr>
             <tr>
               <th scope="row">대기 건수 <small>건 · 구간 끝</small></th>
-              {g.today.map((b) => <td key={b.start}>{cnt(b.backlog)}</td>)}
+              {g.today.map((b) => <NumCell key={b.start} value={b.backlog} polarity={P.backlog} format={cnt} />)}
             </tr>
             <tr>
               <th scope="row">예상 대기 <small>분 · 구간 끝</small></th>
+              {/* 주의 · 정체 구간만 칸 색 + 굵게 (원활은 흑백) */}
               {g.today.map((b) => (
-                <td key={b.start} className="fc-wait" title={waitBasisText(b, g)}>
-                  <span style={{ background: LV[b.level].bg, color: LV[b.level].tc }}>{wait(b.waitMin)}</span>
-                </td>
+                <NumCell key={b.start} value={b.waitMin} polarity={P.waitMin} format={intText} tone={cellTone(b.level, thresholds)} title={waitBasisText(b, g)} />
               ))}
             </tr>
             <tr>
@@ -122,10 +126,9 @@ function Timeline({ g, bucketMin, generatedAt }: { g: GateForecast; bucketMin: n
               {g.today.map((b) => {
                 const gap = counterGap(b.requiredCounters, g.counters);
                 return (
-                  <td key={b.start} className={cx(gap && 'fc-short')}>
-                    {b.requiredCounters}
+                  <NumCell key={b.start} value={b.requiredCounters} polarity={P.requiredCounters} format={intText} tone={shortTone(b.requiredCounters, g.counters)}>
                     {gap && <small>{gap}</small>}
-                  </td>
+                  </NumCell>
                 );
               })}
             </tr>
@@ -219,10 +222,11 @@ export function GateForecastView({ snap }: { snap: Snapshot }) {
       </nav>
       <Recommend g={sel} targetWaitMin={f.targetWaitMin} />
       <div className="fc-row">
-        <Timeline g={sel} bucketMin={f.bucketMin} generatedAt={f.generatedAt} />
+        {/* 인도장을 바꾸면 표를 새로 그린다 (다른 인도장 값으로 바뀐 것을 '바뀜'으로 빛내지 않게) */}
+        <Timeline key={sel.gate} g={sel} bucketMin={f.bucketMin} generatedAt={f.generatedAt} thresholds={snap.settings.thresholds} />
         <PickupBars g={sel} bucketMin={f.bucketMin} generatedAt={f.generatedAt} />
       </div>
-      <ForecastEvidence f={f} g={sel} />
+      <ForecastEvidence key={sel.gate} f={f} g={sel} />
       <Notes f={f} />
     </div>
   );

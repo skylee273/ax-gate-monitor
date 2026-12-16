@@ -11,7 +11,8 @@
     {
       "step": 1,
       "name": "table-system",
-      "status": "pending"
+      "status": "completed",
+      "summary": "모듈: apps/web/src/motion/tone.ts — cellTone(비율|Level, settings.thresholds)→'none'|'warn'|'crit'(levelOf와 같은 '초과부터' 경계), presenceTone(양, tone), shortTone(필요, 현재 창구)→warn, toneClass→'tone-warn'|'tone-crit' (tone.test.ts 14건 손계산). motion/NumCell.tsx — <NumCell value polarity format? empty? tone? className? title?>{단위 small}</NumCell>: <td>에 굴리기 + 바뀐 칸 하이라이트(칸 전체) + 강조 칸. motion/tablePolarity.ts — 표 극성 표: 인도장 예측(물건 도착 neutral · 고객 수령 neutral · 대기 건수 higherWorse · 예상 대기 higherWorse · 필요 창구 higherWorse · 근거 편 건수 neutral), 다음 날(수령 예상 · 하루 합계 neutral · 권고 창구 higherWorse). 일일 요약 · 원패킹은 날짜를 고를 때만 바뀌어 하이라이트 없음(흑백 + 칸 강조만). Timeline · ForecastEvidence는 key=인도장(전환을 '바뀜'으로 빛내지 않음). CSS(styles.css 끝 '/* === 8-1 표 시스템 === */' 블록): .tbl(:where로 특이도 0 — 세로선 없음, --hairline, 머리글 11px 회색 500, 숫자 오른쪽 + tabular-nums, 첫 열 왼쪽, 행 호버 --hover), .tbl-compact(다음 날), .tbl-text(받는 자료), .tbl .aux(값 없음 · 보조 회색), .tone-warn/.tone-crit(연한 배경 + 굵게, --tone-warn-bg/-t · --tone-crit-bg/-t = theme.ts LV.warn/jam). .fc-tbl은 .tbl로 바꾸고(인쇄 규칙 포함) 중복 규칙은 지움, 화면 고유 규칙(.fc-tl · .nd-tbl · .sm-tbl · .op-tbl · .sim-tbl · .dc-tbl)만 남김. 관제 탭에는 <table>이 없어 손대지 않음. 다음 step이 쓸 것: 표 숫자 칸은 NumCell, 강조는 cellTone/toneClass, 호버 연동(step 3)은 .tbl 행/칸에 붙이면 됨. 어두운 테마 스크린샷은 테마가 없어 생략(note)."
     },
     {
       "step": 2,

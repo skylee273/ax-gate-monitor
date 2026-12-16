@@ -12,6 +12,8 @@ import { useRoute } from './route';
 
 const num = (n: number) => n.toLocaleString('ko-KR');
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** 값 없음('–')은 표에서 회색 보조 글자로 (글자는 그대로) */
+const aux = (t: string) => (t === '–' ? <span className="aux">–</span> : t);
 
 /** 추이 표가 보여 주는 기간 (고른 날짜까지, 양끝 포함) */
 const TREND_DAYS = 14;
@@ -166,7 +168,7 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
         </div>
         <div className="op-row">
           <div className="scroll-x">
-            <table className="fc-tbl op-tbl">
+            <table className="tbl op-tbl">
               <thead>
                 <tr>
                   <th scope="col">인도장</th>
@@ -226,7 +228,7 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
           </span>
         </div>
         <div className="scroll-x">
-          <table className="fc-tbl op-tbl">
+          <table className="tbl op-tbl">
             <thead>
               <tr>
                 <th scope="col">집단</th>
@@ -241,16 +243,16 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
                 <tr key={name}>
                   <th scope="row">{name}</th>
                   <td>{num(g.customers)}<small>명</small></td>
-                  <td>{pct(g.undeliveredRate)}</td>
-                  <td>{minText(g.handoverMedianMin)}</td>
-                  <td>{minText(g.handoverP90Min)}</td>
+                  <td>{aux(pct(g.undeliveredRate))}</td>
+                  <td>{aux(minText(g.handoverMedianMin))}</td>
+                  <td>{aux(minText(g.handoverP90Min))}</td>
                 </tr>
               ))}
               {extra.map((g) => (
                 <tr key={g.name} className="op-extra">
                   <th scope="row">{g.name} <small>비교 밖</small></th>
                   <td>{num(g.customers)}<small>명</small></td>
-                  <td>{g.rate ?? '–'}</td>
+                  <td>{g.rate ?? <span className="aux">–</span>}</td>
                   <td colSpan={2} className="op-short">판정 없음</td>
                 </tr>
               ))}
@@ -276,7 +278,7 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
 
         <span className="op-sub-ttl">빌 수가 비슷한 고객끼리</span>
         <div className="scroll-x">
-          <table className="fc-tbl op-tbl">
+          <table className="tbl op-tbl">
             <thead>
               <tr>
                 <th scope="col">빌 수</th>
@@ -294,9 +296,9 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
                   <tr key={b.bucket}>
                     <th scope="row">{bucketLabel(b.bucket)}</th>
                     <td>{num(b.onePack.customers)}<small>명</small></td>
-                    <td>{pct(b.onePack.undeliveredRate)}</td>
+                    <td>{aux(pct(b.onePack.undeliveredRate))}</td>
                     <td>{num(b.split.customers)}<small>명</small></td>
-                    <td>{pct(b.split.undeliveredRate)}</td>
+                    <td>{aux(pct(b.split.undeliveredRate))}</td>
                     <td className={cx(d.short && 'op-short')}>{d.text}</td>
                   </tr>
                 );
@@ -340,7 +342,7 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
         ) : (
           <>
             <div className="scroll-x">
-              <table className="fc-tbl op-tbl">
+              <table className="tbl op-tbl">
                 <thead>
                   <tr>
                     <th scope="col">출국일</th>
@@ -354,10 +356,10 @@ function OnePackBody({ a, settingsMinSample, trend, simulated }: { a: OnePackAna
                   {trend.rows.map((r) => (
                     <tr key={r.date}>
                       <th scope="row">{nextDayDateText(r.date)}</th>
-                      <td>{pct(r.splitRate)}</td>
+                      <td>{aux(pct(r.splitRate))}</td>
                       <td>{num(r.lateBills)}</td>
-                      <td>{pct(r.onePackUndeliveredRate)}</td>
-                      <td>{pct(r.splitUndeliveredRate)}</td>
+                      <td>{aux(pct(r.onePackUndeliveredRate))}</td>
+                      <td>{aux(pct(r.splitUndeliveredRate))}</td>
                     </tr>
                   ))}
                 </tbody>

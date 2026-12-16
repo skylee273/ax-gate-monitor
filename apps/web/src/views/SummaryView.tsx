@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { DailySummary, Snapshot } from '@ax/shared';
+import type { DailySummary, Settings, Snapshot } from '@ax/shared';
 import { api } from '../api';
 import { cx, timeHm } from '../format';
+import { cellTone, presenceTone, toneClass } from '../motion/tone';
 import { LV } from '../theme';
 import { nextDayDateText } from './forecastText';
 import { useRoute } from './route';
@@ -87,7 +88,7 @@ export function SummaryView({ snap }: { snap: Snapshot }) {
       ) : !current.data ? (
         <section className="card view-ph"><p className="empty">요약을 불러오지 못했습니다: {current.error}</p></section>
       ) : (
-        <SummaryBody s={current.data} now={Date.parse(snap.asOf)} isToday={current.data.date === snap.today} />
+        <SummaryBody s={current.data} now={Date.parse(snap.asOf)} isToday={current.data.date === snap.today} thresholds={snap.settings.thresholds} />
       )}
     </div>
   );
@@ -96,8 +97,9 @@ export function SummaryView({ snap }: { snap: Snapshot }) {
 /**
  * now: 스냅샷 기준 시각 (띠에서 지금이 어디인지 판단하는 데만 쓴다).
  * isToday: 이 요약이 서버가 판단한 오늘(스냅샷 today, 결정 #56)인가 — 공백 · 빠진 시간의 끝이 지금인지 24시인지 (결정 #51)
+ * thresholds: 표의 'SLA 대비 가장 높았던' 칸 강조 경계 (지금 설정값 — 칸 색만 고르고 값은 바꾸지 않는다)
  */
-function SummaryBody({ s, now, isToday }: { s: DailySummary; now: number; isToday: boolean }) {
+function SummaryBody({ s, now, isToday, thresholds }: { s: DailySummary; now: number; isToday: boolean; thresholds: Settings['thresholds'] }) {
   const rows = summaryRows(s.clusters);
   const gap = gapText(s.gapMin, isToday);
   const vocMissing = vocMissingNote(s.totals.vocMissingHours, isToday);
@@ -106,7 +108,6 @@ function SummaryBody({ s, now, isToday }: { s: DailySummary; now: number; isToda
   const bands = rows.map((c) => ({ c, ...bandBars(s.date, c.jamSpans, BAND_HOURS.from, BAND_HOURS.to) }));
   const anyBefore = bands.some((b) => b.before);
   const jam = LV.jam;
-  const warn = LV.warn;
   const hours: number[] = [];
   for (let h = BAND_HOURS.from; h <= BAND_HOURS.to; h += 3) hours.push(h);
   const hourX = (h: number) => (h - BAND_HOURS.from) / (BAND_HOURS.to - BAND_HOURS.from);
@@ -149,7 +150,7 @@ function SummaryBody({ s, now, isToday }: { s: DailySummary; now: number; isToda
         <section className="card">
           <span className="fc-ttl">구간별 요약</span>
           <div className="scroll-x">
-            <table className="fc-tbl sm-tbl">
+            <table className="tbl sm-tbl">
               <thead>
                 <tr>
                   <th scope="col">구간</th>
@@ -166,10 +167,13 @@ function SummaryBody({ s, now, isToday }: { s: DailySummary; now: number; isToda
                   return (
                     <tr key={c.id}>
                       <th scope="row">{c.name}</th>
-                      <td className={cx(c.warnMin === 0 && 'sm-zero')} style={c.warnMin > 0 ? { color: warn.tc } : undefined}>{durationText(c.warnMin)}</td>
-                      <td className={cx(c.jamMin === 0 ? 'sm-zero' : 'sm-jam')} style={c.jamMin > 0 ? { color: jam.tc } : undefined}>{durationText(c.jamMin)}</td>
-                      <td>{w ? <>{w.at}<span className="sm-w">{w.dwell}분 / {w.pct}%</span></> : <span className="sm-zero">{worstNoteText(c.worstNote)}</span>}</td>
-                      <td>{num(c.vocTotal)}{miss && <span className="sm-w sm-miss">{miss}</span>}</td>
+                      {/* 주의 · 정체 시간이 있는 칸, SLA 대비가 설정 경계를 넘은 칸만 색 + 굵게 */}
+                      <td className={cx('num', c.warnMin === 0 ? 'sm-zero' : toneClass(presenceTone(c.warnMin, 'warn')))}>{durationText(c.warnMin)}</td>
+                      <td className={cx('num', c.jamMin === 0 ? 'sm-zero' : cx('sm-jam', toneClass(presenceTone(c.jamMin, 'crit'))))}>{durationText(c.jamMin)}</td>
+                      <td className={cx('num', c.worst && toneClass(cellTone(c.worst.ratio, thresholds)))}>
+                        {w ? <>{w.at}<span className="sm-w">{w.dwell}분 / {w.pct}%</span></> : <span className="sm-zero">{worstNoteText(c.worstNote)}</span>}
+                      </td>
+                      <td className="num">{num(c.vocTotal)}{miss && <span className="sm-w sm-miss">{miss}</span>}</td>
                     </tr>
                   );
                 })}
