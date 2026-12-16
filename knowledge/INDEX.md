@@ -23,7 +23,11 @@
 
 ## 제안 (승인 대기)
 
-- 없음
+- [P-005](proposals/P-005-check-fail.md) 반복되는 문제 `check-fail`를 지식 항목으로 만들기
+- [P-006](proposals/P-006-danger-rm.md) 반복되는 문제 `danger-rm`를 지식 항목으로 만들기
+- [P-007](proposals/P-007-hollow-pass.md) K-002 `hollow-pass`가 항목을 만든 뒤에도 반복 — 장치로 강화
+- [P-008](proposals/P-008-spec-gap.md) K-001 `spec-gap`가 항목을 만든 뒤에도 반복 — 장치로 강화
+- [P-009](proposals/P-009-threshold-lowered.md) K-005 `threshold-lowered`가 항목을 만든 뒤에도 반복 — 장치로 강화
 
 ## 제안 (결정됨)
 
