@@ -388,3 +388,5 @@
 {"ts": "2026-12-16T18:28:55+09:00", "type": "note", "key": "review-missing", "summary": "이 step은 위험 경로(packages/shared 등)를 건드리지 않음 — web · docs만. step-reviewer 대상 아님", "phase": "9-flow-analysis", "step": "5"}
 {"ts": "2026-12-16T18:28:59+09:00", "type": "note", "key": "spec-gap", "summary": "step 7에서 미룬 문서를 9-flow step 5와 함께 함: screens.html '화면 움직임 규칙' 절 · 스크린샷 교체, docs/plan.md phase 8 결과", "phase": "8-ux-motion", "step": "7"}
 {"ts": "2026-12-16T18:44:18+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: npm run typecheck, npm test, npm run build", "files": 21}
+{"ts": "2026-12-16T18:44:18+09:00", "type": "knowledge", "key": "estimate-wording", "summary": "제안 P-013: 새 항목 `estimate-wording` (2번)", "proposal": "P-013"}
+{"ts": "2026-12-16T18:44:23+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 3}
