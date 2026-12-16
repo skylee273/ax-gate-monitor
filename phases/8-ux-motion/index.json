@@ -34,7 +34,8 @@
     {
       "step": 5,
       "name": "map-3d",
-      "status": "pending"
+      "status": "completed",
+      "summary": "모듈: components/mapView.ts(순수 — MAP_VIEW_KEY='ax.mapView' · readMapView('3d'만 3D, 처음/막힘=2D) · writeMapView · pillarHeight(count, maxCount): 가장 많은 구간 = 상한 PILLAR_MAX 90px, 비례 반올림, 1건 이상 최소 PILLAR_MIN 6px, 0건/NaN = 0 · maxCount(clusters) · screenToFloor(dx,dy,tilt,spin): 3D 끌기 환산 · TILT_DEG 52 · SPIN_DEG −20 · DUR_VIEW_MS 600; mapView.test.ts 15건 손계산 + styles.css 값 대조), components/MapView3D.tsx(useMapView · setMapView(다른 탭 storage 따라감) · <MapViewToggle/> 2D|3D 분할 단추(aria-pressed, 선택 칸 .mv-thumb 미끄러짐) · <PillarLayer clusters selectedId markerScale onSelect/> 기둥 층 — 마커 묶음 밖에 따로 둠(opacity<1 묶음 안 3D는 납작해짐), 기둥 · 꼭대기 숫자 클릭 = 구간 선택, 선택 외 .dim). AirportMap.tsx 변경은 최소: section에 .v3d, .stage 안 .tilt 감싸개, .zoom 끝에 <PillarLayer>, .map-ov 맨 위 <MapViewToggle/>, 3D 끌기 screenToFloor. CSS(styles.css 끝 '/* === 8-5 지도 3D === */' 한 덩어리): --map-tilt 52deg · --map-spin -20deg · --dur-view 0.6s, @property --mv-tilt/--mv-spin/--mv-grow(.map.v3d .stage에서 0.6s ease-out 전환 — 바닥 · 기둥 일어섬(rotateX −90°×grow) · 자람(scaleY) · 꼭대기 숫자 역회전이 같은 값으로 함께), .tilt(perspective 2200px, rotateX · rotateZ · 1.1배), .pillars/.pillar-wrap/.pillar/.pl-col/.pl-top, 3D에서 마커 본체 = 바닥 그림자 원(숫자는 기둥 위로) · 고리(step 2)도 바닥에서 퍼짐, 바닥 글자(.lbl/.fcb/.vocb)는 돌림 되돌림 + 세로 1/cos(눕힘) 폄, .mv-seg/.mv-thumb, 인쇄 때 단추 숨김. 움직임 줄이기(OS · 서랍)는 공통 규칙으로 즉시. Playwright(목업 file://): 2D/3D 스크린샷, 전환 중간 --mv-tilt 41.7~43deg → 52deg, longtask 0(중앙 프레임 17ms), 3D 기둥 클릭(elementFromPoint=pl-col) → 옆 패널 · 확대, 바닥 원 .hit 클릭도 선택, 확대 단추 · 끌기 동작, 새로 고침 뒤 3D 기억, 키보드 Enter로 2D, 데이터 갱신 때 3D 바닥 고리, reducedMotion · 서랍 토글: 클릭 직후 52deg(전환 0s), page error 0. 다음 step이 쓸 것: step 3 호버/흐리게 연동을 합칠 때 PillarLayer에도 같은 연동(.pillar-wrap.dim 클래스)을 붙일 것, step 7이 세그먼트 단추를 통일할 때 .mv-seg 모양 확인. 기울기 슬라이더(선택)는 넣지 않음."
     },
     {
       "step": 6,

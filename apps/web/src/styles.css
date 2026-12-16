@@ -801,3 +801,102 @@ input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .vf-tag:focus-visible, .vf-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .vf-tag-none { cursor: default; color: var(--text3); }
 .vf-tag-none:hover { background: transparent; }
+
+/* === 8-5 지도 3D === */
+/* 관제 지도 2D | 3D (components/MapView3D.tsx · mapView.ts). 새 라이브러리 없이 CSS 3D: 바닥(SVG 도면 · 마커)을 눕히고 돌린 원근,
+   구간마다 서 있는 기둥(높이 = 체류 빌, 색 = 등급), 기둥 위 숫자는 화면을 향해 세움(역회전).
+   각도 · 전환 시간은 mapView.ts의 TILT_DEG · SPIN_DEG · DUR_VIEW_MS와 같다 (mapView.test.ts가 맞춰 본다).
+   전환은 아래 등록한 각도 변수(--mv-tilt · --mv-spin · --mv-grow)를 0.6초 ease-out으로 옮겨, 바닥 · 기둥 · 숫자가 같은 값으로 함께 움직인다.
+   움직임 줄이기(OS · 서랍)는 공통 규칙이 transition을 꺼서 즉시 바뀐다. 회전 끌기는 없음 */
+:root {
+  --map-tilt: 52deg;
+  --map-spin: -20deg;
+  --dur-view: 0.6s;
+}
+@property --mv-tilt { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
+@property --mv-spin { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
+@property --mv-grow { syntax: '<number>'; inherits: true; initial-value: 0; }
+.map .stage {
+  perspective: 2200px;
+  perspective-origin: 50% 35%;
+  transition: --mv-tilt var(--dur-view) var(--ease-out), --mv-spin var(--dur-view) var(--ease-out), --mv-grow var(--dur-view) var(--ease-out);
+}
+.map.v3d .stage { --mv-tilt: var(--map-tilt); --mv-spin: var(--map-spin); --mv-grow: 1; }
+/* 바닥: 가운데를 축으로 눕히고 돌림. 눕히면 세로가 짧아져 조금 키운다 */
+.map .tilt {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform-origin: 50% 50%;
+  transform: translateY(calc(var(--mv-grow) * 4%)) rotateX(var(--mv-tilt)) rotateZ(var(--mv-spin)) scale(calc(1 + var(--mv-grow) * 0.1));
+}
+.map .zoom, .map .pillars, .map .pillar-wrap, .map .pillar { transform-style: preserve-3d; }
+/* 3D에서 마커도 3D 맥락에 두어 확대 때 바닥 글자가 작은 배율로 그려져 흐려지지 않게 (흐리게 한 묶음은 브라우저가 납작하게 — 바닥에 있어 모양은 같음) */
+.map.v3d .marker-wrap, .map.v3d .marker { transform-style: preserve-3d; }
+.map .pillars { position: absolute; inset: 0; pointer-events: none; }
+.map .pillar-wrap { position: absolute; width: 0; height: 0; }
+/* 기둥: 바닥에서 일어섬(rotateX −90° × 자람). 화면 쪽을 보도록 돌림을 되돌린다. --ms = 마커와 같은 보정 배율 */
+.map .pillar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  transform: scale(var(--ms, 1)) rotateZ(calc(-1 * var(--mv-spin))) rotateX(calc(-90deg * var(--mv-grow)));
+}
+.map .pl-col {
+  position: absolute;
+  left: -7px;
+  bottom: 0;
+  width: 14px;
+  height: var(--h);
+  border-radius: 7px 7px 3px 3px;
+  background: var(--pc);
+  box-shadow: inset -4px 0 0 oklch(0 0 0 / 0.12), inset 3px 0 0 oklch(1 0 0 / 0.22);
+  transform-origin: 50% 100%;
+  transform: scaleY(var(--mv-grow));
+  opacity: calc(0.92 * var(--mv-grow));
+  transition: height var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
+}
+/* 꼭대기 숫자: 바닥 눕힘 · 기둥 일어섬을 되돌려 화면을 향함 */
+.map .pl-top {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--h) * var(--mv-grow) + 3px);
+  transform-origin: 0 100%;
+  transform: rotateX(calc(90deg * var(--mv-grow) - var(--mv-tilt))) translateX(-50%);
+  padding: 0 5px;
+  border-radius: 6px;
+  background: oklch(1 0 0 / 0.95);
+  border: 1.5px solid var(--pc);
+  color: var(--pt);
+  font: 700 11px/16px var(--mono);
+  white-space: nowrap;
+  box-shadow: 0 1px 3px oklch(0.3 0.02 250 / 0.2);
+  opacity: var(--mv-grow);
+  transition: bottom var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
+}
+.map.v3d .pl-col, .map.v3d .pl-top { pointer-events: auto; cursor: pointer; }
+.map .pillar-wrap.dim .pl-col { opacity: calc(0.32 * var(--mv-grow)); }
+.map .pillar-wrap.dim .pl-top { opacity: calc(0.35 * var(--mv-grow)); }
+.map .pillar-wrap.sel .pl-col { box-shadow: 0 0 0 3px oklch(0.6 0.13 245 / 0.35); }
+/* 3D에서 마커 본체는 바닥 그림자 원(테두리 = 등급색, 고리도 바닥에서 퍼짐), 숫자는 기둥 위로 */
+.map .marker .body span { transition: opacity var(--dur-view) var(--ease-out); }
+.map.v3d .marker .body { background: oklch(0.3 0.02 250 / 0.14); }
+.map.v3d .marker .body span { opacity: 0; }
+/* 바닥 글자(구간 이름 · 예고 칩 · VOC): 돌림을 되돌려 가로로, 눕혀 짧아진 세로를 1/cos(눕힘)로 펴서 2D와 같은 모양으로 읽히게.
+   예고 칩은 펴진 이름표와 겹치지 않게 조금 내린다 */
+.map .marker .lbl, .map .marker .fcb, .map .marker .vocb {
+  transform-origin: 50% 0;
+  transform: rotateZ(calc(-1 * var(--mv-spin))) scale(1, calc(1 / cos(var(--mv-tilt))));
+}
+.map .marker .fcb { translate: 0 calc(var(--mv-grow) * 12px); }
+/* 2D | 3D 분할 단추: 선택 칸이 미끄러져 이동 */
+.mv-seg { position: relative; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 2px; border-radius: 8px; background: oklch(0.94 0.004 250 / 0.94); border: 1px solid var(--line); box-shadow: 0 1px 4px oklch(0.3 0.02 250 / 0.1); }
+.mv-seg button { position: relative; z-index: 1; min-width: 38px; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--text2); font: 600 12px/1 var(--sans); cursor: pointer; transition: color var(--dur-fast) var(--ease-out); }
+.mv-seg button[aria-pressed='true'] { color: var(--text); }
+.mv-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mv-thumb { position: absolute; left: 2px; top: 2px; bottom: 2px; width: calc(50% - 2px); border-radius: 6px; background: var(--panel); box-shadow: 0 1px 3px oklch(0.3 0.02 250 / 0.18); transition: transform var(--dur-base) var(--ease-out); }
+.mv-seg.on3d .mv-thumb { transform: translateX(100%); }
+@media print { .mv-seg { display: none; } }

@@ -5,6 +5,8 @@ import { levelCountPolarity, MONITOR_POLARITY as P } from '../motion/monitorPola
 import { Num } from '../motion/Num';
 import { cx } from '../format';
 import { LV } from '../theme';
+import { MapViewToggle, PillarLayer, useMapView } from './MapView3D';
+import { screenToFloor, SPIN_DEG, TILT_DEG } from './mapView';
 
 const W = 960;
 const H = 560;
@@ -76,6 +78,8 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
   }, [onHeight]);
 
   const sel = clusters.find((c) => c.id === selectedId) ?? null;
+  /** 2D | 3D 보기 (8-5): 3D는 .map.v3d에서 CSS가 바닥을 눕히고 기둥을 세운다 */
+  const is3d = useMapView() === '3d';
   const [view, setView] = useState<View>(HOME);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ x: number; y: number; v: View; moved: boolean } | null>(null);
@@ -105,11 +109,13 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
-    const dx = (e.clientX - d.x) / scale;
-    const dy = (e.clientY - d.y) / scale;
-    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    const sx = (e.clientX - d.x) / scale;
+    const sy = (e.clientY - d.y) / scale;
+    if (!d.moved && Math.hypot(sx, sy) < 4) return;
     d.moved = true;
     setDragging(true);
+    // 3D에서는 눕힌 바닥을 따라 끌리도록 화면 이동량을 도면 이동량으로 바꾼다
+    const { dx, dy } = is3d ? screenToFloor(sx, sy, TILT_DEG, SPIN_DEG) : { dx: sx, dy: sy };
     setView(clampView({ z: d.v.z, tx: d.v.tx + dx, ty: d.v.ty + dy }));
   };
   const onUp = () => {
@@ -137,7 +143,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
   const horizon = forecast ? horizonLabel(forecast.horizonMin) : '';
 
   return (
-    <section className="map" ref={ref} aria-label="인천공항 도면">
+    <section className={cx('map', is3d && 'v3d')} ref={ref} aria-label="인천공항 도면">
       <div style={{ height: H * scale }} />
       <div
         className="stage"
@@ -147,6 +153,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
         onPointerUp={onUp}
         onPointerLeave={onUp}
       >
+        <div className="tilt">
         <div className="zoom" style={{ transform: tf, transition: dragging ? 'none' : undefined }}>
           <Schematic lv={lv} />
           {clusters.map((c) => {
@@ -199,10 +206,13 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
               </div>
             );
           })}
+          <PillarLayer clusters={clusters} selectedId={selectedId} markerScale={k / z} onSelect={onSelect} />
+        </div>
         </div>
       </div>
 
       <div className="map-ov">
+        <MapViewToggle />
         {sel ? (
           <button className="back-btn" onClick={onClear}>
             ← 전체 도면으로 <kbd>ESC</kbd>
