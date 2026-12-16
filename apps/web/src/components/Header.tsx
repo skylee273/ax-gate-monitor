@@ -1,6 +1,6 @@
 import type { Snapshot } from '@ax/shared';
 import type { Conn } from '../api';
-import { num } from '../format';
+import { Num } from '../motion/Num';
 import { headerTip, leadText } from './monitorText';
 import { tabsFor, toHash, type ViewId } from '../views/route';
 import { headerClockText, simBadgeText } from '../views/simForm';
@@ -50,9 +50,9 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
         <div className="subtitle">주문 → 창고작업 → 보세운송신고 → 인도장 대기 → 수령 · 빌상태 × 상품위치 기준 실시간 집계</div>
       </div>
       <div className="kpis">
-        <div className="kpi"><span>처리 중 빌</span><span>{snap ? num(snap.kpi.inProcess) : '—'}</span></div>
+        <div className="kpi"><span>처리 중 빌</span><span><Num value={snap?.kpi.inProcess ?? null} polarity="higherWorse" /></span></div>
         <div className="kpi"><span>주문→인도 리드타임</span><span>{snap ? leadText(snap.kpi.avgLeadMin) : '—'}</span></div>
-        <div className="kpi"><span>1시간 인도</span><span>{snap ? num(snap.kpi.delivered1h) : '—'}</span></div>
+        <div className="kpi"><span>1시간 인도</span><span><Num value={snap?.kpi.delivered1h ?? null} polarity="higherBetter" /></span></div>
         <div className="live" title={tip}>
           <span className="led" style={{ background: live ? 'var(--jam)' : 'oklch(0.7 0.01 250)', animation: live ? 'blink 1.4s infinite' : 'none' }} />
           <span className="mono" style={{ fontWeight: 600, fontSize: 11, letterSpacing: 1, color: live ? 'var(--jam-t)' : 'var(--muted)' }}>

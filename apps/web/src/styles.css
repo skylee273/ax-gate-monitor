@@ -16,10 +16,30 @@
   --jam-t: oklch(0.52 0.19 25);
   --ok: oklch(0.62 0.13 160);
   --info: oklch(0.5 0.13 245);
-  /* 웹폰트를 내려받지 않는다 (사내망, ADR-010). PC에 설치되어 있으면 Pretendard · JetBrains Mono, 없으면 OS 기본 글꼴 */
-  --sans: 'Pretendard Variable', Pretendard, system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif;
+  /* 웹폰트를 내려받지 않는다 (사내망, ADR-010). 시스템 글꼴 우선(애플 스타일, phase 8): SF · Apple SD Gothic Neo → Pretendard → OS 기본 글꼴 */
+  --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Apple SD Gothic Neo', 'Pretendard Variable', Pretendard, system-ui, 'Segoe UI', 'Malgun Gothic', 'Noto Sans KR', 'Noto Sans CJK KR', sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace;
   --map-h: 560px;
+  /* ───── 모션 · 강조 토큰 (phase 8). JS 쪽 값은 motion/tokens.ts — tokens.test.ts가 맞춰 본다 ───── */
+  --ease-out: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --dur-fast: 0.2s;
+  --dur-base: 0.4s;
+  /* 바뀐 칸 하이라이트가 사라지는 시간 */
+  --dur-flash: 1.4s;
+  /* 강조(시스템 파랑) */
+  --accent: #007aff;
+  /* 바뀐 칸 하이라이트: 나빠짐 = 주황 연하게(시스템 주황 #FF9500 계열), 좋아짐 · 방향 없음 = 회색 연하게(#8E8E93 계열) */
+  --flash-worse: rgb(255 149 0 / 0.26);
+  --flash-better: rgb(142 142 147 / 0.22);
+  /* 표 구분선 */
+  --hairline: oklch(0.92 0.004 250);
+}
+/* 어두운 테마용 값 (지금 화면에는 어두운 테마가 없다 — 테마를 켜는 곳이 생기면 data-theme='dark'로 쓴다) */
+:root[data-theme='dark'] {
+  --accent: #0a84ff;
+  --flash-worse: rgb(255 159 10 / 0.3);
+  --flash-better: rgb(142 142 147 / 0.28);
+  --hairline: oklch(0.32 0.01 250);
 }
 
 * { box-sizing: border-box; }
@@ -30,7 +50,28 @@ button { font-family: var(--sans); }
 @keyframes dash { to { stroke-dashoffset: -24; } }
 @keyframes pulse { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(2.1); opacity: 0; } }
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+/* 설정 서랍 "움직임 줄이기"(motion/hooks.ts가 문서 루트에 단다) — 위 OS 규칙과 같은 효과 */
+:root[data-reduce-motion] *, :root[data-reduce-motion] *::before, :root[data-reduce-motion] *::after { animation: none !important; transition: none !important; }
+
+/* ───── 숫자 · 바뀐 칸 하이라이트 (motion/Num.tsx · useChangeFlash) ───── */
+.num { font-variant-numeric: tabular-nums; }
+/* 칸 배경 위에 연한 색을 덮었다 서서히 걷는다 (원래 배경색 · 등급색은 그대로). flash-a · flash-b는 다시 시작용 */
+@keyframes flash-worse-a { from { box-shadow: inset 0 0 0 999px var(--flash-worse); } to { box-shadow: inset 0 0 0 999px transparent; } }
+@keyframes flash-worse-b { from { box-shadow: inset 0 0 0 999px var(--flash-worse); } to { box-shadow: inset 0 0 0 999px transparent; } }
+@keyframes flash-better-a { from { box-shadow: inset 0 0 0 999px var(--flash-better); } to { box-shadow: inset 0 0 0 999px transparent; } }
+@keyframes flash-better-b { from { box-shadow: inset 0 0 0 999px var(--flash-better); } to { box-shadow: inset 0 0 0 999px transparent; } }
+.flash-worse.flash-a { animation: flash-worse-a var(--dur-flash) var(--ease-out) both; }
+.flash-worse.flash-b { animation: flash-worse-b var(--dur-flash) var(--ease-out) both; }
+.flash-better.flash-a { animation: flash-better-a var(--dur-flash) var(--ease-out) both; }
+.flash-better.flash-b { animation: flash-better-b var(--dur-flash) var(--ease-out) both; }
+/* 움직임 줄이기: 서서히 걷지 않고 색만 잠깐 (클래스가 떨어지면 사라짐) */
+@media (prefers-reduced-motion: reduce) {
+  .flash-worse { box-shadow: inset 0 0 0 999px var(--flash-worse); }
+  .flash-better { box-shadow: inset 0 0 0 999px var(--flash-better); }
+}
+:root[data-reduce-motion] .flash-worse { box-shadow: inset 0 0 0 999px var(--flash-worse); }
+:root[data-reduce-motion] .flash-better { box-shadow: inset 0 0 0 999px var(--flash-better); }
 
 /* ───── 레이아웃 ───── */
 .app {
@@ -222,7 +263,7 @@ button { font-family: var(--sans); }
 .marker { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1); cursor: pointer; }
 .marker .hit { position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; border-radius: 50%; background: transparent; border: 0; padding: 0; cursor: pointer; }
 .marker .ring { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid; opacity: 0; pointer-events: none; }
-.marker .body { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; background: #fff; border: 3px solid; display: grid; place-items: center; pointer-events: none; }
+.marker .body { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; background: #fff; border: 3px solid; display: grid; place-items: center; pointer-events: none; transition: border-color var(--dur-base) var(--ease-out); }
 .marker .body span { font: 700 11px var(--mono); }
 .marker .vocb { position: absolute; left: 10px; top: -26px; padding: 1px 5px; border-radius: 9px; color: #fff; font: 700 9.5px var(--mono); white-space: nowrap; box-shadow: 0 1px 3px oklch(0.3 0.02 250 / 0.25); pointer-events: none; }
 .marker .fcb { position: absolute; left: 21px; top: 3px; padding: 0 5px; border-radius: 4px; background: oklch(1 0 0 / 0.94); border: 1.2px dashed currentColor; font: 700 9.5px/14px var(--mono); white-space: nowrap; pointer-events: none; }
@@ -307,6 +348,13 @@ button { font-family: var(--sans); }
 .field.admin-pw { grid-template-columns: 1fr 168px; padding: 10px 20px; border-top: 1px solid var(--line); border-bottom: 0; }
 .field.admin-pw input { text-align: left; }
 .set-note { font-size: 10.5px; color: var(--text2); margin-bottom: 4px; }
+/* 켬/끔 스위치 (설정 서랍 "움직임 줄이기") */
+.field.switch-row { grid-template-columns: 1fr auto; }
+input.switch { appearance: none; -webkit-appearance: none; position: relative; width: 38px; height: 22px; margin: 0; padding: 0; border: 0; flex: none; border-radius: 11px; background: oklch(0.88 0.006 250); cursor: pointer; transition: background var(--dur-fast) var(--ease-out); }
+input.switch::before { content: ''; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px oklch(0.2 0.02 250 / 0.3); transition: transform var(--dur-fast) var(--ease-out); }
+input.switch:checked { background: var(--accent); }
+input.switch:checked::before { transform: translateX(16px); }
+input.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .set-warn { margin: 10px 20px 0; padding: 8px 12px; border: 1px solid var(--line); border-left: 4px solid var(--jam); border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--jam-t); display: flex; flex-direction: column; gap: 2px; }
 .set-warn small { font: 500 10.5px var(--mono); color: var(--text2); }
 .set-warn-badge { border: 0; cursor: pointer; background: oklch(0.95 0.04 25); color: var(--jam-t); font-family: var(--sans); }

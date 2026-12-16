@@ -1,5 +1,6 @@
 import { BILL_STATUS, GATE_CLUSTER, GOODS_LOC, STAGES, type ClusterId, type GateCode, type ClusterSnapshot, type Insight, type Snapshot } from '@ax/shared';
 import { num, pct } from '../format';
+import { Num } from '../motion/Num';
 import { C, LV, STAGE_C } from '../theme';
 import { toHash } from '../views/route';
 import { insightSource } from './insightSource';
@@ -29,7 +30,7 @@ function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId
               <span className="mono" style={{ fontWeight: 600, fontSize: 10.5, color: C.text3 }}>0{s.stage + 1}</span>
               <span style={{ fontSize: 12.5, fontWeight: 600 }}>{s.name}</span>
               <div className="track"><div className="fill" style={{ width: `${recv ? 100 : (s.count / maxCnt) * 100}%`, background: L.c }} /></div>
-              <span className="mono" style={{ fontWeight: 600, fontSize: 12, textAlign: 'right' }}>{num(s.count)}</span>
+              <span className="mono" style={{ fontWeight: 600, fontSize: 12, textAlign: 'right' }}><Num value={s.count} polarity={recv ? 'higherBetter' : 'higherWorse'} /></span>
               <span className="mono" style={{ fontWeight: 600, fontSize: 11, textAlign: 'right', color: recv ? C.muted : L.tc }}>{recv ? '1h' : pct(s.ratio)}</span>
             </div>
           );
@@ -47,7 +48,7 @@ function Overview({ snap, onSelect }: { snap: Snapshot; onSelect: (id: ClusterId
               <span className="mono" style={{ fontWeight: 600, fontSize: 11, color: C.text3 }}>{i + 1}</span>
               <div className="col" style={{ gap: 1 }}>
                 <span style={{ fontSize: 12.5, fontWeight: 600 }}>{c.name}</span>
-                <span style={{ fontSize: 10.5, color: 'oklch(0.58 0.01 250)' }}>{STAGES[c.stage]} · {num(c.count)}건</span>
+                <span style={{ fontSize: 10.5, color: 'oklch(0.58 0.01 250)' }}>{STAGES[c.stage]} · <Num value={c.count} polarity="higherWorse" />건</span>
               </div>
               <div className="track">
                 <div className="fill" style={{ width: `${Math.min(100, (c.avgDwellMin / scale) * 100)}%`, background: L.c }} />

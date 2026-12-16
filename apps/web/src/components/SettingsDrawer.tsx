@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CLUSTERS, DEFAULT_SETTINGS, GATES, SETTINGS_RANGE, STAGES, type ClusterId, type GateCode, type SettingRange, type Settings } from '@ax/shared';
 import { clearAdminToken, isSendableToken, readAdminToken, tokenErrorText, writeAdminToken } from '../adminToken';
 import { api, ApiError, isFixture } from '../api';
+import { useReduceMotionToggle } from '../motion/hooks';
 import { C } from '../theme';
 
 /**
@@ -165,6 +166,8 @@ export function SettingsDrawer({ initial, warnings: initialWarnings, onClose, on
   /** 서버가 401을 돌려준 뒤에만 관리 비밀번호 칸을 보여 준다 */
   const [askToken, setAskToken] = useState(false);
   const [pw, setPw] = useState('');
+  /** 움직임 줄이기: 서버 설정이 아니라 이 브라우저에만 저장되고 바로 적용된다 (저장 단추와 무관) */
+  const [reduceOn, osReduce, setReduce] = useReduceMotionToggle();
 
   useEffect(() => {
     if (isFixture()) return;
@@ -303,6 +306,21 @@ export function SettingsDrawer({ initial, warnings: initialWarnings, onClose, on
             <span className="set-note">원패킹 분석 화면의 판정 · 작업량 추정에 씁니다. 둘 다 현장 확인 전 임시값입니다</span>
             {num('최소 고객 수', '원패킹 · 분할 집단마다 이 수 미만이면 판정하지 않음', form.onePackMinSample, '명', (v) => set({ onePackMinSample: v }), DEFAULT_SETTINGS.onePack.minSample, RANGE.onePackMinSample)}
             {num('건당 합치기 시간', '늦게 도착한 빌 1건을 다시 합치는 시간 (작업량 추정)', form.onePackMergeMinPerBill, '분', (v) => set({ onePackMergeMinPerBill: v }), DEFAULT_SETTINGS.onePack.mergeMinPerBill, RANGE.onePackMergeMinPerBill)}
+          </section>
+          <section className="col">
+            <span className="ttl" style={{ marginBottom: 4 }}>화면</span>
+            <span className="set-note">이 브라우저에만 저장됩니다 (서버 설정 아님 · 다른 사용자 화면에는 영향 없음) · 바로 적용</span>
+            <label className="field switch-row">
+              <span>
+                움직임 줄이기
+                <small>
+                  숫자 굴리기 · 고리 · 미끄러짐 없이 색 변화만 보입니다
+                  {osReduce && ' · OS의 "동작 줄이기"가 켜져 있어 지금도 줄이는 중'}
+                </small>
+              </span>
+              <input type="checkbox" role="switch" className="switch" aria-label="움직임 줄이기" checked={reduceOn} aria-checked={reduceOn}
+                onChange={(e) => setReduce(e.target.checked)} data-testid="reduce-motion-toggle" />
+            </label>
           </section>
           <section className="col">
             <span className="ttl" style={{ marginBottom: 4 }}>받는 자료</span>

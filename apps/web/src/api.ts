@@ -145,19 +145,37 @@ export function useSnapshot() {
 
   useEffect(() => {
     let closed = false;
-    const useFixture = async () => {
+    let tickTimer: ReturnType<typeof setInterval> | undefined;
+    /** advance: 데모 스냅샷을 일정 간격으로 진행시킨다 (목업 · ?fixture에서만, 백엔드가 없어 대체한 경우는 아님) */
+    const useFixture = async (advance = false) => {
       const { makeFixture } = await import('./dev/fixture');
       if (closed) return;
       setDemo(true);
       setConn('fixture');
       const kind = new URLSearchParams(location.search).get('fixture');
-      accept(makeFixture({ stale: kind === 'stale', agents: kind === 'agents', warn: kind === 'warn' }));
+      const base = makeFixture({ stale: kind === 'stale', agents: kind === 'agents', warn: kind === 'warn' });
+      accept(base);
+      // 수집이 멈춘 화면(?fixture=stale)은 진행시키지 않는다
+      if (!advance || kind === 'stale') return;
+      const { advanceFixture, FIXTURE_TICK_MS } = await import('./dev/fixtureTick');
+      if (closed) return;
+      let tick = 0;
+      tickTimer = setInterval(() => {
+        tick += 1;
+        // 이 창에서 바꾼 설정 · 설정 경고는 그대로 이어 간다
+        setSnap((prev) => {
+          const next = { ...advanceFixture(base, tick, prev?.settings ?? base.settings), settingsWarnings: prev?.settingsWarnings ?? base.settingsWarnings };
+          clockRef.current = clockAnchorOf(next, Date.now());
+          return next;
+        });
+      }, FIXTURE_TICK_MS);
     };
 
     if (isFixture()) {
-      void useFixture();
+      void useFixture(true);
       return () => {
         closed = true;
+        clearInterval(tickTimer);
       };
     }
 

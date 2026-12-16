@@ -5,7 +5,8 @@
     {
       "step": 0,
       "name": "motion-foundation",
-      "status": "pending"
+      "status": "completed",
+      "summary": "모듈: apps/web/src/motion/ — change.ts(Polarity · changeOf · levelChange · flashClass · nextFlash, neutral 변화=회색 better), tween.ts(easeOut 1-(1-t)^3 · tweenAt · retarget: 지금 값에서 이어 굴림), reduceMotion.ts(키 ax.reduceMotion, isReduced=OS OR 토글), tokens.ts(DUR_FAST/BASE/FLASH_MS 200/400/1400 · EASE_OUT, styles.css와 같은지 tokens.test.ts가 확인), hooks.ts(useReducedMotion · useReduceMotionToggle · setReduceMotionToggle · useChangeFlash(value, polarity)→'flash-worse|flash-better flash-a|flash-b' · useTweenNumber(value,{durationMs})), Num.tsx(<Num value polarity format? empty? durationMs? className? title?> — 기본 format=num, 정수 표시가 필요하면 반올림하는 format을 넘길 것). CSS: 토큰 --ease-out --dur-fast/base/flash --accent --flash-worse --flash-better --hairline(:root, 어두운 값은 :root[data-theme='dark'] — 지금 테마 전환 없음), .num(tabular-nums), .flash-worse/.flash-better + .flash-a/.flash-b(inset box-shadow 덮개라 칸 배경 · 등급색 유지), :root[data-reduce-motion]가 OS 규칙과 같이 animation/transition 끔(줄이기 중 하이라이트는 정지 색만), input.switch(켬/끔 스위치). 설정 서랍 '화면 › 움직임 줄이기' 토글(이 브라우저에만 저장, 바로 적용). 추가(사용자 요청): dev/fixtureTick.ts advanceFixture(base, tick, settings) — 목업 · ?fixture에서 5초마다 체류 빌 · KPI · 단계 합 증감, gT1W 등급 원활→주의→정체→주의 순환(설정 경계 기준); api.ts가 타이머로 진행(대체 데모 · stale 제외). 목업에서 보이도록 <Num>을 머리 KPI(처리 중 빌 higherWorse, 1시간 인도 higherBetter) · 지도 마커 체류 빌 · 옆 패널 단계별(수령=higherBetter) · TOP5 체류 빌에 먼저 적용, 마커 테두리 색 전환 --dur-base. step 2가 할 일: 극성 표 순수 모듈화, 마커 고리(지금 jam pulse 무한 반복은 그대로), 히트맵 · 아래 패널 숫자."
     },
     {
       "step": 1,

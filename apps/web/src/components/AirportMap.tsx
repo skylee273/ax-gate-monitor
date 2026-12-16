@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { kstHm, type ClusterId, type ClusterSnapshot, type Forecast, type GateCode, type Level, type Settings } from '@ax/shared';
+import { Num } from '../motion/Num';
 import { LV } from '../theme';
 
 const W = 960;
 const H = 560;
 const ZOOM = 2.4;
 const MAX_ZOOM = 3.2;
+/** 마커 안 체류 빌: 쉼표 없이 정수 (굴리는 중간 값도 정수로) */
+const markerCount = (n: number) => String(Math.round(n));
 type View = { z: number; tx: number; ty: number };
 const HOME: View = { z: 1, tx: 0, ty: 0 };
 const clampView = (v: View): View => ({ z: v.z, tx: Math.min(0, Math.max(W - W * v.z, v.tx)), ty: Math.min(0, Math.max(H - H * v.z, v.ty)) });
@@ -159,7 +162,7 @@ export function AirportMap({ clusters, settings, forecast, selectedId, onSelect,
                       boxShadow: isSel ? '0 0 0 4px oklch(0.6 0.13 245 / 0.35)' : '0 1px 4px oklch(0.3 0.02 250 / 0.15)',
                     }}
                   >
-                    <span style={{ color: L.tc }}>{c.count}</span>
+                    <span style={{ color: L.tc }}><Num value={c.count} polarity="higherWorse" format={markerCount} /></span>
                   </div>
                   {showVoc && (
                     <div className="vocb" style={{ background: spike ? LV.jam.c : 'oklch(0.45 0.015 250)' }}>
