@@ -14,6 +14,7 @@ import {
   ACCURACY_REFRESH_MIN, ACCURACY_WINDOW_HOURS, actualHistoryRecords, bucketFloor, forecastAccuracy, forecastHistoryRecords,
 } from './forecast/accuracy.js';
 import { buildForecast, buildForecastModels, FORECAST_BUCKET_MIN, type ForecastModels } from './forecast/index.js';
+import { FlowAccumulator, flowRowOf, type FlowsRecord } from './flow/transitions.js';
 import { GatewayHttpError, type GatewayClient, type SimInfo } from './gateway.js';
 import { isStale } from './health.js';
 import { clustersSlot, type HistoryRecord, type HistoryStore } from './history.js';
@@ -108,6 +109,8 @@ export class Engine extends EventEmitter {
   private historySlot: number | null = null;
   /** 마지막으로 오래된 이력을 정리한 KST 날짜 (YYYYMMDD) */
   private historyPrunedDay: string | null = null;
+  /** 구간 이동 건수의 시(KST)별 누적 (흐름 분석). 시가 바뀌면 이력 flows 1건으로 쓴다. 빌 키는 메모리 안에서만 */
+  private flows = new FlowAccumulator();
   /** 마지막으로 본 30분 구간 번호 (예측 · 실제 기록용). 기동 뒤 첫 수집에서는 번호만 잡는다 */
   private accuracyBucket: number | null = null;
   /** 마지막으로 정확도를 다시 계산한 10분 칸 */
@@ -266,6 +269,8 @@ export class Engine extends EventEmitter {
     this.forecastModels = null;
     this.historySlot = null;
     this.historyPrunedDay = null;
+    // 누적 중인 시는 쓰지 않고 버린다: 초기화 전후 자료가 같은 시에 섞이지 않게 (phase 9 step 0 결정)
+    this.flows = new FlowAccumulator();
     this.accuracyBucket = null;
     this.accuracySlot = null;
     this.accuracy = null;
@@ -322,6 +327,7 @@ export class Engine extends EventEmitter {
     // 수집 뒤에 받는다: 시뮬레이터 날짜는 첫 수집의 asOf로 알게 되므로 그 전에는 날짜가 어긋날 수 있다
     await this.refreshFlights();
     this.rebuild();
+    this.trackFlows();
     this.recordHistory();
     this.maybeInsight();
     this.lastTickMs = Date.now() - started;
@@ -486,6 +492,25 @@ export class Engine extends EventEmitter {
   }
 
   /* ───────── 이력 ───────── */
+  /**
+   * 구간 이동 건수: 수집마다 빌별 흐름 행을 직전 수집과 비교해 지금 시(KST, Gateway/시뮬레이터 시각)에 누적하고,
+   * 시가 바뀌면 끝난 시를 이력 flows 1건으로 쓴다 (날이 바뀔 때도). 기동 · 초기화 뒤 첫 수집은 기준만 잡는다.
+   * 기록 · 로그에는 건수만 나간다 (빌번호 · 고객번호 없음).
+   */
+  private trackFlows() {
+    const snap = this.snapshot;
+    if (!snap || !this.asOfMs) return;
+    const rows = [];
+    for (const b of this.store.bills.values()) rows.push(flowRowOf(b));
+    const closed = this.flows.observe(rows, Date.parse(snap.asOf));
+    if (closed) this.writeHistory(closed);
+  }
+
+  /** 아직 이력에 쓰지 않은 지금 시의 구간 이동 누적 (흐름 분석 API의 오늘 자료). 없으면 null */
+  pendingFlows(): FlowsRecord | null {
+    return this.flows.pending();
+  }
+
   /** 이력 쓰기. 실패해도 수집은 계속해야 하므로 기다리지 않고 경고만 남긴다 (기록 내용은 로그에 남기지 않는다) */
   private writeHistory(rec: HistoryRecord) {
     const h = this.cfg.history;

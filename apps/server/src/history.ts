@@ -6,7 +6,7 @@
  */
 import { appendFile, mkdir, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { formatDbTime, kstDayStart, type ClusterId, type GateCode, type Level, type OnePackAnalysis } from '@ax/shared';
+import { formatDbTime, kstDayStart, type ClusterId, type FlowLinkCount, type GateCode, type Level, type OnePackAnalysis } from '@ax/shared';
 
 export type HistoryRecord =
   /** 구간별 현황 요약 (10분마다) */
@@ -27,9 +27,14 @@ export type HistoryRecord =
    * changes는 "판매량 배율 1 → 1.5" 같은 변경 문장(describeSimChanges)이다. 설정 값뿐이다 — 개인정보 없음.
    * 화면 · 원패킹 · 예측 정확도 읽기는 이 종류를 쓰지 않는다 (정확도는 적용 전후 기록이 섞일 수 있다)
    */
-  | { kind: 'sim-change'; t: number; generation: number; changes: string[] };
+  | { kind: 'sim-change'; t: number; generation: number; changes: string[] }
+  /**
+   * 한 시간(KST) 동안의 구간 이동 건수 (흐름 분석). t는 그 시의 시작 시각, hour는 KST 시(0~23).
+   * 시가 끝날 때(또는 날이 바뀔 때) 1건 쓴다. 건수 · 판매형태별 · 인도장별 건수뿐이다 — 빌번호 · 고객번호는 쓰지 않는다
+   */
+  | { kind: 'flows'; t: number; hour: number; links: FlowLinkCount[] };
 
-const KINDS: ReadonlySet<string> = new Set<HistoryRecord['kind']>(['clusters', 'forecast', 'actual', 'insight', 'onepack', 'sim-change']);
+const KINDS: ReadonlySet<string> = new Set<HistoryRecord['kind']>(['clusters', 'forecast', 'actual', 'insight', 'onepack', 'sim-change', 'flows']);
 const FILE_RE = /^(\d{8})\.jsonl$/;
 const DAY_MS = 24 * 3600_000;
 

@@ -63,3 +63,13 @@
 화면은 외부 CDN을 부르지 않는다. `index.html`의 Pretendard(jsdelivr) · JetBrains Mono(Google Fonts) 링크를 지우고, 글꼴 파일을 저장소에 넣지도 않는다. CSS의 글꼴 순서는 `Pretendard → system-ui → 맑은 고딕 · Apple SD Gothic Neo · Noto Sans KR`, 수치는 `JetBrains Mono → ui-monospace → Consolas 등`으로 두어 PC에 설치되어 있으면 그 글꼴을, 없으면 OS 기본 글꼴을 쓴다.
 **이유**: 사내망에서는 외부 CDN이 막혀 있을 수 있고, 막히면 글꼴 요청이 끝날 때까지 첫 화면이 늦어진다. 웹 서버를 따로 두지 않으면 띄울 것이 하나로 줄어든다. 글꼴 파일을 저장소에 넣는 것은 새 의존성(용량 · 라이선스 관리)이라 하지 않았다.
 **트레이드오프**: PC마다 글꼴이 달라 디자인 시안과 글자 폭 · 굵기가 조금 다르게 보일 수 있다(시안과 같게 보려면 현장 PC에 Pretendard를 설치). 정적 파일은 요청마다 통째로 읽어 보내고 압축 · 범위 요청 · 조건부 요청(304)은 하지 않는다 — 파일 몇 개, 사내 사용자 수십 명 규모를 전제로 한다. 규모가 커지면 앞에 웹 서버를 둔다.
+
+### ADR-011: 흐름 분석 계산에 d3 모듈 도입
+**맥락**: 흐름 분석 탭(`#/flow`, phase 9)에 흐름도(Sankey)와 연결망(힘 기반 배치)을 넣는다. Sankey의 노드 세로 배치 · 띠 폭 · 겹침 줄이기 반복과 힘 기반 배치(척력 · 링크 장력 · 충돌 · 감쇠)를 직접 구현하면 품이 많이 들고, 검증된 구현과 결과가 달라 틀리기 쉽다.
+**결정**: `apps/web`에만 d3의 **계산 모듈**을 들인다 — `d3-sankey`(Sankey 배치), `d3-force`(힘 기반 배치), `d3-scale`(눈금 · 색 척도), `d3-array`(묶기 · 범위 · 분위). 타입은 `@types/*`(devDependencies). `d3-shape`는 지금 쓰지 않는다(띠 경로는 직접 만든 SVG path로 충분 — 필요해지면 이 ADR에 덧붙인다).
+그리기 · DOM 조작 모듈(`d3-selection`, `d3-transition`, `d3-zoom` 등)과 `d3` 묶음 패키지는 넣지 않는다. 화면은 React + SVG가 그리고 움직임은 phase 8 모션 규칙을 따른다. d3 호출은 `apps/web/src/flow/layout.ts`의 순수 어댑터(`sankeyLayout` · `forceLayout`) 안에만 두고, 결과는 일반 객체(좌표 · 폭)로 꺼낸다. 힘 배치는 시드를 고정한 난수와 고정 반복 횟수로 돌려 같은 입력이면 같은 좌표가 나온다(시뮬레이션 타이머를 쓰지 않는다).
+서버 · `packages/shared`는 d3에 의존하지 않는다(흐름 집계 · 상관은 서버의 순수 함수).
+**대안**: ECharts 등 차트 라이브러리 — 크기가 크고(수백 kB), 자체 그리기 · 애니메이션이 있어 지금 화면의 순수 CSS · 애플 스타일 규칙에 맞추기 어렵다. 직접 구현 — 의존성은 없지만 Sankey 겹침 줄이기 · 힘 배치를 만들고 검증하는 시간이 든다.
+**영향**: 버전은 `package-lock.json`으로 고정한다. 라이선스는 `d3-force` · `d3-scale` · `d3-array`가 ISC, `d3-sankey`는 **BSD-3-Clause**(바이너리 배포에도 저작권 · 라이선스 표시를 함께 두는 조건 — 축소 빌드가 주석을 지울 수 있으므로 화면에 붙이는 step에서 표시 방법을 정한다), `@types/*`는 MIT. `d3-sankey` 0.12.3은 옛 `d3-array@2` · `d3-shape@1`을 함께 끌어온다(웹 번들에서 같은 모듈 두 판이 들어갈 수 있음). `d3-force`는 `d3-dispatch` · `d3-quadtree` · `d3-timer`를, `d3-scale`은 `d3-interpolate` · `d3-format` · `d3-time` 등을 끌어온다.
+번들 크기(2026-12-16 실측): 설치 전후 `npm run build`의 첫 로드 묶음 `index-*.js`는 396.40 kB(gzip 121.89 kB)로 같다(같은 해시 — `layout.ts`를 아직 화면이 import하지 않음). `layout.ts`가 끌어오는 양은 esbuild 단독 묶음(minify)으로 21.1 kB(gzip 8.0 kB): d3-force 6.1 · d3-quadtree 5.0 · d3-sankey 4.8 · d3-dispatch 1.5 · d3-timer 1.3 · d3-array 0.5 · 어댑터 1.9 kB. `d3-scale`은 화면에서 쓰기 시작할 때 더해진다(step 2 이후 다시 잰다). 흐름 탭은 `React.lazy`로 나눠 다른 탭의 첫 로드에 d3가 들어가지 않게 한다 — 탭을 붙이는 step에서 첫 로드 묶음이 위 값과 같은지 확인한다.
+**되돌리기**: `npm uninstall -w apps/web d3-sankey d3-force d3-scale d3-array @types/d3-sankey @types/d3-force @types/d3-scale @types/d3-array`, `apps/web/src/flow/layout.ts`의 d3 호출을 직접 구현으로 바꾸거나 흐름 탭을 지운다. d3 호출은 `layout.ts` 한 파일에만 있으므로 바꿀 곳은 거기뿐이다.

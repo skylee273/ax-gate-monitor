@@ -563,3 +563,82 @@ describe('Engine — 빨리 감기 (배속을 따르는 수집 주기 · 시계 
     expect(billStarts(m.live).at(-1)).toEqual({ cursor: 'c1' });
   });
 });
+
+describe('Engine — 흐름 이력 (구간 이동 건수, phase 9)', () => {
+  let engine: Engine | null = null;
+  afterEach(() => {
+    engine?.stop();
+    engine = null;
+    vi.restoreAllMocks();
+  });
+
+  const move = (bill: string, hm: string, day: string, b: string, l: string): B00101HRow => ({ ...row(bill, parseDbTime(`${day}${hm}`)), BILL_PROC_CLS_CD: b, GOOS_LOC_CLS_CD: l });
+
+  it('1,440배 이틀: 시마다 1건, 날이 바뀌면 새 날 파일로 나뉘어 쌓이고, 오늘의 진행 중인 시는 API에서 합쳐진다. 빌번호 · 고객번호는 기록 · 응답에 없다', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const DAY_A1 = '20250302';
+    // 빌 2건(G1-B0 · G1-B1)이 22:20에 통합물류센터(전시통물 판매, 00/02)에 들어와 있다. 인도장 T1E, 고객번호 있음
+    const st = stateA({
+      bills: 2, simNow: parseDbTime(`${DAY_A}2330`), speed: 1440, days: 2, dayIndex: 0, custNo: true,
+      config: { ...structuredClone(DEFAULT_SIM_CONFIG), speed: 1440, days: 2 },
+    });
+    const h = memoryHistory();
+    const m = makeEngine(st, { history: h.port, pollMs: 60_000 });
+    engine = m.engine;
+    await engine.start(); // 23:30 — 기준만 잡는다
+    engine.stop();
+    expect(engine.pendingFlows()).toMatchObject({ hour: 23, links: [] });
+
+    // 23:40 — G1-B0 운송면장 확정(02/23) → 통물→T1 (tcenter → t2g1)
+    Object.assign(st, { simNow: parseDbTime(`${DAY_A}2340`), next: [move('G1-B0', '2335', DAY_A, '02', '23')] });
+    await tick(engine);
+    engine.stop();
+    // 다음 날 00:10 — 23시를 닫아 쓰고, G1-B1의 같은 이동은 0시로 센다
+    Object.assign(st, { simNow: parseDbTime(`${DAY_A1}0010`), day: DAY_A1, dayIndex: 1, next: [move('G1-B1', '0005', DAY_A1, '02', '23')] });
+    await tick(engine);
+    engine.stop();
+    // 01:10 — 0시를 닫아 쓰고, G1-B0 인도장 접수(02/31, t2g1 → gT1E)는 1시(메모리)
+    Object.assign(st, { simNow: parseDbTime(`${DAY_A1}0110`), next: [move('G1-B0', '0105', DAY_A1, '02', '31')] });
+    await tick(engine);
+    engine.stop();
+    await idle();
+
+    const flows = h.recs.filter((r): r is Extract<HistoryRecord, { kind: 'flows' }> => r.kind === 'flows');
+    const one = { from: 'tcenter', to: 't2g1', count: 1, bySaleType: { 전시통물: 1 }, byGate: { T1E: 1 } };
+    expect(flows.map((r) => [formatDbTime(r.t, 8), r.hour, r.links])).toEqual([
+      [DAY_A, 23, [one]],
+      [DAY_A1, 0, [one]],
+    ]);
+    expect(engine.pendingFlows()).toMatchObject({ hour: 1, links: [{ from: 't2g1', to: 'gT1E', count: 1 }] });
+
+    // 같은 이력 · 엔진으로 API를 열어 본다
+    const { registerFlowRoutes } = await import('./flow/routes.js');
+    const Fastify = (await import('fastify')).default;
+    const app = Fastify();
+    const dayOf = (t: number) => formatDbTime(t, 8);
+    registerFlowRoutes(app, {
+      history: {
+        days: async () => [...new Set(h.recs.map((r) => dayOf(r.t)))].sort(),
+        read: async (from, to, kind) => h.recs.filter((r) => dayOf(r.t) >= from && dayOf(r.t) <= to && (!kind || r.kind === kind)),
+      },
+      now: () => parseDbTime(`${DAY_A1}0110`),
+      pending: () => engine!.pendingFlows(),
+    });
+    const bodies: string[] = [];
+    for (const url of [
+      '/api/flow/days', `/api/flow/timeline?date=${DAY_A}`, `/api/flow/timeline?date=${DAY_A1}`,
+      `/api/flow/sankey?date=${DAY_A}&by=saleType`, `/api/flow/sankey?date=${DAY_A1}&by=gate`, `/api/flow/network?date=${DAY_A1}&minSamples=3`,
+    ]) {
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode, url).toBe(200);
+      bodies.push(res.body);
+    }
+    await app.close();
+    expect(JSON.parse(bodies[0])).toEqual([DAY_A, DAY_A1]);
+    const today = JSON.parse(bodies[4]);
+    expect(today).toMatchObject({ hours: [0, 1], includesLive: true });
+    expect(today.links.map((l: { source: string; target: string; count: number }) => [l.source, l.target, l.count])).toEqual([['tcenter', 't2g1', 1], ['t2g1', 'gT1E', 1]]);
+    // 빌번호(G1-B0) · 고객번호(CG1-B0)가 이력 · 응답 어디에도 없다
+    for (const text of [JSON.stringify(flows), JSON.stringify(engine.pendingFlows()), ...bodies]) expect(text).not.toMatch(/G1-|CG1/);
+  });
+});

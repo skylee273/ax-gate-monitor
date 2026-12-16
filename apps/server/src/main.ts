@@ -32,6 +32,7 @@ import { GatewayClient } from './gateway.js';
 import { ADMIN_TOKEN_ENV, readAdminToken, registerSettingsRoutes } from './guard.js';
 import { HistoryStore } from './history.js';
 import { InsightService } from './insight.js';
+import { registerFlowRoutes } from './flow/routes.js';
 import { registerOnePackRoutes } from './onepack/routes.js';
 import { SettingsStore } from './settings.js';
 import { registerSimRoutes } from './simRoutes.js';
@@ -115,6 +116,12 @@ registerSummaryRoutes(app, { history, now: () => engine.now(), targetWaitMin: ()
  * 오늘은 엔진의 현재 계산, 지난 날짜는 이력의 그날 마지막 기록. 집계만 나간다 (고객번호 · 빌번호 없음). 합치기 작업량은 추정값
  */
 registerOnePackRoutes(app, { history, now: () => engine.now(), current: (date) => engine.onePack(date) });
+
+/**
+ * 흐름 분석 (#/flow 탭용): GET /api/flow/days · timeline · sankey · network. 지난 날짜는 이력, 오늘의 흐름도는 이력 + 엔진의 진행 중인 시.
+ * 건수 · 비율만 나간다 (빌번호 · 고객번호 없음). 연결망은 추정 연관(인과 아님) — 응답 estimated · label · params
+ */
+registerFlowRoutes(app, { history, now: () => engine.now(), pending: () => engine.pendingFlows() });
 
 /** 원인 추정용 파생 신호 (디버깅·검증용) */
 app.get('/api/signals', async () => engine.signals());
