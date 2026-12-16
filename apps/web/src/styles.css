@@ -304,6 +304,58 @@ button { font-family: var(--sans); }
 .gate-head > span:not(:first-child) { display: flex; justify-content: flex-end; white-space: nowrap; }
 .err { color: var(--jam-t); font-size: 11.5px; }
 
+/* ───── 더미 데이터 (#/sim) ───── */
+.sim-custom { background: var(--chip); color: var(--text); border: 1px solid var(--line); text-decoration: none; }
+.sim-custom:hover { background: var(--hover); }
+.sim-card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; }
+.sim-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sim-card .sim-grid { gap: 12px 32px; }
+.sim-notice { margin: 0; font-size: 13px; font-weight: 600; }
+.sim-note { margin: 0; font-size: 11.5px; color: var(--text2); line-height: 1.5; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--bg); }
+.sim-sub { font-size: 11px; font-weight: 600; color: var(--text2); padding-top: 2px; }
+.sim-chip-custom { background: var(--dark); color: #fff; }
+.sim-stat { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 24px; }
+.sim-stat dt { font-size: 11px; color: var(--text2); }
+.sim-stat dd { margin: 2px 0 0; font: 600 15px var(--mono); white-space: nowrap; }
+.sim-stat dd small { font: 500 11px var(--sans); color: var(--text2); margin-left: 4px; }
+.sim .field { grid-template-columns: minmax(0, 1fr) 150px; padding-right: 18px; }
+.sim .field input[type='date'], .sim .field input[type='time'] { text-align: left; }
+.sim .field input[aria-invalid='true'], .sim-tbl input[aria-invalid='true'] { border-color: var(--jam); outline: 1px solid var(--jam); }
+.sim-in-wrap { display: flex; gap: 4px; align-items: center; min-width: 0; }
+.sim-in-wrap input { min-width: 0; }
+.sim-clear { padding: 4px 6px; font-size: 10.5px; }
+.sim-tbl { min-width: 0; }
+.sim-tbl tbody th { font-weight: 600; white-space: normal; }
+.sim-tbl tbody th small { display: block; margin: 2px 0 0; }
+.sim-tbl input { width: 96px; padding: 5px 6px; border-radius: 6px; border: 1px solid oklch(0.86 0.006 250); font: 600 13px var(--mono); text-align: right; }
+.sim-tbl input[type='time'] { width: 110px; text-align: left; }
+.sim-tbl input[type='checkbox'] { width: 16px; height: 16px; accent-color: var(--dark); }
+.sim-tbl input:focus { outline: 2px solid var(--info); outline-offset: -1px; }
+.sim-sc { min-width: 720px; }
+.sim-sc td.sim-on { text-align: center; width: 40px; }
+.sim-sc th:first-child { text-align: center; }
+.sim-sc tbody th { text-align: left; }
+.sim-sc thead th:nth-child(2) { text-align: left; }
+.sim-sc tr.off th, .sim-sc tr.off td.sim-def { color: var(--text3); }
+.sim-sc td.sim-def { color: var(--text2); font-size: 12px; }
+.sim-sum { display: flex; justify-content: space-between; padding: 8px 18px 4px 0; font-size: 12.5px; font-weight: 700; }
+.sim-sum > span:last-child { font-family: var(--mono); }
+.sim-sum.bad > span:last-child { color: var(--jam-t); }
+.sim-errs { margin: 0; padding-left: 18px; font-size: 11.5px; color: var(--jam-t); line-height: 1.6; }
+.sim-errbox { padding: 8px 12px; border: 1px solid var(--jam); border-radius: 8px; background: var(--panel); font-size: 12.5px; font-weight: 600; color: var(--jam-t); }
+.sim-bar { display: flex; align-items: center; gap: 8px; padding: 12px 20px; position: sticky; bottom: 8px; z-index: 5; }
+.sim-bar-msg { flex: 1; font-size: 12px; color: var(--text2); }
+.sim-dlg-bg { justify-content: center; align-items: center; padding: 16px; }
+.sim-dlg { width: min(560px, 100%); max-height: 100%; background: var(--panel); border-radius: 12px; display: flex; flex-direction: column; box-shadow: 0 12px 40px oklch(0.2 0.02 250 / 0.25); }
+.sim-dlg header { padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+.sim-dlg .body { overflow: auto; padding: 14px 20px; display: flex; flex-direction: column; gap: 8px; }
+.sim-dlg footer { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+.sim-changes { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.sim-warn { margin: 4px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--chip); font-size: 12px; font-weight: 600; line-height: 1.5; }
+@media (max-width: 1100px) {
+  .sim-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* ───── 반응형 ───── */
 @media (max-width: 1279px) {
   .app { grid-template-columns: minmax(0, 1fr); }

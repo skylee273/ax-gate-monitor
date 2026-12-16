@@ -142,6 +142,8 @@ export const SERVER_APIS: CatalogApi[] = [
   { method: 'GET', path: '/api/signals', title: '원인 신호', detail: '에이전트 파이프라인이 읽는 수치 신호' },
   { method: 'GET', path: '/api/agents/feed', title: '에이전트 입력 자료', detail: '운영 분석 파이프라인의 입력 (VOC 본문은 가린 뒤)' },
   { method: 'POST', path: '/api/agents/result', title: '에이전트 결과 발행', detail: '검증을 통과한 분석 결과를 화면에 반영' },
+  { method: 'GET', path: '/api/sim/config', title: '더미 데이터 설정 조회', detail: '시뮬레이터(Mock Gateway) 설정 · 기본값 · 적용 세대 · 빌/이벤트/VOC 수. 실제 Gateway 연결이면 404' },
+  { method: 'PUT', path: '/api/sim/config', title: '더미 데이터 설정 적용', detail: '설정 전체를 보내면 하루를 다시 만들고 서버가 받은 자료를 비운다. 관리 토큰이 설정돼 있으면 x-admin-token 필요' },
   { method: 'GET', path: '/api/health', title: '상태 확인', detail: '서버 기동 · 스냅샷 유무' },
 ];
 

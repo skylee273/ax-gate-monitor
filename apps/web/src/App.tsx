@@ -13,6 +13,7 @@ import { DataCatalogView } from './views/DataCatalogView';
 import { GateForecastView } from './views/GateForecastView';
 import { NextDayView } from './views/NextDayView';
 import { OnePackView } from './views/OnePackView';
+import { SimView } from './views/SimView';
 import { SummaryView } from './views/SummaryView';
 import { LV } from './theme';
 import { useRoute } from './views/route';
@@ -59,6 +60,8 @@ export function App() {
       {demo && <div className="banner">백엔드에 연결되지 않아 데모 데이터(디자인 시안 목업)를 표시합니다. 실제 집계가 아닙니다.</div>}
       {view === 'data' ? (
         <DataCatalogView />
+      ) : view === 'sim' ? (
+        <SimView snap={snap} />
       ) : !snap ? (
         <div className="card full" style={{ padding: 40, textAlign: 'center', color: 'var(--muted)' }}>
           {conn === 'error' ? '서버에 연결할 수 없습니다. 분석 서버(:4000)가 실행 중인지 확인하세요.' : '실시간 집계를 불러오는 중…'}

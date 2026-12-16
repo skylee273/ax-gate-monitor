@@ -1,7 +1,7 @@
 import { toIsoKst, type Snapshot } from '@ax/shared';
 import type { Conn } from '../api';
 import { num } from '../format';
-import { VIEWS, toHash, type ViewId } from '../views/route';
+import { tabsFor, toHash, type ViewId } from '../views/route';
 
 export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot | null; now: number; conn: Conn; view: ViewId; onSettings: () => void }) {
   const col = snap?.collector;
@@ -28,6 +28,11 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
               시뮬레이터
             </span>
           )}
+          {col?.mode === 'mock' && col.sim?.isDefault === false && (
+            <a className="badge sim-custom" href={toHash('sim')} title={`더미 데이터를 사용자 설정으로 만들고 있습니다 (적용 ${col.sim.appliedAt.slice(11, 16)}, ${col.sim.generation}세대)`}>
+              사용자 설정
+            </a>
+          )}
         </div>
         <div className="subtitle">주문 → 창고작업 → 보세운송신고 → 인도장 대기 → 수령 · 빌상태 × 상품위치 기준 실시간 집계</div>
       </div>
@@ -52,7 +57,7 @@ export function Header({ snap, now, conn, view, onSettings }: { snap: Snapshot |
         </button>
       </div>
       <nav className="tabs" aria-label="화면">
-        {VIEWS.map((v) => (
+        {tabsFor(col?.mode).map((v) => (
           <a key={v.id} href={toHash(v.id)} className={v.id === view ? 'tab on' : 'tab'} aria-current={v.id === view ? 'page' : undefined}>
             {v.label}
           </a>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { VIEWS, parseHash, toHash, type ViewId } from './route';
+import { VIEWS, parseHash, tabsFor, toHash, type ViewId } from './route';
 
 describe('화면 목록', () => {
   it('관제 · 인도장 예측 · 다음 날 계획 · 일일 요약 · 원패킹 분석 순서다', () => {
@@ -48,6 +48,20 @@ describe('탭에 없는 화면', () => {
   it('받는 자료 화면은 주소로 들어갈 수 있지만 탭 목록에는 없다', () => {
     expect(parseHash('#/data')).toEqual({ view: 'data', params: {} });
     expect(VIEWS.some((v) => v.id === 'data')).toBe(false);
+  });
+});
+
+describe('더미 데이터 탭', () => {
+  it('시뮬레이터(mock)로 돌 때만 탭 끝에 "더미 데이터"가 보인다', () => {
+    expect(tabsFor('mock')).toEqual([...VIEWS, { id: 'sim', label: '더미 데이터' }]);
+    expect(tabsFor('gateway')).toEqual(VIEWS);
+    expect(tabsFor(null)).toEqual(VIEWS);
+    expect(tabsFor(undefined)).toEqual(VIEWS);
+  });
+
+  it('주소로는 모드와 상관없이 들어갈 수 있다 (화면이 안내한다)', () => {
+    expect(parseHash('#/sim')).toEqual({ view: 'sim', params: {} });
+    expect(parseHash(toHash('sim'))).toEqual({ view: 'sim', params: {} });
   });
 });
 

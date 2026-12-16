@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type OnePackAnalysis, type OnePackRangeRow, type Settings, type Snapshot } from '@ax/shared';
+import { ADMIN_TOKEN_REQUIRED, type DailySummary, type Insight, type OnePackAnalysis, type OnePackRangeRow, type Settings, type SimConfig, type SimConfigState, type Snapshot } from '@ax/shared';
 import { adminHeaders, readAdminToken } from './adminToken';
 
 export const isFixture = () => new URLSearchParams(location.search).has('fixture');
 
 export type Conn = 'connecting' | 'open' | 'error' | 'fixture';
 
-/** HTTP 오류. status로 401(관리 비밀번호 필요 · 틀림)을 구분한다 */
+/** HTTP 오류. status로 401(관리 비밀번호 필요 · 틀림)을 구분한다. errors: 400 응답의 필드별 오류 문장 목록(있을 때만) */
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly errors: string[] = []) {
     super(message);
     this.name = 'ApiError';
   }
@@ -17,15 +17,17 @@ export class ApiError extends Error {
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`;
+    let errors: string[] = [];
     try {
       const b = await res.json();
+      if (Array.isArray(b?.errors)) errors = b.errors.filter((x: unknown): x is string => typeof x === 'string');
       if (b?.message) msg = b.message;
       else if (b?.error === ADMIN_TOKEN_REQUIRED) msg = '관리 비밀번호가 필요합니다. 설정 창에서 저장하면서 입력한 뒤 다시 시도하세요.';
       else if (b?.error) msg = b.error;
     } catch {
       /* noop */
     }
-    throw new ApiError(msg, res.status);
+    throw new ApiError(msg, res.status, errors);
   }
   return res.json() as Promise<T>;
 }
@@ -70,6 +72,22 @@ export const api = {
     if (isFixture()) return [];
     return fetch('/api/onepack/days').then((r) => json<string[]>(r));
   },
+  /**
+   * 더미 데이터(시뮬레이터) 설정 상태. 실제 Gateway 연결이면 ApiError(status 404), Mock Gateway에 닿지 않으면 502.
+   * 데모 모드(?fixture)에는 시뮬레이터가 없다
+   */
+  simConfig: async (): Promise<SimConfigState> => {
+    if (isFixture()) throw new ApiError('데모 모드에는 더미 데이터 설정이 없습니다', 404);
+    return fetch('/api/sim/config').then((r) => json<SimConfigState>(r));
+  },
+  /**
+   * 더미 데이터 설정 적용 (본문은 SimConfig 전체). 시뮬레이터가 하루를 다시 만들고 서버가 받은 자료를 비운다.
+   * 401 관리 비밀번호 필요 · 틀림, 400 검사 실패(ApiError.errors), 404 실제 Gateway, 502 Mock Gateway에 닿지 않음
+   */
+  putSimConfig: (c: SimConfig, token: string | null = null) =>
+    fetch('/api/sim/config', { method: 'PUT', headers: { 'content-type': 'application/json', ...adminHeaders(token) }, body: JSON.stringify(c) }).then((r) =>
+      json<SimConfigState>(r),
+    ),
   /** 날짜별 추이 행 (양끝 포함 최대 31일). 자료가 없는 날짜는 행이 없다 */
   onePackRange: async (from: string, to: string): Promise<OnePackRangeRow[]> => {
     if (isFixture()) return [];
@@ -114,7 +132,9 @@ export function useSnapshot() {
     api
       .snapshot()
       .then((s) => !closed && accept(s))
-      .catch(() => {
+      .catch((e: unknown) => {
+        // 503(초기 수집 중 — 더미 데이터 적용 직후 등)은 서버가 살아 있으므로 데모로 바꾸지 않고 SSE를 기다린다
+        if (e instanceof ApiError && e.status === 503) return;
         if (import.meta.env.DEV && !closed) void useFixture();
       });
 

@@ -23,7 +23,8 @@
     {
       "step": 3,
       "name": "sim-view",
-      "status": "pending"
+      "status": "completed",
+      "summary": "웹 '더미 데이터' 화면(#/sim). route.ts: ViewId에 'sim', MOCK_VIEWS=[{id:'sim',label:'더미 데이터'}], tabsFor(mode) — collector.mode==='mock'일 때만 VIEWS 뒤에 붙임(VIEWS 자체는 그대로, 주소로는 늘 들어감). apps/web/src/views/simForm.ts(순수): SimForm(문자열 칸, 날짜 YYYY-MM-DD, 비율은 % — flightDelayPct · splitBatchPct · splitOtherPct, 시나리오 행 {id,from,to,enabled} 이름표 없음), toForm(config), fromForm(form) → validateSimConfig 결과 그대로({ok,config}|{ok:false,errors}; 빈 칸=NaN→'숫자여야 합니다', 날짜·시드 빈 칸=null, 시나리오 label은 늘 id별 기본 이름표 scenarioLabel(id)), bundleSum(form)→합|null, changesOf(before,after)=shared describeSimChanges(서버 이력 문장과 같음, 예 '판매량 배율 1 → 2'), errorText(e)(경로→화면 이름, % 필드 범위·받은 값 ×100), errorsFor(errors, prefixes), pctText(v). SimView.tsx: GET /api/sim/config로 채우고 10초마다 상태만 다시 읽음(폼을 안 고쳤으면 다른 곳의 적용을 따라감). 지금 상태(날짜·현재 시각·배속·세대·마지막 적용·하루 전체 빌/이벤트/VOC·기본 데이터/사용자 설정=isDefaultSimConfig), 시간·물량/운항/창구(시뮬레이터 창구 안내 문구)·정체 시나리오 5행·원패킹 분할(묶음 합계 표시, 100 아니면 오류). 버튼 기본값으로(폼만)·지금 설정으로 되돌리기·적용 → 확인 창(changesOf + 경고 문구) → PUT. 401이면 설정 서랍과 같은 방식으로 비밀번호 칸(adminToken.ts sessionStorage), 400이면 ApiError.errors를 칸 묶음 아래·칸 테두리로 표시, gateway 모드·404면 '실제 Gateway 연결에서는 쓸 수 없습니다'. api.ts: api.simConfig()·api.putSimConfig(config, token), ApiError(message,status,errors=[]) — 400 본문 errors를 담음; useSnapshot은 첫 /api/snapshot 503이면 데모로 바꾸지 않음. Header: mock이고 collector.sim?.isDefault===false면 '사용자 설정' 배지(#/sim 링크). dataCatalog SERVER_APIS에 GET·PUT /api/sim/config. styles.css .sim-* 추가. 확인: Mock Gateway 4288 + 서버 4289(빌드 결과)로 Playwright — 배율 2 적용 후 처리 중 빌 498→1,275 · 머리 '사용자 설정', 기본값 재적용 후 502 · 배지 없음, 토큰 없음/틀림 401 안내, gateway 모드 탭 숨김 · 안내. 서버 코드 변경 없음."
     }
   ]
 }
