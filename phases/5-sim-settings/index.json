@@ -1,0 +1,26 @@
+{
+  "project": "ax-gate-monitor",
+  "phase": "5-sim-settings",
+  "steps": [
+    {
+      "step": 0,
+      "name": "sim-config",
+      "status": "pending"
+    },
+    {
+      "step": 1,
+      "name": "gateway-config",
+      "status": "pending"
+    },
+    {
+      "step": 2,
+      "name": "server-sim-proxy",
+      "status": "pending"
+    },
+    {
+      "step": 3,
+      "name": "sim-view",
+      "status": "pending"
+    }
+  ]
+}

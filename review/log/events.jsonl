@@ -140,3 +140,4 @@
 {"ts": "2026-12-16T09:20:31+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 14}
 {"ts": "2026-12-16T09:25:13+09:00", "type": "note", "key": "spec-deviation", "summary": "사용자 결정(2026-12-16): 작업자가 스스로 남긴 spec-deviation 기록도 제안 집계에서 모두 센다 (집계 제외 안 함)."}
 {"ts": "2026-12-16T09:25:14+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 -m pytest scripts/review -q", "files": 3}
+{"ts": "2026-12-16T09:45:49+09:00", "type": "check", "key": "check-pass", "summary": "커밋 검사 통과: python3 scripts/review/check_steps.py", "files": 7}
